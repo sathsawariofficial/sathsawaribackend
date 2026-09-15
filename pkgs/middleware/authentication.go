@@ -15,7 +15,29 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func Authentication(expectedTokenType string) gin.HandlerFunc {
+// Public guards the endpoints anybody may reach with the short lived open token,
+// registration and login among them. Nobody is signed in, so no user is put on the
+// context.
+func Public() gin.HandlerFunc {
+	return authenticate(constants.OPEN_TOKEN, "")
+}
+
+// Authenticated guards what every signed in person may reach whatever they are,
+// their own profile and their own password among them. The role they hold does not
+// come into it, only that the account is theirs and is active.
+func Authenticated() gin.HandlerFunc {
+	return authenticate(constants.USER_TOKEN, "")
+}
+
+// RequireRole guards a route that belongs to one side of the product. The holder has
+// to hold that role, their token must not have been narrowed to a different one, and
+// both the account and the role have to still be active. Adding a role to the
+// platform needs nothing here beyond using its name.
+func RequireRole(role string) gin.HandlerFunc {
+	return authenticate(constants.USER_TOKEN, role)
+}
+
+func authenticate(expectedTokenType, requiredRole string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		// Get the Authorization header
 		authHeader := ctx.GetHeader("Authorization")
@@ -46,7 +68,7 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 			return
 		}
 
-		encryptedId, tokenType, err := utils.VerifyJWT(sessionId, token)
+		claims, err := utils.VerifyJWT(sessionId, token)
 		if err != nil {
 			err = errors.New(constants.Invalid_Session)
 			logger.LogError(sessionId, "failed to encrypt user id from token: "+err.Error())
@@ -57,9 +79,9 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 			return
 		}
 
-		if expectedTokenType != constants.NO_TOKEN_TYPE && tokenType != expectedTokenType {
+		if expectedTokenType != constants.NO_TOKEN_TYPE && claims.TokenType != expectedTokenType {
 			err = errors.New(constants.Invalid_Session)
-			logger.LogError(sessionId, "invalid token token: "+tokenType)
+			logger.LogError(sessionId, "invalid token token: "+claims.TokenType)
 			ctx.AbortWithStatusJSON(http.StatusUnauthorized, utils.APIResponse{
 				Code:    http.StatusUnauthorized,
 				Message: err.Error(),
@@ -67,8 +89,19 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 			return
 		}
 
-		if !utils.IsStringEmpty(encryptedId) {
-			_, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, encryptedId)
+		// the role the route asks for has to be one the token says its holder wears
+		if requiredRole != "" && !claims.Allows(requiredRole) {
+			err = errors.New(constants.Operation_Not_Permitted)
+			logger.LogError(sessionId, fmt.Sprintf("token holds %v, route needs %s", claims.Roles, requiredRole))
+			ctx.AbortWithStatusJSON(http.StatusForbidden, utils.APIResponse{
+				Code:    http.StatusForbidden,
+				Message: err.Error(),
+			})
+			return
+		}
+
+		if !utils.IsStringEmpty(claims.EncryptedUserId) {
+			_, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, claims.EncryptedUserId)
 			if err != nil {
 				logger.LogError(sessionId, "session not found error: "+err.Error())
 				err = fmt.Errorf(constants.Unable_To_Do_Job, "verify user")
@@ -79,7 +112,7 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 				return
 			}
 
-			userId, err := utils.DecryptAES(sessionId, encryptedId)
+			userId, err := utils.DecryptAES(sessionId, claims.EncryptedUserId)
 			if err != nil {
 				err = errors.New(constants.Invalid_Session)
 				logger.LogError(sessionId, "failed to decrypt user id: "+err.Error())
@@ -90,7 +123,7 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 				return
 			}
 
-			err = checkUserStatusById(userId, tokenType)
+			err = checkUserAccess(ctx, userId, requiredRole)
 			if err != nil {
 				logger.LogError(sessionId, "get user error: "+err.Error())
 				err = errors.New(constants.Operation_Not_Permitted)
@@ -105,13 +138,27 @@ func Authentication(expectedTokenType string) gin.HandlerFunc {
 
 			ctx.Set(constants.Sessoin_KEY, token)
 			ctx.Set(constants.User_KEY, userId)
-			ctx.Set(constants.Encrypted_User_KEY, encryptedId)
+			ctx.Set(constants.Encrypted_User_KEY, claims.EncryptedUserId)
+			ctx.Set(constants.Roles_KEY, claims.Roles)
+			// the role this particular request is being made in, which a handler
+			// serving more than one role needs to know
+			ctx.Set(constants.Acting_Role_KEY, actingRole(claims, requiredRole))
 		}
 
 		ctx.Next()
 
 		logger.LogInfo("Response returned from Authentication [middleware]", sessionId)
 	}
+}
+
+// actingRole is the hat the holder is wearing for this request: the one the route
+// asked for, or the one they narrowed their token to, or nothing when neither says.
+func actingRole(claims utils.TokenClaims, requiredRole string) string {
+	if requiredRole != "" {
+		return requiredRole
+	}
+
+	return claims.ActiveRole
 }
 
 func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
@@ -123,29 +170,29 @@ func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
 		return utils.GeneralSocketResp(sessionId, http.StatusUnauthorized, err.Error())
 	}
 
-	encryptedId, tokenType, err := utils.VerifyJWT(sessionId, token)
+	claims, err := utils.VerifyJWT(sessionId, token)
 	if err != nil {
 		err = errors.New(constants.Invalid_Session)
 		logger.LogError(sessionId, "failed to encrypt user id from token: "+err.Error())
 		return utils.GeneralSocketResp(sessionId, http.StatusUnauthorized, constants.Operation_Not_Permitted)
 	}
 
-	if utils.IsStringEmpty(encryptedId) {
-		_, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, encryptedId)
+	if utils.IsStringEmpty(claims.EncryptedUserId) {
+		_, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, claims.EncryptedUserId)
 		if err != nil {
 			logger.LogError(sessionId, "session not found error: "+err.Error())
 			err = fmt.Errorf(constants.Unable_To_Do_Job, "verify user")
 			return utils.GeneralSocketResp(sessionId, http.StatusUnauthorized, err.Error())
 		}
 
-		userId, err := utils.DecryptAES(sessionId, encryptedId)
+		userId, err := utils.DecryptAES(sessionId, claims.EncryptedUserId)
 		if err != nil {
 			err = errors.New(constants.Invalid_Session)
 			logger.LogError(sessionId, "failed to decrypt user id: "+err.Error())
 			return utils.GeneralSocketResp(sessionId, http.StatusUnauthorized, err.Error())
 		}
 
-		err = checkUserStatusById(userId, tokenType)
+		err = checkUserAccess(*oldCtx, userId, "")
 		if err != nil {
 			logger.LogError(sessionId, "get user error: "+err.Error())
 			err = errors.New(constants.Operation_Not_Permitted)
@@ -156,7 +203,7 @@ func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
 
 		ctx := context.WithValue(*oldCtx, constants.Sessoin_KEY, token)
 		ctx = context.WithValue(ctx, constants.User_KEY, userId)
-		ctx = context.WithValue(ctx, constants.Encrypted_User_KEY, encryptedId)
+		ctx = context.WithValue(ctx, constants.Encrypted_User_KEY, claims.EncryptedUserId)
 		oldCtx = &ctx
 	}
 

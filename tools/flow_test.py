@@ -146,15 +146,15 @@ PSG1_M = "+92340" + SUF + "3"
 PSG2_M = "+92340" + SUF + "4"
 PSG3_M = "+92340" + SUF + "5"
 
-r = call("Register owner driver", "POST", "/api/v1/driver/register", OPEN_TOKEN,
+r = call("Register owner driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow", "mobile": OWNER_M, "name": "Owner Driver",
           "password": "Golang@12122", "gender": "male"})
 call("Verify driver otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": OWNER_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_DRIVER"})
-r = call("Login owner driver", "POST", "/api/v1/driver/login", OPEN_TOKEN,
+     {"mobile": OWNER_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login owner driver", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow", "mobile": OWNER_M, "password": "Golang@12122"})
 ENV["owner"] = data(r, "sessionId")
-ENV["owner_id"] = data(r, "driver", "id")
+ENV["owner_id"] = data(r, "user", "id")
 call("Driver profile", "GET", "/api/v1/driver/info", ENV["owner"])
 call("Set pin", "POST", "/api/v1/driver/pin?pin=121212", ENV["owner"])
 
@@ -168,15 +168,15 @@ r = call("Register small vehicle (1 seat)", "POST", "/api/v1/vehicle/register", 
 ENV["vehicle3"] = data(r, "vehicleId")
 call("Get vehicles", "GET", "/api/v1/vehicle/", ENV["owner"])
 
-r = call("Register second driver", "POST", "/api/v1/driver/register", OPEN_TOKEN,
+r = call("Register second driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow2", "mobile": DRV2_M, "name": "Second Driver",
           "password": "Golang@12122", "gender": "male"})
 call("Verify driver 2 otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": DRV2_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_DRIVER"})
-r = call("Login second driver", "POST", "/api/v1/driver/login", OPEN_TOKEN,
+     {"mobile": DRV2_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login second driver", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow2", "mobile": DRV2_M, "password": "Golang@12122"})
 ENV["drv2"] = data(r, "sessionId")
-ENV["drv2_id"] = data(r, "driver", "id")
+ENV["drv2_id"] = data(r, "user", "id")
 call("Second driver pin", "POST", "/api/v1/driver/pin?pin=131313", ENV["drv2"])
 r = call("Register second vehicle", "POST", "/api/v1/vehicle/register", ENV["drv2"],
          {"vehicleNumber": f"PD-{SUF}B", "vehicleInfo": "Corolla",
@@ -190,17 +190,44 @@ ENV["vehicle4"] = data(r, "vehicleId")
 for key, mob, name, gender, dev in (("psg1", PSG1_M, "Ayesha", "female", "p1"),
                                     ("psg2", PSG2_M, "Bilal", "male", "p2"),
                                     ("psg3", PSG3_M, "Sana", "female", "p3")):
-    r = call(f"Register passenger {name}", "POST", "/api/v1/passenger/register", OPEN_TOKEN,
+    r = call(f"Register passenger {name}", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
              {"deviceId": dev, "mobile": mob, "name": name, "gender": gender, "password": "Golang@12122"})
     call(f"Verify passenger {name} otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-         {"mobile": mob, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_PASSENGER"})
-    r = call(f"Login passenger {name}", "POST", "/api/v1/passenger/login", OPEN_TOKEN,
+         {"mobile": mob, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_PASSENGER"})
+    r = call(f"Login passenger {name}", "POST", "/api/v1/user/login", OPEN_TOKEN,
              {"deviceId": dev, "mobile": mob, "password": "Golang@12122"})
     ENV[key] = data(r, "sessionId")
-    ENV[key + "_id"] = data(r, "passenger", "id")
+    ENV[key + "_id"] = data(r, "user", "id")
 
-call("Passenger profile", "GET", "/api/v1/passenger/info", ENV["psg1"])
-call("Passenger forgot password", "GET", f"/api/v1/passenger/password/forgot?mobile_number={quote(PSG1_M)}", OPEN_TOKEN)
+call("Passenger profile", "GET", "/api/v1/user/info", ENV["psg1"])
+
+section("ONE ACCOUNT, TWO ROLES")
+# the point of the whole design: a number that already drives does not become a
+# second person when it starts riding too
+call("Roles the owner holds", "GET", "/api/v1/user/roles", ENV["owner"])
+call("Owner picks up the passenger role", "POST", "/api/v1/user/role", ENV["owner"],
+     {"role": "passenger"},
+     note="no second account and no second number, one more row in user_roles")
+call("Picking up a role twice (refused)", "POST", "/api/v1/user/role", ENV["owner"],
+     {"role": "passenger"}, expect=400)
+call("Registering as an admin (refused)", "POST", "/api/v1/user/register/admin", OPEN_TOKEN,
+     {"deviceId": "x", "mobile": "+923409999999", "name": "Nope", "gender": "male",
+      "password": "Golang@12122"}, expect=400,
+     note="admins are made by other admins, never by asking")
+r = call("Owner logs in again and holds both roles", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "flow", "mobile": OWNER_M, "password": "Golang@12122"})
+ENV["owner"] = data(r, "sessionId")
+call("The one account reaches the passenger side", "GET", "/api/v1/passenger/availability", ENV["owner"])
+call("The same account still reaches the driver side", "GET", "/api/v1/driver/info", ENV["owner"])
+r = call("Login narrowed to the driver role", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "flow", "mobile": OWNER_M, "password": "Golang@12122", "role": "driver"},
+         note="naming a role scopes the token to it, so a driver app's token cannot ride")
+call("A driver scoped token on a passenger api (refused)", "GET", "/api/v1/passenger/availability",
+     data(r, "sessionId"), expect=403)
+r = call("Owner logs back in unscoped", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "flow", "mobile": OWNER_M, "password": "Golang@12122"})
+ENV["owner"] = data(r, "sessionId")
+call("Passenger forgot password", "GET", f"/api/v1/user/password/forgot?mobile_number={quote(PSG1_M)}", OPEN_TOKEN)
 
 OWNER, DRV2, P1, P2, P3 = ENV["owner"], ENV["drv2"], ENV["psg1"], ENV["psg2"], ENV["psg3"]
 OWNER_ID, DRV2_ID = ENV["owner_id"], ENV["drv2_id"]
@@ -222,7 +249,7 @@ check("Advertisement limit is approved vehicles x 2", data(r, "counts", "adverti
 call("Search services (driver)", "GET", "/api/v1/pickdrop/search?page=1&search=School", DRV2)
 call("Search services (passenger)", "GET", "/api/v1/passenger/pickdrop/search?page=1&search=School", P1)
 call("Passenger token on a driver route (refused)", "GET", "/api/v1/pickdrop", P1,
-     expect=401, note="the middleware rejects the wrong token type before the handler is reached")
+     expect=403, note="the token is valid and says who they are, they simply do not hold the driver role")
 
 section("ADVERTISEMENTS")
 # run while the owner's one vehicle is the only approved one, so the limit is two
@@ -491,14 +518,14 @@ check("The trip counts the absence", any(x["date"] == D1 and x["absentCount"] ==
 
 section("VEHICLES ONLY MEMBERS")
 DRV3_M = "+92340" + SUF + "6"
-r = call("Register vehicle owner", "POST", "/api/v1/driver/register", OPEN_TOKEN,
+r = call("Register vehicle owner", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow3", "mobile": DRV3_M, "name": "Vehicle Owner", "password": "Golang@12122", "gender": "male"})
 call("Verify vehicle owner otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": DRV3_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_DRIVER"})
-r = call("Login vehicle owner", "POST", "/api/v1/driver/login", OPEN_TOKEN,
+     {"mobile": DRV3_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login vehicle owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow3", "mobile": DRV3_M, "password": "Golang@12122"})
 ENV["drv3"] = data(r, "sessionId")
-ENV["drv3_id"] = data(r, "driver", "id")
+ENV["drv3_id"] = data(r, "user", "id")
 DRV3, DRV3_ID = ENV["drv3"], ENV["drv3_id"]
 call("Vehicle owner pin", "POST", "/api/v1/driver/pin?pin=141414", DRV3)
 r = call("Vehicle owner registers a van", "POST", "/api/v1/vehicle/register", DRV3,
@@ -606,11 +633,11 @@ section("PLACE NOTIFICATIONS")
 # hear about rides; the push carries the link to open and is never stored. The ride and the
 # ride request below start at Location A, which both of them follow.
 PA_M = "+92340" + SUF + "7"
-r = call("Register place alerts driver", "POST", "/api/v1/driver/register", OPEN_TOKEN,
+r = call("Register place alerts driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow-pa", "mobile": PA_M, "name": "Place Alerts Driver", "password": "Golang@12122", "gender": "male"})
 call("Verify place alerts driver otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": PA_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_DRIVER"})
-r = call("Login place alerts driver with an fcm", "POST", "/api/v1/driver/login", OPEN_TOKEN,
+     {"mobile": PA_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login place alerts driver with an fcm", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow-pa", "mobile": PA_M, "password": "Golang@12122", "fcm": "flow-fcm-driver-" + SUF})
 PA = data(r, "sessionId")
 call("Place alerts driver pin", "POST", "/api/v1/driver/pin?pin=141414", PA)
@@ -747,7 +774,8 @@ call("Get a posted ride request", "GET", f"/api/v1/ride/request?request_id={ENV[
 call("Get ride requests", "GET", "/api/v1/driver/ride/requests?page=1", OWNER)
 call("Get announcements", "GET", "/api/v1/announcements", OPEN_TOKEN)
 call("Driver notifications", "GET", "/api/v1/user/notifications", OWNER)
-call("Passenger notifications", "GET", "/api/v1/passenger/notifications", P1)
+call("Passenger notifications", "GET", "/api/v1/user/notifications", P1,
+     note="notifications belong to the account, so a person reads them in one place whatever roles they hold")
 r = call("Place alerts driver notifications", "GET", "/api/v1/user/notifications", PA,
          note="the ride request above starts at a place this driver follows, and place alerts are never stored")
 notes = data(r, "notifications") or []
@@ -806,11 +834,13 @@ call("Admin list drivers", "GET", "/api/v1/admin/drivers?page=1", adm)
 call("Admin list rides", "GET", "/api/v1/admin/rides?page=1", adm)
 call("Admin suspend passenger", "PATCH", f"/api/v1/admin/passenger/status?passenger_id={P3_ID}", adm,
      {"status": "inactive"})
-call("Suspended passenger's session is refused", "GET", "/api/v1/passenger/info", P3,
-     expect=401, note="suspending an account ends the sessions it already holds")
-call("Suspended passenger cannot log in", "POST", "/api/v1/passenger/login", OPEN_TOKEN,
+call("A suspended passenger is refused the passenger apis", "GET", "/api/v1/passenger/availability", P3,
+     expect=401, note="suspending the passenger role ends what that role could reach, at once, on a token they already hold")
+call("The suspended passenger is still a person", "GET", "/api/v1/user/info", P3,
+     note="the account itself was not suspended, only the one role, which is what lets an admin stop somebody riding without stopping them driving")
+call("Suspended passenger cannot log in", "POST", "/api/v1/user/login", OPEN_TOKEN,
      {"deviceId": "p3", "mobile": PSG3_M, "password": "Golang@12122"},
-     expect=400, note="a suspended account is refused a token")
+     expect=401, note="riding was the only role this account held, so there is nothing left to hand a token for")
 call("Admin restore passenger", "PATCH", f"/api/v1/admin/passenger/status?passenger_id={P3_ID}", adm,
      {"status": "active"})
 call("Admin suspend driver", "PATCH", f"/api/v1/admin/driver/status?driver_id={DRV2_ID}", adm,
@@ -820,7 +850,8 @@ call("Admin restore driver", "PATCH", f"/api/v1/admin/driver/status?driver_id={D
 call("Delete a driver who owns a service (refused)", "DELETE", f"/api/v1/admin/driver?user_id={OWNER_ID}", adm,
      expect=400, note="the service and its shifts would be left without an owner")
 call("Admin broadcasts a notification", "POST", "/api/v1/admin/broadcast", adm,
-     {"userType": 1, "title": "Fare update", "message": "Fares are unchanged this month", "notificationType": "information"})
+     {"userType": "driver", "title": "Fare update", "message": "Fares are unchanged this month", "notificationType": "information"},
+     note="userType is the role name now, not 1 or 2, so a role added later needs no new number")
 r = call("Admin posts an announcement", "POST", "/api/v1/admin/announcement", adm,
          {"title": "Eid holiday hours", "message": "Reduced service Eid week", "type": "general", "link": ""})
 call("Get announcements", "GET", "/api/v1/announcements", OPEN_TOKEN,
@@ -836,29 +867,29 @@ call("Get in touch", "POST", "/api/v1/approach", OPEN_TOKEN,
 
 section("ACCOUNT LIFECYCLE")
 LC_M, LC_P_M = "+92340" + SUF + "8", "+92340" + SUF + "9"
-call("Lifecycle driver · Register", "POST", "/api/v1/driver/register", OPEN_TOKEN,
+call("Lifecycle driver · Register", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
      {"deviceId": "lc", "mobile": LC_M, "name": "Lifecycle Driver", "password": "Golang@12122", "gender": "male"})
-r = call("Resend OTP", "POST", f"/api/v1/otp/resend?mobile_number={quote(LC_M)}&otp_operation=ACTIVATE_DRIVER", OPEN_TOKEN,
+r = call("Resend OTP", "POST", f"/api/v1/otp/resend?mobile_number={quote(LC_M)}&otp_operation=ACTIVATE_ROLE_DRIVER", OPEN_TOKEN,
          note="issues a fresh code for the same operation; the one from registration no longer verifies")
 r = call("Lifecycle driver · Verify OTP", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-         {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_DRIVER"},
+         {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"},
          note="verified with the resent code, not the original one")
-r = call("Lifecycle driver · Login", "POST", "/api/v1/driver/login", OPEN_TOKEN,
+r = call("Lifecycle driver · Login", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12122"})
 LC = data(r, "sessionId")
 call("Lifecycle driver · Set pin", "POST", "/api/v1/driver/pin?pin=151515", LC)
 
 # password and pin, forgotten or just changed, are both two-step: the first call only
 # sends a confirmation OTP, nothing changes until it is verified back
-r = call("Driver · Forgot password", "GET", f"/api/v1/driver/password/forgot?mobile_number={quote(LC_M)}", OPEN_TOKEN,
+r = call("Driver · Forgot password", "GET", f"/api/v1/user/password/forgot?mobile_number={quote(LC_M)}", OPEN_TOKEN,
          note="always 200 whether or not the number is registered, so a caller can't probe for accounts by it")
 call("Driver · Confirm the new password", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
      {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "FORGOT_PASSWORD", "password": "Golang@12123"},
      note="the new password rides along with this call, nothing was cached by the step above")
 
-call("Driver · Change password, wrong current one (refused)", "POST", "/api/v1/driver/password/reset", LC,
+call("Driver · Change password, wrong current one (refused)", "POST", "/api/v1/user/password/reset", LC,
      {"oldPassword": "not the real password", "newPassword": "Golang@12124"}, expect=400)
-r = call("Driver · Change password", "POST", "/api/v1/driver/password/reset", LC,
+r = call("Driver · Change password", "POST", "/api/v1/user/password/reset", LC,
          {"oldPassword": "Golang@12123", "newPassword": "Golang@12124"},
          note="only sends a confirmation OTP; the password is still the one above until it's verified")
 call("Driver · Confirm the password change", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
@@ -872,24 +903,37 @@ r = call("Driver · Change pin", "POST", "/api/v1/driver/pin/reset", LC, {"oldPi
 call("Driver · Confirm the pin change", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
      {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "UPDATE_PIN"})
 
-call("Driver · Deactivate own profile", "PATCH", "/api/v1/driver/status?status=inactive&pin=171717", LC,
-     note="self-service, distinct from an admin suspension")
-call("Driver · Reactivate own profile", "PATCH", "/api/v1/driver/status?status=active&pin=171717", LC)
+# switching a role off is only allowed while something else on the account still
+# works, so this driver picks up riding first and signs in again for a token that
+# carries both
+call("Driver · Switch off the only role there is (refused)", "PATCH", "/api/v1/user/role/status", LC,
+     {"role": "driver", "status": "inactive"}, expect=400,
+     note="it would leave the account able to do nothing, and nothing can be switched back on without signing in")
+call("Lifecycle driver · Also take up riding", "POST", "/api/v1/user/role", LC, {"role": "passenger"})
+r = call("Lifecycle driver · Sign in again for a token carrying both", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12124"})
+LC = data(r, "sessionId")
+call("Driver · Switch own driving off", "PATCH", "/api/v1/user/role/status", LC,
+     {"role": "driver", "status": "inactive"},
+     note="one role at a time: the account and any other role it holds are untouched")
+call("Driver · Switch own driving back on", "PATCH", "/api/v1/user/role/status", LC,
+     {"role": "driver", "status": "active"})
 
-r = call("Lifecycle passenger · Register", "POST", "/api/v1/passenger/register", OPEN_TOKEN,
+r = call("Lifecycle passenger · Register", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
          {"deviceId": "lcp", "mobile": LC_P_M, "name": "Lifecycle Passenger", "gender": "female", "password": "Golang@12122"})
 call("Lifecycle passenger · Verify OTP", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_PASSENGER"})
-r = call("Lifecycle passenger · Login", "POST", "/api/v1/passenger/login", OPEN_TOKEN,
+     {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_PASSENGER"})
+r = call("Lifecycle passenger · Login", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "lcp", "mobile": LC_P_M, "password": "Golang@12122"})
 LCP = data(r, "sessionId")
-r = call("Passenger · Change password", "POST", "/api/v1/passenger/password/reset", LCP,
+r = call("Passenger · Change password", "POST", "/api/v1/user/password/reset", LCP,
          {"oldPassword": "Golang@12122", "newPassword": "Golang@12123"},
          note="two-step like the driver's: a confirmation OTP first, nothing changes until it's verified")
 call("Passenger · Confirm the password change", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "PASSENGER_UPDATE_PASSWORD"})
-call("Passenger · Delete own profile", "DELETE", "/api/v1/passenger/delete", LCP)
-call("Driver · Delete own profile", "DELETE", "/api/v1/driver/delete?pin=171717", LC)
+     {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "UPDATE_PASSWORD"})
+call("Passenger · Give up riding", "DELETE", "/api/v1/passenger/delete", LCP,
+     note="the only role this account held, so the account goes with it")
+call("Driver · Give up driving", "DELETE", "/api/v1/driver/delete?pin=171717", LC)
 
 section("LEAVING, DELETING AND HISTORY")
 call("Owner leaves their own service (refused)", "DELETE", "/api/v1/pickdrop/leave", OWNER,
@@ -929,8 +973,8 @@ call("Delete the last advertisement", "DELETE", f"/api/v1/pickdrop/advertisement
 call("Disable the service", "DELETE", "/api/v1/pickdrop", OWNER)
 call("My service after disabling", "GET", "/api/v1/pickdrop", OWNER)
 call("Admin deletes a passenger", "DELETE", f"/api/v1/admin/passenger?passenger_id={P3_ID}", adm)
-call("Passenger logout", "GET", "/api/v1/passenger/logout", P1)
-call("Driver logout", "GET", "/api/v1/driver/logout", OWNER)
+call("Passenger logout", "GET", "/api/v1/user/logout", P1)
+call("Driver logout", "GET", "/api/v1/user/logout", OWNER)
 
 print()
 print("=" * 100)

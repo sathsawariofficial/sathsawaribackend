@@ -53,54 +53,6 @@ type RidesRequestsDetailsResponse struct {
 	Rides      []RideRequestDetails `json:"rides"`
 }
 
-type PassengerRegistrationRequest struct {
-	DeviceId     string       `json:"deviceId"`
-	MobileNumber string       `json:"mobile"`
-	Name         string       `json:"name"`
-	Gender       utils.Gender `json:"gender"`
-	Password     string       `json:"password"`
-	EXTPassword  string       `json:"-"`
-}
-
-type PassengerRegistrationResponse struct {
-	PassengerId string `json:"passengerId"`
-	OTP         string `json:"tempOTP"`
-}
-
-type PassengerLoginRequest struct {
-	DeviceId     string `json:"deviceId"`
-	MobileNumber string `json:"mobile"`
-	Password     string `json:"password"`
-	FCM          string `json:"fcm"`
-}
-
-type PassengerLoginResponse struct {
-	Token     string        `json:"sessionId"`
-	OTP       string        `json:"tempOTP"`
-	Passenger PassengerInfo `json:"passenger"`
-}
-
-type PassengerInfo struct {
-	ID              string `json:"id"`
-	PassengerMobile string `json:"passengerMobile"`
-	PassengerName   string `json:"passengerName"`
-	Gender          string `json:"gender"`
-	IsVerified      bool   `json:"isVerified"`
-}
-
-type PassengerProfileInfoResponse struct {
-	PassengerDetails PassengerInfo `json:"passengerDetails"`
-}
-
-type PassengerChangePasswordRequest struct {
-	OldPassword string `json:"oldPassword"`
-	NewPassword string `json:"newPassword"`
-}
-
-type PassengerOTPResponse struct {
-	OTP string `json:"tempOTP"`
-}
-
 // AvailabilityDay is one day of a Pick & Drop passenger's weekly requirement: whether
 // they need the service that day and, when they do, up to six places each with the
 // time they need to be there.

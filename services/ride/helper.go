@@ -269,9 +269,9 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 		Select(`
 			rides.id,
 			rides.driver_id,
-			drivers.driver_name,
-			drivers.driver_mobile,
-			drivers.rating,
+			drivers.name AS driver_name,
+			COALESCE(drivers.mobile, '') AS driver_mobile,
+			COALESCE(driver_profiles.rating, '') AS rating,
 			vehicles.vehicle_number,
 			vehicles.vehicle_info,
 			rides.start_datetime,
@@ -290,7 +290,8 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 			rides.created_at,
 			rides.updated_at
 		`).
-		Joins("JOIN drivers ON rides.driver_id = drivers.id").
+		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
 		Where("rides.start_location ILIKE ? AND rides.end_location ILIKE ?", "%"+startLoc+"%", "%"+endLoc+"%").
 		Where("drivers.id = ?", driverId)
@@ -374,9 +375,9 @@ func getFilteredRides(
 		Select(`
 			ride_searches.ride_id AS id,
 			rides.driver_id,
-			drivers.driver_name,
-			drivers.driver_mobile,
-			drivers.rating,
+			drivers.name AS driver_name,
+			COALESCE(drivers.mobile, '') AS driver_mobile,
+			COALESCE(driver_profiles.rating, '') AS rating,
 			vehicles.vehicle_number,
 			vehicles.vehicle_info,
 			ride_searches.start_datetime,
@@ -396,7 +397,8 @@ func getFilteredRides(
 		`).
 		// Lazy-join metadata ONLY on rows that pass search filters
 		Joins("JOIN rides ON ride_searches.ride_id = rides.id").
-		Joins("JOIN drivers ON rides.driver_id = drivers.id").
+		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
 		Where("ride_searches.is_active = ?", true)
 
@@ -599,9 +601,9 @@ func getRide(
 	selectClause := `
 		rides.id,
 		rides.driver_id,
-		drivers.driver_name,
-		drivers.driver_mobile,
-		drivers.rating,
+		drivers.name AS driver_name,
+		COALESCE(drivers.mobile, '') AS driver_mobile,
+		COALESCE(driver_profiles.rating, '') AS rating,
 		vehicles.vehicle_number,
 		vehicles.vehicle_info,
 		rides.start_datetime,
@@ -624,7 +626,8 @@ func getRide(
 	err = db.
 		Table("rides").
 		Select(selectClause).
-		Joins("JOIN drivers ON rides.driver_id = drivers.id").
+		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
 		Where("rides.id = ? AND rides.is_active = ?", rideId, true).
 		First(&ride).Error
@@ -635,7 +638,8 @@ func getRide(
 	err = db.
 		Table("rides").
 		Select(selectClause).
-		Joins("JOIN drivers ON rides.driver_id = drivers.id").
+		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
 		Where("rides.parent_ride_id = ?", rideId).
 		Order("rides.start_datetime ASC").

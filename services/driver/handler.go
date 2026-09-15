@@ -12,50 +12,6 @@ import (
 )
 
 // creates a driver account
-func RegisterDriverHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in RegisterDriverHandler", sessionId)
-
-	var request DriverRegistrationRequest
-	if err := ctx.ShouldBindJSON(&request); err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf(constants.Registeration_Failed, "driver"),
-		})
-		return
-	}
-
-	logger.LogDebug2("Response received in RegisterDriverHandler", sessionId, request)
-
-	err := ValidateDriverRegistration(&request)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	driverId, otp, err := RegisterDriver(ctx, sessionId, request)
-	if err != nil {
-		logger.LogError(sessionId, "registration error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	registrationResp := registerDriverResp(driverId, otp)
-
-	logger.LogInfo("Response received in RegisterDriverHandler", sessionId)
-	logger.LogDebug2("Response received in RegisterDriverHandler", sessionId, registrationResp)
-
-	ctx.JSON(http.StatusOK, registrationResp)
-}
-
 func SetDriverPinHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in SetDriverPinHandler", sessionId)
@@ -146,77 +102,6 @@ func RegisterVehicleHandler(ctx *gin.Context) {
 }
 
 // create a session for driver
-func LoginDriverHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in LoginDriverHandler", sessionId)
-
-	var request DriverLoginRequest
-	if err := ctx.ShouldBindJSON(&request); err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: constants.General_Error,
-		})
-		return
-	}
-
-	logger.LogDebug2("Request received in LoginDriverHandler", sessionId, request)
-
-	err := ValidateDriverLogin(&request)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: constants.Login_Failed,
-		})
-		return
-	}
-
-	driverSessionId, otp, driver, totalRides, totalVehicles, err := LoginDriver(ctx, sessionId, request)
-	if err != nil {
-		logger.LogError(sessionId, "login error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	driverLoginResp := loginDriverResp(driverSessionId, otp, driver, totalRides, totalVehicles)
-
-	logger.LogInfo("Response received in LoginDriverHandler", sessionId)
-	logger.LogDebug2("Response received in LoginDriverHandler", sessionId, driverLoginResp)
-
-	if !utils.IsStringEmpty(otp) {
-		ctx.JSON(http.StatusAccepted, driverLoginResp)
-	} else {
-		ctx.JSON(http.StatusOK, driverLoginResp)
-	}
-}
-
-// deletes the driver session
-func LogoutDriverHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in LogoutDriverHandler", sessionId)
-
-	err := LogoutDriver(ctx, sessionId)
-	if err != nil {
-		logger.LogError(sessionId, "logout error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	logoutResp := logoutResp()
-
-	logger.LogInfo("Response received in LogoutDriverHandler", sessionId)
-	logger.LogDebug2("Response received in LogoutDriverHandler", sessionId, logoutResp)
-
-	ctx.JSON(http.StatusOK, logoutResp)
-}
-
 func RateDriverHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in RateDriverHandler", sessionId)
@@ -292,51 +177,6 @@ func DriverProfileInfoHandler(ctx *gin.Context) {
 	logger.LogDebug2("Response received in DriverProfileInfoHandler", sessionId, ratingResp)
 
 	ctx.JSON(http.StatusOK, ratingResp)
-}
-
-func UpdateProfileStatusHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in UpdateProfileStatusHandler", sessionId)
-
-	driverId := ctx.GetString(constants.User_KEY)
-	pin := ctx.Query(constants.Pin_Key)
-	err := ValidateDriverProfileInfo(driverId)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	status := ctx.Query("status")
-	err = ValidateUpdateProfileStatus(status)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	err = UpdateProfileStatus(ctx, sessionId, driverId, pin, status)
-	if err != nil {
-		logger.LogError(sessionId, err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	logger.LogInfo("Response received in UpdateProfileStatusHandler", sessionId)
-
-	ctx.JSON(http.StatusOK, utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.Success,
-	})
 }
 
 func UpdateVehicleHandler(ctx *gin.Context) {
@@ -429,89 +269,6 @@ func DeleteDriverProfileHandler(ctx *gin.Context) {
 }
 
 // reset's drivers password
-func ChangePasswordHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in ChangePasswordHandler", sessionId)
-
-	var request ChangePasswordRequest
-	if err := ctx.ShouldBindJSON(&request); err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "change password"),
-		})
-		return
-	}
-
-	logger.LogDebug2("Response received in ChangePasswordHandler", sessionId, request)
-
-	driverId := ctx.GetString(constants.User_KEY)
-	err := ValidateChangePassword(driverId, &request)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	otp, err := ChangePassword(ctx, sessionId, driverId, request)
-	if err != nil {
-		logger.LogError(sessionId, "reset password error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	resetResp := changePasswordResp(otp)
-
-	logger.LogInfo("Response received in ChangePasswordHandler", sessionId)
-	logger.LogDebug2("Response received in ChangePasswordHandler", sessionId, resetResp)
-
-	ctx.JSON(http.StatusOK, resetResp)
-}
-
-// recover driver's password
-func ForgotPasswordHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in ForgotPasswordHandler", sessionId)
-
-	mobileNumber := utils.HandleMobileNumberInQuery(ctx.Query(constants.MOBILE_NUMBER_QUERY))
-
-	logger.LogDebug2("Response received in ForgotPasswordHandler", sessionId, mobileNumber)
-
-	err := ValidateForgotPassword(mobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	otp, err := ForgotPassword(ctx, sessionId, mobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, "forgot password error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	resetResp := forgotPasswordResp(otp)
-
-	logger.LogInfo("Response received in ChangePasswordHandler", sessionId)
-	logger.LogDebug2("Response received in ChangePasswordHandler", sessionId, resetResp)
-
-	ctx.JSON(http.StatusOK, resetResp)
-}
-
-// reset's drivers Pin
 func ChangePinHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in ChangePinHandler", sessionId)

@@ -14,44 +14,70 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jinzhu/gorm"
 )
 
-// create a driver account
-func RegisterDriver(ctx *gin.Context, sessionId string, request DriverRegistrationRequest) (driverId, otp string, err error) {
-	logger.LogInfo("Request returned from RegisterDriver", sessionId)
+// DriverProfileInfo is the driving side of one account: the vehicle, the rating and
+// whether the pin has been set. The account itself is read through /user/info.
+func DriverProfileInfo(ctx *gin.Context, sessionId, driverId string) (driverDetails postgress.DriverDetails, err error) {
+	logger.LogInfo("Request returned from DriverProfileInfo", sessionId)
 
-	// Save the driver in the database
-	var driver postgress.Driver
-
-	driver, err = utils.GetDriver(ctx, request.MobileNumber)
+	driverDetails, err = getDriverDetails(ctx, driverId)
 	if err != nil {
-		logger.LogError(sessionId, "get driver error: "+err.Error())
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			err = errors.New(constants.Unknown_Error)
-			return
+		logger.LogError(sessionId, "error failed to get driver info: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+
+	logger.LogInfo("Response returned from DriverProfileInfo", sessionId)
+
+	return
+}
+
+// DeleteProfile gives up the driving role. It leaves the person behind it alone
+// unless driving was the only thing they did here, which database.DeleteDriver
+// decides, so somebody who also rides keeps their account and their trips.
+func DeleteProfile(ctx *gin.Context, sessionId, driverId, pin string) (err error) {
+	logger.LogInfo("Request returned from DeleteProfile", sessionId)
+	logger.LogDebug("Request returned from DeleteProfile", sessionId, driverId)
+
+	if !validatePin(ctx, sessionId, postgress.UserAccount{ID: driverId}, pin) {
+		logger.LogError(sessionId, "error failed to validate pin")
+		err = fmt.Errorf(constants.Invalid_Data, "pin")
+		return
+	}
+
+	driver, err := database.GetActiveDriverById(ctx, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "error failed to get driver status: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "find driver")
+		return
+	}
+
+	if !strings.EqualFold(driver.RoleStatus, constants.Status_Active) {
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "delete the driver")
+		logger.LogError(sessionId, "error failed to delete driver: "+err.Error())
+		return
+	}
+
+	accountRemoved, err := database.DeleteDriver(ctx, driver, driverId)
+	if err != nil {
+		// a business rule turning this down says why, and the caller needs to hear it:
+		// "you own an active Pick & Drop service" is something they can act on,
+		// "failed to finish operation" is not
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "finish operation"))
+		return
+	}
+
+	// only when driving was the last thing they did here, for the reason spelled out
+	// in the passenger side of this
+	if accountRemoved {
+		if err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, ctx.GetString(constants.Encrypted_User_KEY)); err != nil {
+			logger.LogError(sessionId, "session deleted error: "+err.Error())
+			err = nil
 		}
 	}
-	if !utils.IsStringEmpty(driver.ID) && driver.Status == constants.Status_Active {
-		logger.LogError(sessionId, "driver already exist error")
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "register driver")
-		return
-	}
 
-	// Save driver info in the database
-	driverId, err = saveDriverInfo(ctx, sessionId, request)
-	if err != nil {
-		logger.LogError(sessionId, "failed to create driver error: "+err.Error())
-		return
-	}
-
-	otp, err = utils.SendOTP(ctx, sessionId, request.MobileNumber, constants.ACTIVATE_DRIVER_OPERATION)
-	if err != nil {
-		logger.LogError(sessionId, err)
-	}
-
-	logger.LogInfo("Response returned from RegisterDriver", sessionId)
-	logger.LogDebug2("Response returned from RegisterDriver", sessionId, fmt.Sprintf("driverId: %v", driverId))
+	logger.LogInfo("Response returned from DeleteProfile", sessionId)
 
 	return
 }
@@ -74,7 +100,7 @@ func SetDriverPin(ctx *gin.Context, sessionId, driverId, pin string) (err error)
 
 	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PIN_CREATION, pin)
 	utils.SendNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_PIN_CREATED, driverId, constants.NOTIFICATION_TITLE_PIN_CREATION, message, map[string]string{
-		constants.SMS_KEY_MOBILE_NUMBER: driver.DriverMobile,
+		constants.SMS_KEY_MOBILE_NUMBER: driver.Mobile,
 		constants.SMS_KEY_MESSAGE:       message,
 	})
 
@@ -109,135 +135,6 @@ func RegisterVehicle(ctx *gin.Context, sessionId string, request VehicleRegistra
 
 	logger.LogInfo("Response returned from RegisterDriver", sessionId)
 	logger.LogDebug2("Response returned from RegisterDriver", sessionId, fmt.Sprintf("vehicleId: %v, driverId: %v", vehicleId, driverId))
-
-	return
-}
-
-func LoginDriver(ctx *gin.Context, sessionId string, request DriverLoginRequest) (token, otp string, driver postgress.Driver, totalRides, totalVehicles int64, err error) {
-	logger.LogInfo("Request received in LoginDriver", sessionId)
-
-	driver, err = utils.GetDriver(ctx, request.MobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = errors.New(constants.Login_Failed)
-		return
-	}
-	if utils.IsStringEmpty(driver.ID) {
-		logger.LogError(sessionId, "driver not found error")
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-	if driver.Status == constants.Status_PendingApproval {
-		otp, err = utils.SendOTP(ctx, sessionId, request.MobileNumber, constants.ACTIVATE_DRIVER_OPERATION)
-		if err != nil {
-			logger.LogError(sessionId, err)
-			err = errors.New(constants.Login_Failed)
-			return
-		}
-		return
-	}
-	if driver.Status != constants.Status_Active {
-		logger.LogError(sessionId, "driver is not active, status is "+driver.Status)
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-
-	token, err = loginTokenCreation(sessionId, request, driver)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = errors.New(constants.Login_Failed)
-		return
-	}
-
-	if !utils.IsStringEmpty(request.FCM) {
-		handleFCM(ctx, sessionId, driver.ID, request.FCM)
-	}
-
-	totalRides, err = countRides(ctx, driver.ID)
-	totalVehicles, err = countVehicles(ctx, driver.ID)
-
-	logger.LogInfo("Response returned from LoginDriver", sessionId)
-
-	return
-}
-
-func handleFCM(ctx *gin.Context, sessionId, driverId, fcm string) {
-	logger.LogInfo("Request received in handleFCM", sessionId)
-
-	driverFCM, err := database.GetDriverFCM(ctx, driverId)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		fcmRequest := mapFCMData(driverId, fcm)
-		err = database.DatabaseConn.Postgres.Create(&fcmRequest).Error
-		if err != nil {
-			logger.LogError(sessionId, err)
-		}
-	} else {
-		if driverFCM.FCM != fcm {
-			err = updateUserFCM(ctx, driverId, fcm)
-			if err != nil {
-				logger.LogError(sessionId, err)
-			}
-		}
-	}
-
-	logger.LogInfo("Response returned from handleFCM", sessionId)
-}
-
-func loginTokenCreation(sessionId string, request DriverLoginRequest, driver postgress.Driver) (token string, err error) {
-	if err = utils.ComparePassword(driver.Password, request.Password); err != nil {
-		logger.LogError(sessionId, "invalid password error")
-		err = errors.New(constants.Invalid_Password)
-		return
-	}
-
-	excryptedDriverId, err := utils.EncryptAES(sessionId, driver.ID)
-	if err != nil {
-		logger.LogError(sessionId, "failed to set session error: "+err.Error())
-		err = errors.New(constants.Login_Failed)
-		return
-	}
-
-	err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, excryptedDriverId)
-	if err != nil {
-		logger.LogError(sessionId, "trying to delete session before new login error: "+err.Error())
-	}
-
-	token, err = utils.CreateJWT(sessionId, map[string]string{
-		"driverId":  excryptedDriverId,
-		"tokenType": constants.DRIVER_TOKEN,
-	})
-	if err != nil {
-		logger.LogError(sessionId, "failed to created jwt token error: "+err.Error())
-		err = errors.New(constants.Login_Failed)
-		return
-	}
-
-	err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, excryptedDriverId, token, time.Duration(configuration.ConfigurationData.Auth.ExpirationTime)*time.Second)
-	if err != nil {
-		logger.LogError(sessionId, "session deleted error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "login the driver")
-		return
-	}
-
-	return
-}
-
-// logs driver out by removing token from redis
-func LogoutDriver(ctx *gin.Context, sessionId string) (err error) {
-	logger.LogInfo("Request returned from CreateRideHandler", sessionId)
-
-	driverId := ctx.GetString(constants.Encrypted_User_KEY)
-
-	err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, driverId)
-	if err != nil {
-		logger.LogError(sessionId, "session deleted error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "logout the driver")
-		return
-	}
-	logger.LogDebug("Logged out", sessionId, driverId)
-
-	logger.LogInfo("Response returned from CreateRideHandler", sessionId)
 
 	return
 }
@@ -279,111 +176,11 @@ func RateDriver(ctx *gin.Context, sessionId string, request RateDriverRequest) (
 	return
 }
 
-func DriverProfileInfo(ctx *gin.Context, sessionId, driverId string) (driverDetails postgress.DriverDetails, err error) {
-	logger.LogInfo("Request returned from DriverProfileInfo", sessionId)
-	logger.LogDebug("Request returned from DriverProfileInfo", sessionId, driverId)
-
-	driverDetails, err = getDriverDetails(ctx, driverId)
-	if err != nil {
-		logger.LogError(sessionId, "error failed to get driver info: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	logger.LogInfo("Response returned from DriverProfileInfo", sessionId)
-
-	return
-}
-
-func UpdateProfileStatus(ctx *gin.Context, sessionId, driverId, pin, status string) (err error) {
-	logger.LogInfo("Request returned from UpdateProfileStatus", sessionId)
-	logger.LogDebug("Request returned from UpdateProfileStatus", sessionId, driverId)
-
-	if !validatePin(ctx, sessionId, postgress.Driver{ID: driverId}, pin) {
-		logger.LogError(sessionId, "error failed to validate pin")
-		err = fmt.Errorf(constants.Invalid_Data, "pin")
-		return
-	}
-
-	err = updateDriverStatus(ctx, driverId, status)
-	if err != nil {
-		logger.LogError(sessionId, "error failed to update driver status: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "finish operation")
-		return
-	}
-
-	logger.LogInfo("Response returned from UpdateProfileStatus", sessionId)
-
-	return
-}
-
-func DeleteProfile(ctx *gin.Context, sessionId, driverId, pin string) (err error) {
-	logger.LogInfo("Request returned from DeleteProfile", sessionId)
-	logger.LogDebug("Request returned from DeleteProfile", sessionId, driverId)
-
-	if !validatePin(ctx, sessionId, postgress.Driver{ID: driverId}, pin) {
-		logger.LogError(sessionId, "error failed to validate pin")
-		err = fmt.Errorf(constants.Invalid_Data, "pin")
-		return
-	}
-
-	driver, err := database.GetActiveDriverById(ctx, driverId)
-	if err != nil {
-		logger.LogError(sessionId, "error failed to get driver status: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "find driver")
-		return
-	}
-
-	if !strings.EqualFold(driver.Status, constants.Status_Active) {
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "delete the driver")
-		logger.LogError(sessionId, "error failed to delete driver: "+err.Error())
-		return
-	}
-
-	err = database.DeleteDriver(ctx, driver, driverId)
-	if err != nil {
-		logger.LogError(sessionId, "error failed to delete driver status: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "finish operation")
-		return
-	}
-
-	logger.LogInfo("Response returned from DeleteProfile", sessionId)
-
-	return
-}
-
-// TODO: update user profile data, save old data and verify new data via otp
-func UpdateDriverData(ctx *gin.Context, sessionId string, request UpdateDriverRequest) (err error) {
-	logger.LogInfo("Request returned from UpdateDriverData", sessionId)
-
-	driver, err := utils.GetDriver(ctx, request.MobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, "get driver error: "+err.Error())
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-	if utils.IsStringEmpty(driver.ID) {
-		logger.LogError(sessionId, "driver not found error")
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-
-	// validate data
-
-	// update driver password and mobile number
-
-	// add forgot password functionality -  use otp to validate mobile number
-
-	logger.LogInfo("Response returned from UpdateDriverData", sessionId)
-
-	return
-}
-
 func UpdateVehicle(ctx *gin.Context, sessionId string, request VehicleUpdateRequest) (err error) {
 	logger.LogInfo("Request returned from UpdateVehicle", sessionId)
 
 	driverId := ctx.GetString(constants.User_KEY)
-	if !validatePin(ctx, sessionId, postgress.Driver{ID: driverId}, request.Pin) {
+	if !validatePin(ctx, sessionId, postgress.UserAccount{ID: driverId}, request.Pin) {
 		logger.LogError(sessionId, "error failed to validate pin")
 		err = fmt.Errorf(constants.Invalid_Data, "pin")
 		return
@@ -398,84 +195,6 @@ func UpdateVehicle(ctx *gin.Context, sessionId string, request VehicleUpdateRequ
 
 	logger.LogInfo("Response returned from UpdateVehicle", sessionId)
 	logger.LogDebug2("Response returned from UpdateVehicle", sessionId, fmt.Sprintf("vehicleId: %v, driverId: %v", request.VehicleId, driverId))
-
-	return
-}
-
-func ChangePassword(ctx *gin.Context, sessionId, driverId string, request ChangePasswordRequest) (otp string, err error) {
-	logger.LogInfo("Request received in ChangePassword", sessionId)
-
-	// make sure driver exist
-	driver, err := database.GetActiveDriverById(ctx, driverId)
-	if err != nil {
-		logger.LogError(sessionId, "get driver error: "+err.Error())
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-
-	err = utils.ComparePassword(driver.Password, request.OldPassword)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Invalid_Data, "existing password")
-		return
-	}
-
-	// save the password
-	excryptedNewPassword, err := utils.HashPassword(sessionId, request.NewPassword)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "change password")
-		return
-	}
-
-	// send otp
-	otp, err = utils.SendOTP(ctx, sessionId, driver.DriverMobile, constants.UPDATE_PASSWORD_OPERATION)
-	if err != nil {
-		logger.LogError(sessionId, "failed to send otp: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, otp, excryptedNewPassword, time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second)
-	if err != nil {
-		logger.LogError(sessionId, "pasword not found in cache error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	logger.LogInfo("Response returned from ChangePassword", sessionId)
-	logger.LogDebug2("Response returned from ChangePassword", sessionId, otp)
-
-	return
-}
-
-func ForgotPassword(ctx *gin.Context, sessionId, mobileNumber string) (otp string, err error) {
-	logger.LogInfo("Request received in ForgotPassword", sessionId)
-
-	// make sure driver exist
-	driver, err := utils.GetDriver(ctx, mobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, "get driver error: "+err.Error())
-		// NOTE: we dont want to let the people know weather a number actuly exist or not
-		err = nil
-		return
-	}
-	if utils.IsStringEmpty(driver.ID) {
-		logger.LogError(sessionId, "driver not found error")
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
-
-	// send otp
-	otp, err = utils.SendOTP(ctx, sessionId, driver.DriverMobile, constants.FORGOT_PASSWORD_OPERATION)
-	if err != nil {
-		logger.LogError(sessionId, "failed to send otp: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	logger.LogInfo("Response returned from ForgotPassword", sessionId)
-	logger.LogDebug2("Response returned from ForgotPassword", sessionId, otp)
 
 	return
 }
@@ -528,7 +247,7 @@ func ChangePin(ctx *gin.Context, sessionId, driverId string, request ChangePinRe
 	}
 
 	// send otp
-	otp, err = utils.SendOTP(ctx, sessionId, driver.DriverMobile, constants.UPDATE_PIN_OPERATION)
+	otp, err = utils.SendOTP(ctx, sessionId, driver.Mobile, constants.UPDATE_PIN_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -566,7 +285,7 @@ func ForgotPin(ctx *gin.Context, sessionId, mobileNumber string) (otp string, er
 	}
 
 	// send otp
-	otp, err = utils.SendOTP(ctx, sessionId, driver.DriverMobile, constants.FORGOT_PIN_OPERATION)
+	otp, err = utils.SendOTP(ctx, sessionId, driver.Mobile, constants.FORGOT_PIN_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -652,7 +371,7 @@ func SaveNotificationSettings(ctx *gin.Context, sessionId, driverId string, requ
 func GetNotificationSettings(ctx *gin.Context, sessionId, driverId string) (setting postgress.PlaceNotificationSetting, err error) {
 	logger.LogInfo("Request received in GetNotificationSettings", sessionId)
 
-	if setting, err = database.GetPlaceNotificationSetting(ctx, constants.User_Driver, driverId); err != nil {
+	if setting, err = database.GetPlaceNotificationSetting(ctx, constants.Role_Driver, driverId); err != nil {
 		logger.LogError(sessionId, "failed to get notification settings error: "+err.Error())
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the notification settings")
 		return

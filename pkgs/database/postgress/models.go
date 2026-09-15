@@ -6,12 +6,119 @@ import (
 	"github.com/lib/pq"
 )
 
-type Admin struct {
+////////////////////////////// IDENTITY //////////////////////////////
+
+// User is one person on the platform, whatever they do with it. There is exactly one
+// account per mobile number: the same person driving, riding and running the console
+// is one row here holding the things that are true of them no matter which hat they
+// are wearing, their name, their number, the single password they sign in with and
+// whether the whole account is allowed to work at all.
+//
+// What is true of them only in one role does not live here. It lives in that role's
+// own table, keyed by this id: DriverProfile, PassengerProfile, AdminProfile. Adding
+// a role later is one row in UserRole and, if it has anything of its own, one more
+// table beside those, and nothing already written has to change.
+//
+// Mobile is unique but nullable, because an admin signs in with a username and may
+// have no number at all. Postgres lets any number of rows hold a null there.
+type User struct {
 	ID        string    `json:"id" gorm:"primary_key"`
-	Username  string    `json:"user_name" gorm:"not null"`
+	Mobile    *string   `json:"mobile" gorm:"uniqueIndex"`
+	Name      string    `json:"name" gorm:"not null"`
+	Gender    string    `json:"gender"`
 	Password  string    `json:"password" gorm:"not null"`
+	Status    string    `json:"status" gorm:"index;not null"`
+	UpdateBy  string    `json:"update_by"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// UserRole is one hat a user wears, and the only place that says they wear it. It
+// carries its own status so a role can be switched off on its own: a driver who
+// deactivates their driving is still able to ride as a passenger, and an admin
+// suspending somebody's passenger account does not take their livelihood away.
+//
+// A user may act in a role only when both their account and this row are active.
+type UserRole struct {
+	ID        string    `json:"id" gorm:"primary_key"`
+	UserID    string    `json:"user_id" gorm:"uniqueIndex:idx_user_roles_user_role;not null"`
+	Role      string    `json:"role" gorm:"uniqueIndex:idx_user_roles_user_role;index;not null"`
+	Status    string    `json:"status" gorm:"index;not null"`
+	UpdateBy  string    `json:"update_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DriverProfile is what is only true of somebody while they are driving: the pin
+// that guards their vehicles, and the rating their passengers have given them. It
+// exists exactly when the user holds the driver role.
+type DriverProfile struct {
+	UserID        string    `json:"user_id" gorm:"primary_key"`
+	Pin           string    `json:"pin"`
+	Rating        string    `json:"rating"`
+	NumberOfVotes string    `json:"number_of_votes"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// PassengerProfile is what is only true of somebody while they are riding. It holds
+// nothing of its own yet, and exists so that the day it does, the column goes here
+// rather than onto User where it would sit empty for every driver and admin.
+type PassengerProfile struct {
+	UserID    string    `json:"user_id" gorm:"primary_key"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AdminProfile is what is only true of somebody while they are running the console:
+// the username they sign in with, which is theirs alone.
+type AdminProfile struct {
+	UserID    string    `json:"user_id" gorm:"primary_key"`
+	Username  string    `json:"username" gorm:"uniqueIndex;not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type DELUser struct {
+	ID        string    `json:"id" gorm:"primary_key"`
+	Mobile    string    `json:"mobile"`
+	Name      string    `json:"name"`
+	Gender    string    `json:"gender"`
+	Password  string    `json:"password"`
+	Status    string    `json:"status"`
+	Roles     string    `json:"roles"`
+	DeletedBy string    `json:"deleted_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// UserAccount is a user read together with one role they hold, and with that role's
+// own columns where it has any. It is what every service reads when it needs the
+// person behind an id, so that no caller has to know how identity is spread over
+// four tables.
+type UserAccount struct {
+	ID       string `json:"id"`
+	Mobile   string `json:"mobile"`
+	Name     string `json:"name"`
+	Gender   string `json:"gender"`
+	Password string `json:"password"`
+	// Status is the whole account, RoleStatus only the role it was read in
+	Status     string `json:"status"`
+	Role       string `json:"role"`
+	RoleStatus string `json:"role_status"`
+	// the driver profile, left empty when the role read was not driver
+	Pin           string `json:"pin"`
+	Rating        string `json:"rating"`
+	NumberOfVotes string `json:"number_of_votes"`
+	// the admin profile, left empty when the role read was not admin
+	Username string `json:"username"`
+	// when the account was opened, which the console lists people by
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// HasPin says whether the driver ever set the pin their vehicles are guarded by.
+func (account UserAccount) HasPin() bool {
+	return account.Pin != ""
 }
 
 type SMSFCM struct {
@@ -21,37 +128,6 @@ type SMSFCM struct {
 	APPHash   string    `json:"app_hash"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type Driver struct {
-	ID            string    `json:"id" gorm:"primary_key"`
-	DriverMobile  string    `json:"driver_mobile" gorm:"unique;not null"`
-	DriverName    string    `json:"driver_name" gorm:"not null"`
-	Password      string    `json:"password" gorm:"not null"`
-	Pin           string    `json:"pin" gorm:"not null"`
-	Rating        string    `json:"rating"`
-	NumberOfVotes string    `json:"number_of_votes"`
-	Status        string    `json:"status"`
-	UpdateBy      string    `json:"update_by"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
-
-	// forign key relation
-	Vehicles []Vehicle `json:"vehicles" gorm:"foreignKey:DriverId;references:ID"`
-}
-
-type DELDriver struct {
-	ID            string    `json:"id" gorm:"primary_key"`
-	DriverMobile  string    `json:"driver_mobile" gorm:"unique;not null"`
-	DriverName    string    `json:"driver_name" gorm:"not null"`
-	Password      string    `json:"password" gorm:"not null"`
-	Pin           string    `json:"pin" gorm:"not null"`
-	Rating        string    `json:"rating"`
-	NumberOfVotes string    `json:"number_of_votes"`
-	Status        string    `json:"status"`
-	UpdateBy      string    `json:"update_by"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type DriverDevice struct {
@@ -247,7 +323,7 @@ type ApprochInfo struct {
 type NotificationRequest struct {
 	ID               string    `json:"id" gorm:"primary_key"`
 	UserId           string    `json:"user_id" gorm:"not null"`
-	UserType         int       `json:"user_type" gorm:"not null"`
+	UserType         string    `json:"user_type" gorm:"not null"`
 	Title            string    `json:"title"`
 	Message          string    `json:"message"`
 	NotificationType string    `json:"notification_request"`
@@ -264,7 +340,7 @@ type NotificationRequest struct {
 // makes matching them case blind.
 type PlaceNotificationSetting struct {
 	ID        string         `json:"id" gorm:"primary_key"`
-	UserType  int            `json:"user_type" gorm:"not null;uniqueIndex:idx_place_notification_user"`
+	UserType  string         `json:"user_type" gorm:"not null;uniqueIndex:idx_place_notification_user"`
 	UserId    string         `json:"user_id" gorm:"not null;uniqueIndex:idx_place_notification_user"`
 	FCM       string         `json:"fcm"`
 	Enabled   bool           `json:"enabled" gorm:"not null"`
@@ -282,7 +358,7 @@ type MissingLocations struct {
 
 type BroadcastNotificationRequests struct {
 	ID               string    `json:"id" gorm:"primary_key"`
-	UserType         int       `json:"user_type" gorm:"not null"`
+	UserType         string    `json:"user_type" gorm:"not null"`
 	Title            string    `json:"title"`
 	Message          string    `json:"message"`
 	NotificationType string    `json:"notification_request"`
@@ -315,30 +391,6 @@ type RideRequest struct {
 	IsActive             bool      `json:"is_active" gorm:"not null"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
-}
-
-type Passenger struct {
-	ID              string    `json:"id" gorm:"primary_key"`
-	PassengerMobile string    `json:"passenger_mobile" gorm:"unique;not null"`
-	PassengerName   string    `json:"passenger_name" gorm:"not null"`
-	Password        string    `json:"password" gorm:"not null"`
-	Gender          string    `json:"gender" gorm:"not null"`
-	Status          string    `json:"status"`
-	UpdateBy        string    `json:"update_by"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-}
-
-type DELPassenger struct {
-	ID              string    `json:"id" gorm:"primary_key"`
-	PassengerMobile string    `json:"passenger_mobile" gorm:"unique;not null"`
-	PassengerName   string    `json:"passenger_name" gorm:"not null"`
-	Password        string    `json:"password" gorm:"not null"`
-	Gender          string    `json:"gender" gorm:"not null"`
-	Status          string    `json:"status"`
-	UpdateBy        string    `json:"update_by"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // PlatformOverview is the whole product counted in one query, the numbers an admin

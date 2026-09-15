@@ -7,6 +7,7 @@ import (
 	"rideshare/pkgs/logger"
 	"time"
 
+	"github.com/lib/pq"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -48,10 +49,20 @@ func NewPortgress() (db *gorm.DB, err error) {
 		panic("failed to drop the legacy fleet tables: " + err.Error())
 	}
 
+	// user_type used to be 1 for a driver and 2 for a passenger. It has to become the
+	// role name before AutoMigrate sees the column, or AutoMigrate turns the integers
+	// into the strings "1" and "2" and the names are lost.
+	if err = migrateUserTypesToRoles(db); err != nil {
+		panic("failed to turn user types into roles: " + err.Error())
+	}
+
 	// Auto migrate models
 	err = db.AutoMigrate(
-		&Admin{},
-		&Driver{},
+		&User{},
+		&UserRole{},
+		&DriverProfile{},
+		&PassengerProfile{},
+		&AdminProfile{},
 		&Vehicle{},
 		&Ride{},
 		&PassengerRating{},
@@ -68,7 +79,6 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&AnnouncementRequests{},
 		&PlaceNotificationSetting{},
 
-		&Passenger{},
 		&PassengerAvailability{},
 		&PassengerAvailabilityLocation{},
 
@@ -90,8 +100,7 @@ func NewPortgress() (db *gorm.DB, err error) {
 
 		&DELVehicle{},
 		&DELRide{},
-		&DELDriver{},
-		&DELPassenger{},
+		&DELUser{},
 		&DELPassengerAvailability{},
 		&DELPassengerAvailabilityLocation{},
 		&DELPickDropAdvertisement{},
@@ -108,6 +117,10 @@ func NewPortgress() (db *gorm.DB, err error) {
 
 	if db == nil {
 		logger.LogFatal(constants.DEFAULT_SESSION, "failed to connect to postgres")
+	}
+
+	if err = migrateIdentityToUsers(db); err != nil {
+		panic("failed to move drivers, passengers and admins onto users: " + err.Error())
 	}
 
 	// --- START: CQRS SEARCH OPTIMIZATION MIGRATION ---
@@ -366,4 +379,364 @@ func createPickDropConstraints(db *gorm.DB) error {
 
 		return nil
 	})
+}
+
+// migrateIdentityToUsers moves the three old identity tables onto the one users table
+// and its per role tables. It runs once, inside a single transaction, and recognises
+// that it has already run by the old tables no longer being there: the last thing it
+// does is rename them out of the way, so a second boot finds nothing and returns.
+//
+// Ids are preserved, which is what keeps every rides.driver_id, vehicles.driver_id,
+// shift_passengers.passenger_id and the rest pointing at the right person without
+// being touched. The one case where an id cannot be preserved is a mobile number that
+// was registered as a driver and, separately, as a passenger: that is one person with
+// two rows and now has to become one user. The driver's id wins, because far more
+// rows hang off it, and every passenger_id column in the database is rewritten from
+// the passenger's old id to it. Those columns are found by asking the catalogue
+// rather than being listed here, so a table added later is migrated too.
+//
+// Where the two rows disagree, the driver's row wins for name and password and the
+// passenger's fills in what the driver never had, gender, which drivers were asked
+// for at registration and then never stored.
+func migrateIdentityToUsers(db *gorm.DB) error {
+	var legacyTables int64
+	if err := db.Raw(`
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = current_schema()
+		  AND table_name IN ('drivers', 'passengers', 'admins')
+	`).Scan(&legacyTables).Error; err != nil {
+		return err
+	}
+
+	if legacyTables == 0 {
+		return nil
+	}
+
+	logger.LogWarning(constants.DEFAULT_SESSION, "moving drivers, passengers and admins onto the users table")
+
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`CREATE EXTENSION IF NOT EXISTS pgcrypto`).Error; err != nil {
+			return err
+		}
+
+		hasTable := func(name string) (bool, error) {
+			var count int64
+			err := tx.Raw(`
+				SELECT COUNT(*) FROM information_schema.tables
+				WHERE table_schema = current_schema() AND table_name = ?
+			`, name).Scan(&count).Error
+
+			return count > 0, err
+		}
+
+		drivers, err := hasTable("drivers")
+		if err != nil {
+			return err
+		}
+
+		if drivers {
+			// a driver becomes a user keeping their id, an active driver role and a
+			// driver profile carrying the pin and rating that only drivers have
+			if err := tx.Exec(`
+				INSERT INTO users (id, mobile, name, gender, password, status, update_by, created_at, updated_at)
+				SELECT id, driver_mobile, driver_name, '', password, status, update_by, created_at, updated_at
+				FROM drivers
+				ON CONFLICT (id) DO NOTHING
+			`).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO user_roles (id, user_id, role, status, update_by, created_at, updated_at)
+				SELECT gen_random_uuid()::text, id, ?, status, update_by, created_at, updated_at
+				FROM drivers
+				ON CONFLICT (user_id, role) DO NOTHING
+			`, constants.Role_Driver).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO driver_profiles (user_id, pin, rating, number_of_votes, created_at, updated_at)
+				SELECT id, pin, rating, number_of_votes, created_at, updated_at
+				FROM drivers
+				ON CONFLICT (user_id) DO NOTHING
+			`).Error; err != nil {
+				return err
+			}
+		}
+
+		passengers, err := hasTable("passengers")
+		if err != nil {
+			return err
+		}
+
+		if passengers {
+			// the numbers that were registered twice, once as a driver and once as a
+			// passenger. Everything pointing at the passenger's id has to be moved
+			// onto the user that already exists under the driver's id.
+			if err := tx.Exec(`
+				CREATE TEMPORARY TABLE merged_passengers ON COMMIT DROP AS
+				SELECT p.id AS old_id, u.id AS user_id, p.gender
+				FROM passengers p
+				JOIN users u ON u.mobile = p.passenger_mobile AND u.id <> p.id
+			`).Error; err != nil {
+				return err
+			}
+
+			var passengerColumns []string
+			if err := tx.Raw(`
+				SELECT table_name FROM information_schema.columns
+				WHERE table_schema = current_schema()
+				  AND column_name = 'passenger_id'
+				  AND table_name NOT IN ('passengers', 'del_passengers')
+			`).Scan(&passengerColumns).Error; err != nil {
+				return err
+			}
+
+			for _, table := range passengerColumns {
+				if err := tx.Exec(fmt.Sprintf(`
+					UPDATE %s target SET passenger_id = merged.user_id
+					FROM merged_passengers merged
+					WHERE target.passenger_id = merged.old_id
+				`, pq.QuoteIdentifier(table))).Error; err != nil {
+					return err
+				}
+			}
+
+			// notifications are addressed by user_id with the role beside it, so they
+			// are found by that pair rather than by a passenger_id column.
+			// migrateUserTypesToRoles has already run by now, so the column holds the
+			// role name rather than the number it used to.
+			if err := tx.Exec(`
+				UPDATE notification_requests target SET user_id = merged.user_id
+				FROM merged_passengers merged
+				WHERE target.user_id = merged.old_id AND target.user_type = ?
+			`, constants.Role_Passenger).Error; err != nil {
+				return err
+			}
+
+			// a merged person keeps the driver's name and password and finally gets
+			// the gender the passenger registration asked for
+			if err := tx.Exec(`
+				UPDATE users SET gender = merged.gender, updated_at = NOW()
+				FROM merged_passengers merged
+				WHERE users.id = merged.user_id AND users.gender = ''
+			`).Error; err != nil {
+				return err
+			}
+
+			// everybody who was only ever a passenger becomes a user keeping their id
+			if err := tx.Exec(`
+				INSERT INTO users (id, mobile, name, gender, password, status, update_by, created_at, updated_at)
+				SELECT p.id, p.passenger_mobile, p.passenger_name, p.gender, p.password, p.status, p.update_by, p.created_at, p.updated_at
+				FROM passengers p
+				WHERE NOT EXISTS (SELECT 1 FROM merged_passengers m WHERE m.old_id = p.id)
+				ON CONFLICT (id) DO NOTHING
+			`).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO user_roles (id, user_id, role, status, update_by, created_at, updated_at)
+				SELECT gen_random_uuid()::text, COALESCE(m.user_id, p.id), ?, p.status, p.update_by, p.created_at, p.updated_at
+				FROM passengers p
+				LEFT JOIN merged_passengers m ON m.old_id = p.id
+				ON CONFLICT (user_id, role) DO NOTHING
+			`, constants.Role_Passenger).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO passenger_profiles (user_id, created_at, updated_at)
+				SELECT COALESCE(m.user_id, p.id), p.created_at, p.updated_at
+				FROM passengers p
+				LEFT JOIN merged_passengers m ON m.old_id = p.id
+				ON CONFLICT (user_id) DO NOTHING
+			`).Error; err != nil {
+				return err
+			}
+		}
+
+		admins, err := hasTable("admins")
+		if err != nil {
+			return err
+		}
+
+		if admins {
+			// an admin has no mobile number, they are known by the username that moves
+			// into their own profile table
+			if err := tx.Exec(`
+				INSERT INTO users (id, mobile, name, gender, password, status, created_at, updated_at)
+				SELECT id, NULL, username, '', password, ?, created_at, updated_at
+				FROM admins
+				ON CONFLICT (id) DO NOTHING
+			`, constants.Status_Active).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO user_roles (id, user_id, role, status, created_at, updated_at)
+				SELECT gen_random_uuid()::text, id, ?, ?, created_at, updated_at
+				FROM admins
+				ON CONFLICT (user_id, role) DO NOTHING
+			`, constants.Role_Admin, constants.Status_Active).Error; err != nil {
+				return err
+			}
+
+			if err := tx.Exec(`
+				INSERT INTO admin_profiles (user_id, username, created_at, updated_at)
+				SELECT id, username, created_at, updated_at
+				FROM admins
+				ON CONFLICT (user_id) DO NOTHING
+			`).Error; err != nil {
+				return err
+			}
+		}
+
+		// the archives of accounts that were already deleted, so that history survives
+		if err := migrateDeletedIdentities(tx); err != nil {
+			return err
+		}
+
+		// The old design had gorm relations hanging off those tables, and the foreign
+		// keys they created still point at them. Renaming the table takes the
+		// constraint with it, so vehicles would go on being tied to a table nothing
+		// writes to any more and every new vehicle would be refused. They go first.
+		var staleConstraints []struct {
+			TableName      string
+			ConstraintName string
+		}
+		if err := tx.Raw(`
+			SELECT rel.relname AS table_name, con.conname AS constraint_name
+			FROM pg_constraint con
+			JOIN pg_class rel ON rel.oid = con.conrelid
+			JOIN pg_class ref ON ref.oid = con.confrelid
+			WHERE con.contype = 'f'
+			  AND ref.relname IN ('drivers', 'passengers', 'admins', 'del_drivers', 'del_passengers')
+		`).Scan(&staleConstraints).Error; err != nil {
+			return err
+		}
+
+		for _, stale := range staleConstraints {
+			if err := tx.Exec(fmt.Sprintf(`ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s`,
+				pq.QuoteIdentifier(stale.TableName), pq.QuoteIdentifier(stale.ConstraintName))).Error; err != nil {
+				return err
+			}
+		}
+
+		// nothing reads the old tables from here on, they are kept under another name
+		// so the data is still there to look at, and so this migration knows it is done
+		for _, table := range []string{"drivers", "passengers", "admins", "del_drivers", "del_passengers"} {
+			exists, err := hasTable(table)
+			if err != nil {
+				return err
+			}
+
+			if !exists {
+				continue
+			}
+
+			if err := tx.Exec(fmt.Sprintf(`ALTER TABLE %s RENAME TO %s`,
+				pq.QuoteIdentifier(table), pq.QuoteIdentifier("legacy_"+table))).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+// migrateDeletedIdentities folds the two archives of deleted accounts into del_users,
+// so that a number that was deleted as a driver and as a passenger reads as the one
+// person it was.
+func migrateDeletedIdentities(tx *gorm.DB) error {
+	var archives int64
+	if err := tx.Raw(`
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = current_schema()
+		  AND table_name IN ('del_drivers', 'del_passengers')
+	`).Scan(&archives).Error; err != nil {
+		return err
+	}
+
+	if archives == 0 {
+		return nil
+	}
+
+	statements := []struct {
+		table string
+		query string
+	}{
+		{"del_drivers", `
+			INSERT INTO del_users (id, mobile, name, gender, password, status, roles, deleted_by, created_at, updated_at)
+			SELECT id, driver_mobile, driver_name, '', password, status, ?, update_by, created_at, updated_at
+			FROM del_drivers
+			ON CONFLICT (id) DO NOTHING`},
+		{"del_passengers", `
+			INSERT INTO del_users (id, mobile, name, gender, password, status, roles, deleted_by, created_at, updated_at)
+			SELECT id, passenger_mobile, passenger_name, gender, password, status, ?, update_by, created_at, updated_at
+			FROM del_passengers
+			ON CONFLICT (id) DO NOTHING`},
+	}
+
+	roles := map[string]string{"del_drivers": constants.Role_Driver, "del_passengers": constants.Role_Passenger}
+
+	for _, statement := range statements {
+		var exists int64
+		if err := tx.Raw(`
+			SELECT COUNT(*) FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = ?
+		`, statement.table).Scan(&exists).Error; err != nil {
+			return err
+		}
+
+		if exists == 0 {
+			continue
+		}
+
+		if err := tx.Exec(statement.query, roles[statement.table]).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// the numbers user_type held before roles had names
+const (
+	legacyUserTypeDriver    = 1
+	legacyUserTypePassenger = 2
+)
+
+// migrateUserTypesToRoles turns every user_type column from the old 1 and 2 into the
+// role name. The columns are found in the catalogue, so a table that grows one later
+// is migrated with the rest, and a column already carrying text is left alone.
+func migrateUserTypesToRoles(tx *gorm.DB) error {
+	var tables []string
+	if err := tx.Raw(`
+		SELECT table_name FROM information_schema.columns
+		WHERE table_schema = current_schema()
+		  AND column_name = 'user_type'
+		  AND data_type IN ('integer', 'bigint', 'smallint')
+	`).Scan(&tables).Error; err != nil {
+		return err
+	}
+
+	for _, table := range tables {
+		name := pq.QuoteIdentifier(table)
+
+		if err := tx.Exec(fmt.Sprintf(`
+			ALTER TABLE %s ALTER COLUMN user_type TYPE TEXT USING (
+				CASE user_type
+					WHEN %d THEN '%s'
+					WHEN %d THEN '%s'
+					ELSE ''
+				END
+			)
+		`, name, legacyUserTypeDriver, constants.Role_Driver, legacyUserTypePassenger, constants.Role_Passenger)).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

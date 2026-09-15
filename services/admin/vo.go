@@ -8,7 +8,7 @@ import (
 	"rideshare/pkgs/utils"
 )
 
-func loginAdminResp(adminSessionId string, admin postgress.Admin) utils.APIResponse {
+func loginAdminResp(adminSessionId string, admin postgress.UserAccount) utils.APIResponse {
 	adminDetails := AdminLoginResponse{
 		Token: adminSessionId,
 		Admin: AdminLogin{
@@ -26,7 +26,7 @@ func loginAdminResp(adminSessionId string, admin postgress.Admin) utils.APIRespo
 	}
 }
 
-func driverDetailsResp(drivers []postgress.Driver, totalRows int64) utils.APIResponse {
+func driverDetailsResp(drivers []AdminDriverRow, totalRows int64) utils.APIResponse {
 	driverDetails := []DriverWithVehicle{}
 
 	for _, driver := range drivers {
@@ -44,8 +44,8 @@ func driverDetailsResp(drivers []postgress.Driver, totalRows int64) utils.APIRes
 
 		driverDetails = append(driverDetails, DriverWithVehicle{
 			ID:            driver.ID,
-			DriverName:    driver.DriverName,
-			DriverMobile:  driver.DriverMobile,
+			DriverName:    driver.Name,
+			DriverMobile:  driver.Mobile,
 			Rating:        driver.Rating,
 			NumberOfVotes: driver.NumberOfVotes,
 			Status:        driver.Status,
@@ -170,18 +170,18 @@ func platformOverviewResp(o postgress.PlatformOverview) utils.APIResponse {
 	}
 }
 
-func mapPassengerDetail(passenger postgress.Passenger) AdminPassengerDetail {
+func mapPassengerDetail(passenger postgress.UserAccount) AdminPassengerDetail {
 	return AdminPassengerDetail{
 		ID:              passenger.ID,
-		PassengerName:   passenger.PassengerName,
-		PassengerMobile: passenger.PassengerMobile,
+		PassengerName:   passenger.Name,
+		PassengerMobile: passenger.Mobile,
 		Gender:          passenger.Gender,
 		Status:          passenger.Status,
 		CreatedAt:       passenger.CreatedAt,
 	}
 }
 
-func passengersResp(passengers []postgress.Passenger, totalRows int64) utils.APIResponse {
+func passengersResp(passengers []postgress.UserAccount, totalRows int64) utils.APIResponse {
 	details := []AdminPassengerDetail{}
 	for _, passenger := range passengers {
 		details = append(details, mapPassengerDetail(passenger))
@@ -197,7 +197,7 @@ func passengersResp(passengers []postgress.Passenger, totalRows int64) utils.API
 	}
 }
 
-func passengerProfileResp(passenger postgress.Passenger) utils.APIResponse {
+func passengerProfileResp(passenger postgress.UserAccount) utils.APIResponse {
 	return utils.APIResponse{
 		Code:    http.StatusOK,
 		Message: constants.Success,

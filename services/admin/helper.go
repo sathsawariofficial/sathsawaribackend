@@ -18,16 +18,24 @@ import (
 	"gorm.io/gorm"
 )
 
-func getAdmin(orgCtx *gin.Context, mobile string) (admin postgress.Admin, err error) {
+// getAdmin finds an admin by the username their profile keeps. An admin is a user
+// like anybody else, they just sign in by name instead of by number, which is why
+// users.mobile is allowed to be empty for them.
+func getAdmin(orgCtx *gin.Context, username string) (admin postgress.UserAccount, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	err = database.DatabaseConn.Postgres.WithContext(ctx).Where(`username = ?`, mobile).Find(&admin).Error
+	err = database.UserAccountQuery(database.DatabaseConn.Postgres.WithContext(ctx), constants.Role_Admin).
+		Where("admin_profiles.username = ?", username).
+		Where("users.status = ?", constants.Status_Active).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Take(&admin).Error
+
 	return
 }
 
-func loginTokenCreation(sessionId string, request AdminLoginRequest, admin postgress.Admin) (token string, err error) {
+func loginTokenCreation(sessionId string, request AdminLoginRequest, admin postgress.UserAccount) (token string, err error) {
 	if err = utils.ComparePassword(admin.Password, request.Password); err != nil {
 		logger.LogError(sessionId, "invalid password error")
 		err = errors.New(constants.Invalid_Password)
@@ -46,10 +54,10 @@ func loginTokenCreation(sessionId string, request AdminLoginRequest, admin postg
 		logger.LogError(sessionId, "trying to delete session before new login error: "+err.Error())
 	}
 
-	token, err = utils.CreateJWT(sessionId, map[string]string{
-		"adminId":   excryptedAdminId,
-		"tokenType": constants.ADMIN_TOKEN,
-	})
+	// the same token every other signed in person carries, saying it holds the admin
+	// role and nothing else
+	token, err = utils.CreateJWT(sessionId,
+		utils.NewUserTokenClaims(excryptedAdminId, []string{constants.Role_Admin}, constants.Role_Admin))
 	if err != nil {
 		logger.LogError(sessionId, "failed to created jwt token error: "+err.Error())
 		err = errors.New(constants.Login_Failed)
@@ -78,8 +86,8 @@ func getAllRides(orgCtx *gin.Context, page int) (rides []postgress.RideDetails, 
 		Select(`
 			rides.id,
 			rides.driver_id,
-			drivers.driver_name,
-			drivers.driver_mobile,
+			drivers.name AS driver_name,
+			COALESCE(drivers.mobile, '') AS driver_mobile,
 			vehicles.vehicle_number,
 			vehicles.vehicle_info,
 			rides.start_datetime,
@@ -94,7 +102,7 @@ func getAllRides(orgCtx *gin.Context, page int) (rides []postgress.RideDetails, 
 			rides.created_at,
 			rides.updated_at
 		`).
-		Joins("JOIN drivers ON rides.driver_id = drivers.id").
+		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id")
 
 	// counted before Limit/Offset are applied, on a clean clone, or this would never
@@ -147,7 +155,7 @@ func getAllVehicles(orgCtx *gin.Context, page int) (vehicles []postgress.Vehicle
 	return
 }
 
-func getAllDriversWithVehicles(orgCtx *gin.Context, page int) (drivers []postgress.Driver, totalRows int64, err error) {
+func getAllDriversWithVehicles(orgCtx *gin.Context, page int) (drivers []AdminDriverRow, totalRows int64, err error) {
 	pageSize := configuration.ConfigurationData.PageSize
 	offset := (page - 1) * pageSize
 
@@ -159,24 +167,48 @@ func getAllDriversWithVehicles(orgCtx *gin.Context, page int) (drivers []postgre
 
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
 
-	// Step 1: Count active drivers
-	err = db.Model(&postgress.Driver{}).
-		Where("status = ?", constants.Status_Active).
+	// Step 1: count the accounts that hold an active driver role
+	err = db.Model(&postgress.UserRole{}).
+		Joins("JOIN users ON users.id = user_roles.user_id").
+		Where("user_roles.role = ?", constants.Role_Driver).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Where("users.status = ?", constants.Status_Active).
 		Count(&totalRows).Error
 	if err != nil {
 		return
 	}
 
-	// Step 2: Fetch drivers with vehicles
-	err = db.
-		Preload("Vehicles").
-		Order("created_at DESC").
+	// Step 2: read one page of them
+	var accounts []postgress.UserAccount
+	err = database.UserAccountQuery(db, constants.Role_Driver).
+		Where("users.status = ?", constants.Status_Active).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Order("users.created_at DESC").
 		Limit(pageSize).
 		Offset(offset).
-		Find(&drivers).Error
-
-	if err != nil {
+		Scan(&accounts).Error
+	if err != nil || len(accounts) == 0 {
 		return
+	}
+
+	// Step 3: their vehicles, in one more query rather than one per driver
+	driverIds := make([]string, 0, len(accounts))
+	for _, account := range accounts {
+		driverIds = append(driverIds, account.ID)
+	}
+
+	var vehicles []postgress.Vehicle
+	if err = db.Where("driver_id IN ?", driverIds).Find(&vehicles).Error; err != nil {
+		return
+	}
+
+	byDriver := map[string][]postgress.Vehicle{}
+	for _, vehicle := range vehicles {
+		byDriver[vehicle.DriverId] = append(byDriver[vehicle.DriverId], vehicle)
+	}
+
+	for _, account := range accounts {
+		drivers = append(drivers, AdminDriverRow{UserAccount: account, Vehicles: byDriver[account.ID]})
 	}
 
 	return
@@ -325,10 +357,15 @@ func getPlatformOverview(orgCtx *gin.Context, sessionId string) (overview postgr
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Raw(`
 		SELECT
-			(SELECT COUNT(*) FROM drivers)                            AS total_drivers,
-			(SELECT COUNT(*) FROM drivers WHERE status = ?)           AS active_drivers,
-			(SELECT COUNT(*) FROM passengers)                         AS total_passengers,
-			(SELECT COUNT(*) FROM passengers WHERE status = ?)        AS active_passengers,
+			-- a driver and a passenger are the same table now, told apart by the
+			-- role they hold, and one person counted on both sides is one person
+			-- who really does both
+			(SELECT COUNT(*) FROM user_roles WHERE role = 'driver')    AS total_drivers,
+			(SELECT COUNT(*) FROM user_roles r JOIN users u ON u.id = r.user_id
+				WHERE r.role = 'driver' AND r.status = ? AND u.status = ?) AS active_drivers,
+			(SELECT COUNT(*) FROM user_roles WHERE role = 'passenger') AS total_passengers,
+			(SELECT COUNT(*) FROM user_roles r JOIN users u ON u.id = r.user_id
+				WHERE r.role = 'passenger' AND r.status = ? AND u.status = ?) AS active_passengers,
 			(SELECT COUNT(*) FROM vehicles)                           AS total_vehicles,
 			(SELECT COUNT(*) FROM vehicles WHERE number_of_seats > 0) AS seated_vehicles,
 			(SELECT COUNT(*) FROM rides)                              AS total_rides,
@@ -343,8 +380,10 @@ func getPlatformOverview(orgCtx *gin.Context, sessionId string) (overview postgr
 				+ (SELECT COUNT(*) FROM pick_drop_vehicles WHERE status = ?)
 				+ (SELECT COUNT(*) FROM pick_drop_passengers WHERE status = ?) AS pending_join_requests
 	`,
-		constants.Status_Active,
-		constants.Status_Active,
+		// active drivers: the role and the account both have to be active
+		constants.Status_Active, constants.Status_Active,
+		// active passengers, the same way
+		constants.Status_Active, constants.Status_Active,
 		constants.Status_Active,
 		constants.Shift_Status_Active,
 		constants.Membership_Status_Pending,
@@ -359,7 +398,7 @@ func getPlatformOverview(orgCtx *gin.Context, sessionId string) (overview postgr
 
 // getAllPassengers lists passenger accounts, optionally narrowed by status or by a
 // search across the name and the mobile number.
-func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, page int) (passengers []postgress.Passenger, totalRows int64, err error) {
+func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, page int) (passengers []postgress.UserAccount, totalRows int64, err error) {
 	logger.LogInfo("Request received in getAllPassengers", sessionId)
 
 	pageSize := configuration.ConfigurationData.PageSize
@@ -369,15 +408,17 @@ func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, pag
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	query := database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Passenger{})
+	query := database.UserAccountQuery(database.DatabaseConn.Postgres.WithContext(ctx), constants.Role_Passenger)
 
+	// the status the console filters on is the passenger role's own, so switching
+	// somebody's riding off does not hide the driver they also are
 	if !utils.IsStringEmpty(status) {
-		query = query.Where("status = ?", status)
+		query = query.Where("user_roles.status = ?", status)
 	}
 
 	if !utils.IsStringEmpty(search) {
 		term := "%" + strings.TrimSpace(search) + "%"
-		query = query.Where("passenger_name ILIKE ? OR passenger_mobile ILIKE ?", term, term)
+		query = query.Where("users.name ILIKE ? OR users.mobile ILIKE ?", term, term)
 	}
 
 	countQuery := query.Session(&gorm.Session{})
@@ -387,39 +428,28 @@ func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, pag
 	}
 
 	err = query.
-		Order("created_at DESC").
+		Order("users.created_at DESC").
 		Limit(pageSize).
 		Offset(offset).
-		Find(&passengers).Error
+		Scan(&passengers).Error
 
 	logger.LogInfo("Response returned from getAllPassengers", sessionId)
 
 	return
 }
 
-func getPassengerById(orgCtx *gin.Context, passengerId string) (passenger postgress.Passenger, err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).Where("id = ?", passengerId).First(&passenger).Error
-	return
+func getPassengerById(orgCtx *gin.Context, passengerId string) (passenger postgress.UserAccount, err error) {
+	return database.GetPassengerById(orgCtx, passengerId)
 }
 
+// Suspending somebody suspends the role, not the person. One account can drive and
+// ride, so an admin stopping their riding must leave their driving, their vehicles
+// and their shifts exactly where they were. That is what the status on user_roles is
+// for, and it is the only status these two touch.
 func updatePassengerStatus(orgCtx *gin.Context, sessionId, passengerId, status, updatedBy string) (err error) {
 	logger.LogInfo("Request received in updatePassengerStatus", sessionId)
 
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.Passenger{}).
-		Where("id = ?", passengerId).
-		Updates(map[string]interface{}{
-			"status":    status,
-			"update_by": updatedBy,
-		}).Error
+	err = updateRoleStatus(orgCtx, passengerId, constants.Role_Passenger, status, updatedBy)
 
 	logger.LogInfo("Response returned from updatePassengerStatus", sessionId)
 
@@ -429,21 +459,36 @@ func updatePassengerStatus(orgCtx *gin.Context, sessionId, passengerId, status, 
 func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, updatedBy string) (err error) {
 	logger.LogInfo("Request received in updateDriverStatus", sessionId)
 
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.Driver{}).
-		Where("id = ?", driverId).
-		Updates(map[string]interface{}{
-			"status":    status,
-			"update_by": updatedBy,
-		}).Error
+	err = updateRoleStatus(orgCtx, driverId, constants.Role_Driver, status, updatedBy)
 
 	logger.LogInfo("Response returned from updateDriverStatus", sessionId)
 
 	return
+}
+
+func updateRoleStatus(orgCtx *gin.Context, userId, role, status, updatedBy string) error {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.UserRole{}).
+		Where("user_id = ? AND role = ?", userId, role).
+		Updates(map[string]interface{}{
+			"status":     status,
+			"update_by":  updatedBy,
+			"updated_at": time.Now(),
+		})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
 }
 
 ////////////////////////////// PICK & DROP OVERSIGHT //////////////////////////////
@@ -462,7 +507,7 @@ func getAllPickDropServices(orgCtx *gin.Context, search, status string, page int
 
 	query := database.DatabaseConn.Postgres.WithContext(ctx).
 		Table("pick_drop_services").
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id")
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id")
 
 	if !utils.IsStringEmpty(status) {
 		query = query.Where("pick_drop_services.status = ?", status)
@@ -470,7 +515,7 @@ func getAllPickDropServices(orgCtx *gin.Context, search, status string, page int
 
 	if !utils.IsStringEmpty(search) {
 		term := "%" + strings.TrimSpace(search) + "%"
-		query = query.Where("pick_drop_services.name ILIKE ? OR drivers.driver_name ILIKE ? OR drivers.driver_mobile ILIKE ?", term, term, term)
+		query = query.Where("pick_drop_services.name ILIKE ? OR drivers.name ILIKE ? OR COALESCE(drivers.mobile, '') ILIKE ?", term, term, term)
 	}
 
 	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
@@ -482,8 +527,8 @@ func getAllPickDropServices(orgCtx *gin.Context, search, status string, page int
 			pick_drop_services.name,
 			pick_drop_services.description,
 			pick_drop_services.owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
-			COALESCE(drivers.driver_mobile, '') AS owner_mobile,
+			COALESCE(drivers.name, '') AS owner_name,
+			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_services.status,
 			(SELECT COUNT(*) FROM pick_drop_drivers d WHERE d.service_id = pick_drop_services.id AND d.status = ?) AS driver_count,
 			(SELECT COUNT(*) FROM pick_drop_vehicles v WHERE v.service_id = pick_drop_services.id AND v.status = ?) AS vehicle_count,
@@ -534,12 +579,12 @@ func getPickDropServiceAdminDetail(orgCtx *gin.Context, serviceId string) (
 			pick_drop_services.name,
 			pick_drop_services.description,
 			pick_drop_services.owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
-			COALESCE(drivers.driver_mobile, '') AS owner_mobile,
+			COALESCE(drivers.name, '') AS owner_name,
+			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_services.status,
 			pick_drop_services.created_at
 		`).
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id").
 		Where("pick_drop_services.id = ?", serviceId).
 		Take(&service).Error; err != nil {
 		return
@@ -588,9 +633,9 @@ func getPickDropServiceAdminDetail(orgCtx *gin.Context, serviceId string) (
 func shiftAdminJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("shifts").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shifts.service_id").
-		Joins("LEFT JOIN drivers ON drivers.id = shifts.driver_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = shifts.driver_id").
 		Joins("LEFT JOIN vehicles ON vehicles.id = shifts.vehicle_id").
-		Joins("LEFT JOIN drivers AS vehicle_owners ON vehicle_owners.id = vehicles.driver_id")
+		Joins("LEFT JOIN users AS vehicle_owners ON vehicle_owners.id = vehicles.driver_id")
 }
 
 const shiftAdminColumns = `
@@ -600,13 +645,13 @@ const shiftAdminColumns = `
 	COALESCE(pick_drop_services.name, '') AS service_name,
 	COALESCE(pick_drop_services.owner_driver_id, '') AS owner_driver_id,
 	shifts.driver_id,
-	COALESCE(drivers.driver_name, '') AS driver_name,
-	COALESCE(drivers.driver_mobile, '') AS driver_mobile,
+	COALESCE(drivers.name, '') AS driver_name,
+	COALESCE(drivers.mobile, '') AS driver_mobile,
 	shifts.vehicle_id,
 	COALESCE(vehicles.vehicle_number, '') AS vehicle_number,
 	COALESCE(vehicles.vehicle_info, '') AS vehicle_info,
 	COALESCE(vehicles.driver_id, '') AS vehicle_owner_id,
-	COALESCE(vehicle_owners.driver_name, '') AS vehicle_owner_name,
+	COALESCE(vehicle_owners.name, '') AS vehicle_owner_name,
 	shifts.days_of_week,
 	shifts.start_date,
 	shifts.end_date,
@@ -632,7 +677,7 @@ func applyAdminShiftFilter(query *gorm.DB, filter adminShiftFilter) *gorm.DB {
 		query = query.Where(`(
 			shifts.name ILIKE ?
 			OR pick_drop_services.name ILIKE ?
-			OR drivers.driver_name ILIKE ?
+			OR drivers.name ILIKE ?
 			OR EXISTS (SELECT 1 FROM shift_locations WHERE shift_locations.shift_id = shifts.id AND shift_locations.location ILIKE ?)
 		)`, term, term, term, term)
 	}
@@ -682,7 +727,7 @@ func listShiftRequestsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page i
 	defer cancel()
 
 	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("shift_requests").
-		Joins("LEFT JOIN passengers ON passengers.id = shift_requests.passenger_id").
+		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_requests.passenger_id").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shift_requests.service_id")
 
 	if !utils.IsStringEmpty(filter.Search) {
@@ -690,7 +735,7 @@ func listShiftRequestsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page i
 		query = query.Where(`(
 			shift_requests.start_location ILIKE ?
 			OR shift_requests.end_location ILIKE ?
-			OR passengers.passenger_name ILIKE ?
+			OR passengers.name ILIKE ?
 			OR EXISTS (SELECT 1 FROM unnest(shift_requests.route_points) AS point WHERE point ILIKE ?)
 		)`, term, term, term, term)
 	}
@@ -714,7 +759,7 @@ func listShiftRequestsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page i
 	err = query.Select(`
 			shift_requests.id,
 			shift_requests.passenger_id,
-			COALESCE(passengers.passenger_name, '') AS passenger_name,
+			COALESCE(passengers.name, '') AS passenger_name,
 			COALESCE(shift_requests.service_id, '') AS service_id,
 			COALESCE(pick_drop_services.name, '') AS service_name,
 			shift_requests.contact_number,
@@ -743,7 +788,7 @@ func listAdvertisementsAdmin(orgCtx *gin.Context, search string, page int) (ads 
 
 	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("pick_drop_advertisements").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = pick_drop_advertisements.service_id").
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id")
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id")
 
 	if !utils.IsStringEmpty(search) {
 		term := "%" + strings.TrimSpace(search) + "%"
@@ -764,8 +809,8 @@ func listAdvertisementsAdmin(orgCtx *gin.Context, search string, page int) (ads 
 			pick_drop_advertisements.service_id,
 			COALESCE(pick_drop_services.name, '') AS service_name,
 			COALESCE(pick_drop_services.owner_driver_id, '') AS owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
-			COALESCE(drivers.driver_mobile, '') AS owner_mobile,
+			COALESCE(drivers.name, '') AS owner_name,
+			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_advertisements.title,
 			pick_drop_advertisements.description,
 			pick_drop_advertisements.fare,

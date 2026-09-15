@@ -1,0 +1,377 @@
+package user
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"rideshare/pkgs/configuration"
+	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
+	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
+	"rideshare/pkgs/logger"
+	"rideshare/pkgs/utils"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+func timeoutContext(orgCtx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+}
+
+func mapUser(request RegistrationRequest) postgress.User {
+	mobile := request.MobileNumber
+
+	return postgress.User{
+		ID:       database.GenerateUUID(),
+		Mobile:   &mobile,
+		Name:     request.Name,
+		Gender:   request.Gender.String(),
+		Password: request.EXTPassword,
+		Status:   constants.Status_PendingApproval,
+	}
+}
+
+func mapUserRole(userId, role, status string) postgress.UserRole {
+	return postgress.UserRole{
+		ID:     database.GenerateUUID(),
+		UserID: userId,
+		Role:   role,
+		Status: status,
+	}
+}
+
+func mapFCM(userId, fcm string) postgress.UserFCM {
+	return postgress.UserFCM{
+		ID:     database.GenerateUUID(),
+		UserId: userId,
+		FCM:    fcm,
+	}
+}
+
+// createAccountWithRole writes a brand new person: the account, the role they asked
+// for and that role's own table, all or nothing.
+func createAccountWithRole(orgCtx *gin.Context, sessionId string, request RegistrationRequest) (userId string, err error) {
+	logger.LogInfo("Request received in createAccountWithRole", sessionId)
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	user := mapUser(request)
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+
+		role := mapUserRole(user.ID, request.Role, constants.Status_PendingApproval)
+		if err := tx.Create(&role).Error; err != nil {
+			return err
+		}
+
+		return database.SetRoleProfile(tx, user.ID, request.Role)
+	})
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	if !utils.IsStringEmpty(request.DeviceId) {
+		if err := saveDevice(orgCtx, user.ID, request.DeviceId); err != nil {
+			logger.LogError(sessionId, err)
+		}
+	}
+
+	logger.LogInfo("Response returned from createAccountWithRole", sessionId)
+
+	return user.ID, nil
+}
+
+// addRoleToAccount gives a role to somebody who is already here. The role starts
+// pending and the same otp that verifies a new account verifies this one, because
+// what is being confirmed is still that this number reaches this person.
+func addRoleToAccount(orgCtx context.Context, sessionId, userId, role, status string) (err error) {
+	logger.LogInfo("Request received in addRoleToAccount", sessionId)
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		userRole := mapUserRole(userId, role, status)
+		if err := tx.Create(&userRole).Error; err != nil {
+			return err
+		}
+
+		return database.SetRoleProfile(tx, userId, role)
+	})
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	logger.LogInfo("Response returned from addRoleToAccount", sessionId)
+
+	return
+}
+
+// reviveAccount takes a registration that arrives for a number whose account never
+// got past pending and writes the new details over the old ones, which is what lets
+// somebody who abandoned a half finished registration start again.
+func reviveAccount(orgCtx context.Context, sessionId, userId string, request RegistrationRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.User{}).
+		Where("id = ?", userId).
+		Updates(map[string]interface{}{
+			"name":       request.Name,
+			"gender":     request.Gender.String(),
+			"password":   request.EXTPassword,
+			"updated_at": time.Now(),
+		}).Error
+	if err != nil {
+		logger.LogError(sessionId, err)
+	}
+
+	return
+}
+
+func saveDevice(orgCtx context.Context, userId, deviceId string) error {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).
+		Where("driver_id = ?", userId).
+		Assign(postgress.DriverDevice{DriverId: userId, DeviceId: deviceId}).
+		FirstOrCreate(&postgress.DriverDevice{}).Error
+}
+
+// saveFCM keeps the one device token an account is reachable on. It belongs to the
+// account rather than to a role, so somebody who drives and rides is reached once.
+//
+// A token identifies a phone, not a person, and a phone changes hands: somebody logs
+// out, somebody else logs in, and the app registers the same token again. So signing
+// in takes the token off whoever held it before. Without that, both accounts stay
+// reachable on it and the new owner is pushed the previous owner's ride requests.
+func saveFCM(orgCtx context.Context, sessionId, userId, fcm string) {
+	if utils.IsStringEmpty(fcm) {
+		return
+	}
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err := database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// this phone is no longer anybody else's
+		if err := tx.Where("fcm = ? AND user_id <> ?", fcm, userId).
+			Delete(&postgress.UserFCM{}).Error; err != nil {
+			return err
+		}
+
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoUpdates: clause.Assignments(map[string]interface{}{"fcm": fcm, "updated_at": time.Now()}),
+		}).Create(mapFCMPointer(userId, fcm)).Error
+	})
+	if err != nil {
+		logger.LogError(sessionId, err)
+	}
+}
+
+// clearFCM stops an account being pushed to. Logging out uses it: the alerts a driver
+// follows places for are work offered to somebody who is signed in and can take it,
+// and a phone that has been logged out of should go quiet rather than keep buzzing
+// with ride requests its owner cannot open. Signing back in registers it again.
+func clearFCM(orgCtx context.Context, sessionId, userId string) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	if err := database.DatabaseConn.Postgres.WithContext(ctx).
+		Where("user_id = ?", userId).
+		Delete(&postgress.UserFCM{}).Error; err != nil {
+		logger.LogError(sessionId, err)
+	}
+}
+
+func mapFCMPointer(userId, fcm string) *postgress.UserFCM {
+	record := mapFCM(userId, fcm)
+	return &record
+}
+
+// issueToken mints the one signed in token and records the session in redis, which
+// is what makes a logout take effect everywhere at once.
+func issueToken(sessionId, userId string, roles []string, activeRole string) (token string, err error) {
+	encryptedUserId, err := utils.EncryptAES(sessionId, userId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to set session error: "+err.Error())
+		err = errors.New(constants.Login_Failed)
+		return
+	}
+
+	if err = deleteSession(encryptedUserId); err != nil {
+		logger.LogError(sessionId, "trying to delete session before new login error: "+err.Error())
+	}
+
+	token, err = utils.CreateJWT(sessionId, utils.NewUserTokenClaims(encryptedUserId, roles, activeRole))
+	if err != nil {
+		logger.LogError(sessionId, "failed to created jwt token error: "+err.Error())
+		err = errors.New(constants.Login_Failed)
+		return
+	}
+
+	if err = setSession(encryptedUserId, token); err != nil {
+		logger.LogError(sessionId, "session deleted error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "sign the user in")
+		return
+	}
+
+	return
+}
+
+// readProfile gathers everything an api says about a person: the account, every role
+// they hold and, where they drive, the driving side of them.
+func readProfile(orgCtx *gin.Context, sessionId, userId string) (info UserInfo, err error) {
+	user, err := database.GetUserById(orgCtx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	roles, err := database.GetUserRoles(orgCtx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	info = mapUserInfo(user, roles)
+
+	if !holdsRole(roles, constants.Role_Driver) {
+		return
+	}
+
+	driver, err := database.GetDriverById(orgCtx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = nil
+		return
+	}
+
+	totalRides, totalVehicles := countDriverTotals(orgCtx, userId)
+	info.Driver = &DriverInfo{
+		Rating:       driver.Rating,
+		HasPin:       driver.HasPin(),
+		TotalRides:   totalRides,
+		TotalVehicle: totalVehicles,
+	}
+
+	return
+}
+
+func holdsRole(roles []postgress.UserRole, role string) bool {
+	for _, held := range roles {
+		if held.Role == role {
+			return true
+		}
+	}
+
+	return false
+}
+
+func countDriverTotals(orgCtx context.Context, userId string) (rides, vehicles int64) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+	db.Model(&postgress.Ride{}).Where("driver_id = ?", userId).Count(&rides)
+	db.Model(&postgress.Vehicle{}).Where("driver_id = ?", userId).Count(&vehicles)
+
+	return
+}
+
+func setRoleStatus(orgCtx context.Context, userId, role, status string) error {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.UserRole{}).
+		Where("user_id = ? AND role = ?", userId, role).
+		Updates(map[string]interface{}{"status": status, "update_by": userId, "updated_at": time.Now()})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
+}
+
+// activateRoleByMobile is what the otp verification calls once the number is proved.
+// The account comes out of pending with it, because an account is only ever pending
+// while its first role is waiting to be confirmed.
+func activateRoleByMobile(orgCtx context.Context, mobile, role string) error {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user postgress.User
+		if err := tx.Where("mobile = ?", mobile).Take(&user).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&postgress.User{}).
+			Where("id = ?", user.ID).
+			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()}).Error; err != nil {
+			return err
+		}
+
+		result := tx.Model(&postgress.UserRole{}).
+			Where("user_id = ? AND role = ?", user.ID, role).
+			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()})
+
+		if result.Error != nil {
+			return result.Error
+		}
+
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+
+		return nil
+	})
+}
+
+func updatePasswordByMobile(orgCtx context.Context, mobile, password string) error {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.User{}).
+		Where("mobile = ?", mobile).
+		Updates(map[string]interface{}{"password": password, "updated_at": time.Now()})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
+}
+
+func setSession(encryptedUserId, token string) error {
+	return redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, encryptedUserId, token,
+		time.Duration(configuration.ConfigurationData.Auth.ExpirationTime)*time.Second)
+}
+
+func deleteSession(encryptedUserId string) error {
+	return redis.DeleteRedisValue(database.DatabaseConn.RedisConn, encryptedUserId)
+}

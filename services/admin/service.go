@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (token string, admin postgress.Admin, err error) {
+func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (token string, admin postgress.UserAccount, err error) {
 	logger.LogInfo("Request returned from LoginAdmin", sessionId)
 
 	admin, err = getAdmin(ctx, request.Username)
@@ -40,7 +40,7 @@ func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (
 	return
 }
 
-func GetDrivers(ctx *gin.Context, sessionId string, page int) (driverDetails []postgress.Driver, totalRows int64, err error) {
+func GetDrivers(ctx *gin.Context, sessionId string, page int) (driverDetails []AdminDriverRow, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetDrivers", sessionId)
 
 	driverDetails, totalRows, err = getAllDriversWithVehicles(ctx, page)
@@ -113,10 +113,11 @@ func DeleteDriver(ctx *gin.Context, sessionId string) (err error) {
 		return
 	}
 
-	err = database.DeleteDriver(ctx, driver, adminId)
+	// the admin removes the role, and the shared helper takes the account with it only
+	// when driving was the last thing this person did here
+	_, err = database.DeleteDriver(ctx, driver, adminId)
 	if err != nil {
-		logger.LogError(sessionId, "error failed to delete driver status: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "finish operation")
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "finish operation"))
 		return
 	}
 
@@ -190,7 +191,7 @@ func GetPlatformOverview(ctx *gin.Context, sessionId string) (overview postgress
 	return
 }
 
-func GetPassengers(ctx *gin.Context, sessionId, search, status string, page int) (passengers []postgress.Passenger, totalRows int64, err error) {
+func GetPassengers(ctx *gin.Context, sessionId, search, status string, page int) (passengers []postgress.UserAccount, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetPassengers", sessionId)
 
 	passengers, totalRows, err = getAllPassengers(ctx, sessionId, search, status, page)
@@ -207,7 +208,7 @@ func GetPassengers(ctx *gin.Context, sessionId, search, status string, page int)
 
 // GetPassengerProfile is one passenger account. Pick & Drop is run by each service's
 // owner and is not managed from the admin, so the profile carries the account only.
-func GetPassengerProfile(ctx *gin.Context, sessionId, passengerId string) (passenger postgress.Passenger, err error) {
+func GetPassengerProfile(ctx *gin.Context, sessionId, passengerId string) (passenger postgress.UserAccount, err error) {
 	logger.LogInfo("Request received in GetPassengerProfile", sessionId)
 
 	passenger, err = getPassengerById(ctx, passengerId)
@@ -257,9 +258,8 @@ func DeletePassenger(ctx *gin.Context, sessionId, adminId, passengerId string) (
 		return
 	}
 
-	if err = database.DeletePassenger(ctx, passenger, adminId); err != nil {
-		logger.LogError(sessionId, "failed to delete the passenger error: "+err.Error())
-		err = fmt.Errorf(constants.DELETE_Failed, "passenger")
+	if _, err = database.DeletePassenger(ctx, passenger, adminId); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.DELETE_Failed, "passenger"))
 		return
 	}
 

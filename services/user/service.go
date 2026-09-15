@@ -1,0 +1,547 @@
+package user
+
+import (
+	"errors"
+	"fmt"
+	"rideshare/pkgs/configuration"
+	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
+	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
+	"rideshare/pkgs/logger"
+	"rideshare/pkgs/utils"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// Register puts somebody on the platform in one role. There are three ways in and
+// they all end at the same place, one account per number:
+//
+//   - the number is new, so the account and the role are written together;
+//   - the number is here but the account never finished registering, so the details
+//     are written over and the otp is sent again;
+//   - the number is here with a finished account in some other role, so this adds
+//     the role to it, once they prove the account is theirs with its password.
+//
+// The third is the point of the whole design. A driver who wants to ride is not a
+// second person, and registering them as one is what the split tables used to force.
+func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (response RegistrationResponse, err error) {
+	logger.LogInfo("Request received in Register", sessionId)
+
+	existing, err := database.GetUserByMobile(ctx, request.MobileNumber)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		logger.LogError(sessionId, "get user error: "+err.Error())
+		err = errors.New(constants.Unknown_Error)
+		return
+	}
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+
+		response.UserId, err = createAccountWithRole(ctx, sessionId, request)
+		if err != nil {
+			logger.LogError(sessionId, "failed to create the account error: "+err.Error())
+			err = fmt.Errorf(constants.Registeration_Failed, request.Role)
+			return
+		}
+
+		response.Roles = []string{request.Role}
+		response.OTP = sendActivationOTP(ctx, sessionId, request)
+
+		logger.LogInfo("Response returned from Register", sessionId)
+
+		return
+	}
+
+	roles, err := database.GetUserRoles(ctx, existing.ID)
+	if err != nil {
+		logger.LogError(sessionId, "get roles error: "+err.Error())
+		err = errors.New(constants.Unknown_Error)
+		return
+	}
+
+	response.UserId = existing.ID
+
+	if held := findRole(roles, request.Role); held != nil {
+		// they already have this role. Only a registration that never finished may
+		// be started over, an account that works has to be signed into instead.
+		if held.Status == constants.Status_Active {
+			logger.LogError(sessionId, "role already registered")
+			err = fmt.Errorf(constants.Already_Registered, request.Role)
+			return
+		}
+
+		if err = reviveAccount(ctx, sessionId, existing.ID, request); err != nil {
+			err = fmt.Errorf(constants.Registeration_Failed, request.Role)
+			return
+		}
+
+		response.Roles = roleNames(roles)
+		response.OTP = sendActivationOTP(ctx, sessionId, request)
+
+		return
+	}
+
+	// the number belongs to a working account in another role, so this is the same
+	// person asking for a second hat. They prove it with the password they already
+	// have, and get the role without a second account being made for them.
+	if err = utils.ComparePassword(existing.Password, request.Password); err != nil {
+		logger.LogError(sessionId, "wrong password for an existing account")
+		err = errors.New(constants.Mobile_Already_Registered)
+		return
+	}
+
+	if err = addRoleToAccount(ctx, sessionId, existing.ID, request.Role, constants.Status_Active); err != nil {
+		logger.LogError(sessionId, "failed to add the role error: "+err.Error())
+		err = fmt.Errorf(constants.Registeration_Failed, request.Role)
+		return
+	}
+
+	response.AddedToExisting = true
+	response.Roles = append(roleNames(roles), request.Role)
+
+	logger.LogInfo("Response returned from Register", sessionId)
+
+	return
+}
+
+// Login signs one person in for every role they hold, or for the single role they
+// asked for. A role that is still waiting on its otp gets the otp resent instead of
+// a token, which is how a half finished registration picks itself up.
+func Login(ctx *gin.Context, sessionId string, request LoginRequest) (response LoginResponse, err error) {
+	logger.LogInfo("Request received in Login", sessionId)
+
+	user, err := database.GetUserByMobile(ctx, request.MobileNumber)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = errors.New(constants.User_Not_Found)
+			return
+		}
+
+		err = errors.New(constants.Login_Failed)
+		return
+	}
+
+	roles, err := database.GetUserRoles(ctx, user.ID)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Login_Failed)
+		return
+	}
+
+	if len(roles) == 0 {
+		logger.LogError(sessionId, "account holds no roles")
+		err = errors.New(constants.User_Not_Found)
+		return
+	}
+
+	// an account still waiting on the otp of its first role is sent it again rather
+	// than being told its password is wrong
+	if user.Status == constants.Status_PendingApproval {
+		response.OTP = resendActivationOTP(ctx, sessionId, request.MobileNumber, pendingRole(roles))
+		return
+	}
+
+	if user.Status != constants.Status_Active {
+		logger.LogError(sessionId, "account is "+user.Status)
+		err = errors.New(constants.User_Not_Found)
+		return
+	}
+
+	if err = utils.ComparePassword(user.Password, request.Password); err != nil {
+		logger.LogError(sessionId, "invalid password error")
+		err = errors.New(constants.Invalid_Password)
+		return
+	}
+
+	active := activeRoleNames(roles)
+	if len(active) == 0 {
+		logger.LogError(sessionId, "no active roles on the account")
+		err = errors.New(constants.Operation_Not_Permitted)
+		return
+	}
+
+	// naming a role narrows the token to it, which is what a single purpose app
+	// should do. Leaving it out hands back a token good for everything they hold.
+	if request.Role != "" && !contains(active, request.Role) {
+		if held := findRole(roles, request.Role); held != nil && held.Status == constants.Status_PendingApproval {
+			response.OTP = resendActivationOTP(ctx, sessionId, request.MobileNumber, request.Role)
+			return
+		}
+
+		logger.LogError(sessionId, "account does not hold an active "+request.Role+" role")
+		err = fmt.Errorf(constants.Role_Not_Held, request.Role)
+		return
+	}
+
+	response.Token, err = issueToken(sessionId, user.ID, active, request.Role)
+	if err != nil {
+		return
+	}
+
+	saveFCM(ctx, sessionId, user.ID, request.FCM)
+
+	if !utils.IsStringEmpty(request.DeviceId) {
+		if deviceErr := saveDevice(ctx, user.ID, request.DeviceId); deviceErr != nil {
+			logger.LogError(sessionId, deviceErr)
+		}
+	}
+
+	response.User, err = readProfile(ctx, sessionId, user.ID)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Login_Failed)
+		return
+	}
+
+	logger.LogInfo("Response returned from Login", sessionId)
+
+	return
+}
+
+// Logout drops the session, which ends every role at once because there is one
+// session for the account rather than one per role.
+func Logout(ctx *gin.Context, sessionId string) (err error) {
+	logger.LogInfo("Request received in Logout", sessionId)
+
+	// the phone goes quiet with the session. The places a driver follows are kept,
+	// so signing back in picks their alerts up where they left them, but nothing is
+	// pushed to a phone nobody is signed in on.
+	clearFCM(ctx, sessionId, ctx.GetString(constants.User_KEY))
+
+	if err = deleteSession(ctx.GetString(constants.Encrypted_User_KEY)); err != nil {
+		logger.LogError(sessionId, "session deleted error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "log the user out")
+		return
+	}
+
+	logger.LogInfo("Response returned from Logout", sessionId)
+
+	return
+}
+
+func Profile(ctx *gin.Context, sessionId, userId string) (info UserInfo, err error) {
+	logger.LogInfo("Request received in Profile", sessionId)
+
+	info, err = readProfile(ctx, sessionId, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+
+	logger.LogInfo("Response returned from Profile", sessionId)
+
+	return
+}
+
+func Roles(ctx *gin.Context, sessionId, userId string) (roles []postgress.UserRole, err error) {
+	logger.LogInfo("Request received in Roles", sessionId)
+
+	roles, err = database.GetUserRoles(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "read the roles")
+	}
+
+	return
+}
+
+// AddRole gives a signed in person a role they do not have yet. Nothing has to be
+// proved, they are already holding a token for this account, so the role starts
+// active straight away. Only roles somebody may give themselves are allowed: an
+// admin is made by another admin, never by asking.
+func AddRole(ctx *gin.Context, sessionId, userId, role string) (roles []postgress.UserRole, err error) {
+	logger.LogInfo("Request received in AddRole", sessionId)
+
+	existing, err := database.GetUserRoles(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Unknown_Error)
+		return
+	}
+
+	if findRole(existing, role) != nil {
+		err = fmt.Errorf(constants.Already_Registered, role)
+		return
+	}
+
+	// driving and riding both reach the person by sms, for the otp and for everything
+	// afterwards. An admin account has no number, so it cannot take one of these on
+	// without leaving an account nothing can be delivered to.
+	user, err := database.GetUserById(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Unknown_Error)
+		return
+	}
+
+	if user.Mobile == nil || *user.Mobile == "" {
+		logger.LogError(sessionId, "account has no mobile number to attach a "+role+" role to")
+		err = fmt.Errorf(constants.Role_Needs_Mobile, role)
+		return
+	}
+
+	if err = addRoleToAccount(ctx, sessionId, userId, role, constants.Status_Active); err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "add the role")
+		return
+	}
+
+	// the token they are holding lists the roles they had a moment ago, so it has to
+	// be replaced before the new role is reachable
+	roles, err = database.GetUserRoles(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = nil
+	}
+
+	logger.LogInfo("Response returned from AddRole", sessionId)
+
+	return
+}
+
+// SetRoleStatus switches one of your own roles on or off. The account and the other
+// roles are untouched, so somebody can stop driving for a month and keep riding.
+//
+// The one thing it will not do is switch off the last thing an account can still do.
+// Login only hands out a token for a role you can act in, so an account with nothing
+// active cannot sign in, and nothing can be switched back on without signing in:
+// that is a locked door with the key on the inside. Somebody who really means to go
+// deletes the account instead, and an admin suspending the same role is a different
+// thing, deliberately recoverable by the admin who did it.
+func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (err error) {
+	logger.LogInfo("Request received in SetRoleStatus", sessionId)
+
+	if status != constants.Status_Active {
+		var roles []postgress.UserRole
+		if roles, err = database.GetUserRoles(ctx, userId); err != nil {
+			logger.LogError(sessionId, err)
+			err = fmt.Errorf(constants.Failed_To_Do_Job, "update the role")
+			return
+		}
+
+		stillActive := 0
+		for _, held := range roles {
+			if held.Status == constants.Status_Active && held.Role != role {
+				stillActive++
+			}
+		}
+
+		if stillActive == 0 {
+			logger.LogError(sessionId, "refusing to switch off the last active role")
+			err = errors.New(constants.Last_Active_Role)
+			return
+		}
+	}
+
+	if err = setRoleStatus(ctx, userId, role, status); err != nil {
+		logger.LogError(sessionId, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = fmt.Errorf(constants.Role_Not_Held, role)
+			return
+		}
+
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "update the role")
+		return
+	}
+
+	logger.LogInfo("Response returned from SetRoleStatus", sessionId)
+
+	return
+}
+
+// ChangePassword and ForgotPassword act on the account, not on a role, because there
+// is one password for the person however many hats they wear. Neither writes
+// anything: the new password waits in the otp cache until the number confirms it.
+func ChangePassword(ctx *gin.Context, sessionId, userId string, request ChangePasswordRequest) (otp string, err error) {
+	logger.LogInfo("Request received in ChangePassword", sessionId)
+
+	user, err := database.GetUserById(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.User_Not_Found)
+		return
+	}
+
+	if err = utils.ComparePassword(user.Password, request.OldPassword); err != nil {
+		logger.LogError(sessionId, "invalid password error")
+		err = errors.New(constants.Invalid_Password)
+		return
+	}
+
+	hashed, err := utils.HashPassword(sessionId, request.NewPassword)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Update_Failed, "password")
+		return
+	}
+
+	otp, err = utils.SendOTP(ctx, sessionId, mobileOf(user), constants.UPDATE_PASSWORD_OPERATION)
+	if err != nil {
+		logger.LogError(sessionId, "failed to send otp: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+
+	// the new password waits under the otp until the number confirms it, so a change
+	// nobody confirms never takes effect
+	if err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, otp, hashed,
+		time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second); err != nil {
+		logger.LogError(sessionId, "pasword not found in cache error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+
+	logger.LogInfo("Response returned from ChangePassword", sessionId)
+
+	return
+}
+
+func ForgotPassword(ctx *gin.Context, sessionId, mobileNumber string) (otp string, err error) {
+	logger.LogInfo("Request received in ForgotPassword", sessionId)
+
+	user, err := database.GetUserByMobile(ctx, mobileNumber)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.User_Not_Found)
+		return
+	}
+
+	if user.Status != constants.Status_Active {
+		logger.LogError(sessionId, "account is "+user.Status)
+		err = errors.New(constants.User_Not_Found)
+		return
+	}
+
+	otp, err = utils.SendOTP(ctx, sessionId, mobileNumber, constants.FORGOT_PASSWORD_OPERATION)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+	}
+
+	logger.LogInfo("Response returned from ForgotPassword", sessionId)
+
+	return
+}
+
+// ActivateRole is what the otp verification calls once a number proves itself.
+func ActivateRole(ctx *gin.Context, sessionId, mobileNumber, role string) (err error) {
+	if err = activateRoleByMobile(ctx, mobileNumber, role); err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the "+role)
+	}
+
+	return
+}
+
+// SetPassword is the other half of the two step password change: the otp has been
+// confirmed, so whatever was waiting is written.
+func SetPassword(ctx *gin.Context, sessionId, mobileNumber, password string) (err error) {
+	if err = updatePasswordByMobile(ctx, mobileNumber, password); err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Update_Failed, "password")
+	}
+
+	return
+}
+
+func mobileOf(user postgress.User) string {
+	if user.Mobile == nil {
+		return ""
+	}
+
+	return *user.Mobile
+}
+
+func sendActivationOTP(ctx *gin.Context, sessionId string, request RegistrationRequest) string {
+	otp, err := utils.SendOTP(ctx, sessionId, request.MobileNumber, activationOperation(request.Role))
+	if err != nil {
+		logger.LogError(sessionId, err)
+	}
+
+	return otp
+}
+
+func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) string {
+	if role == "" {
+		return ""
+	}
+
+	otp, err := utils.SendOTP(ctx, sessionId, mobile, activationOperation(role))
+	if err != nil {
+		logger.LogError(sessionId, err)
+	}
+
+	return otp
+}
+
+// activationOperation keeps one otp operation per role, so that confirming a number
+// for driving does not silently confirm it for riding too.
+func activationOperation(role string) string {
+	return constants.ACTIVATE_ROLE_OPERATION + strings.ToUpper(role)
+}
+
+// RoleFromActivationOperation reads the role back out of an otp operation, which is
+// how the otp verification knows which role it is switching on.
+func RoleFromActivationOperation(operation string) (string, bool) {
+	if !strings.HasPrefix(operation, constants.ACTIVATE_ROLE_OPERATION) {
+		return "", false
+	}
+
+	role := strings.ToLower(strings.TrimPrefix(operation, constants.ACTIVATE_ROLE_OPERATION))
+
+	return role, constants.NewRole(role)
+}
+
+func findRole(roles []postgress.UserRole, role string) *postgress.UserRole {
+	for index := range roles {
+		if roles[index].Role == role {
+			return &roles[index]
+		}
+	}
+
+	return nil
+}
+
+func roleNames(roles []postgress.UserRole) (names []string) {
+	for _, role := range roles {
+		names = append(names, role.Role)
+	}
+
+	return
+}
+
+func activeRoleNames(roles []postgress.UserRole) (names []string) {
+	for _, role := range roles {
+		if role.Status == constants.Status_Active {
+			names = append(names, role.Role)
+		}
+	}
+
+	return
+}
+
+func pendingRole(roles []postgress.UserRole) string {
+	for _, role := range roles {
+		if role.Status == constants.Status_PendingApproval {
+			return role.Role
+		}
+	}
+
+	return ""
+}
+
+func contains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+
+	return false
+}

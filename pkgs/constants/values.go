@@ -113,22 +113,6 @@ func IsPickDropNotificationType(notificationType string) bool {
 	}
 }
 
-// User Types
-const (
-	User_Driver    = 1
-	User_Passenger = 2
-)
-
-func NewUserType(userType int) bool {
-	switch userType {
-	case User_Driver,
-		User_Passenger:
-		return true
-	default:
-		return false
-	}
-}
-
 const (
 	Approch_Complain = "complain"
 	Approch_Cantact  = "contact"
@@ -142,4 +126,23 @@ func NewApprochType(approchType string) bool {
 	default:
 		return false
 	}
+}
+
+// Refusal is a business rule turning a request down. Its message is written for the
+// caller and goes back as it stands, where a database failure is logged and replaced
+// by a generic message so nothing internal leaks out.
+//
+// It lives in constants rather than in utils because pkgs/database has to be able to
+// refuse things too, and utils already depends on database. utils.Refuse and
+// utils.ClientError are the same thing under a friendlier name and still work.
+type Refusal struct {
+	Message string
+}
+
+func (refusal Refusal) Error() string {
+	return refusal.Message
+}
+
+func Refuse(message string) error {
+	return Refusal{Message: message}
 }

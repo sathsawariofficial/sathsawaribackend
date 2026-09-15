@@ -127,16 +127,10 @@ type Location struct {
 	Category string  `json:"category"`
 }
 
-// Refusal is a business rule turning a request down. Its message is written for the
-// caller and goes back as it stands, where a database failure is logged and replaced
-// by a generic message so nothing internal leaks out.
-type Refusal struct {
-	Message string
-}
-
-func (refusal Refusal) Error() string {
-	return refusal.Message
-}
+// Refusal is a business rule turning a request down. It is declared in constants,
+// which pkgs/database can reach and this package cannot be reached from, and aliased
+// here so that every caller that already says utils.Refusal goes on working.
+type Refusal = constants.Refusal
 
 // RouteLocation is one place of an ordered route with the time it is reached. Every
 // api that takes a route shares it: advertisements, shift requests, shifts and a

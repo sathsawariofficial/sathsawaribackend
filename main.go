@@ -19,6 +19,7 @@ import (
 	"rideshare/services/pickdrop"
 	"rideshare/services/ride"
 	"rideshare/services/shift"
+	"rideshare/services/user"
 	"rideshare/worker"
 	"strings"
 	"time"
@@ -55,7 +56,7 @@ func main() {
 	v1 := router.Group("/api/v1")
 	{
 		public := v1.Group("")
-		public.Use(middleware.Authentication(constants.OPEN_TOKEN))
+		public.Use(middleware.Public())
 		{
 			public.POST("/otp/resend", general.ResendOTPHandler)
 			public.POST("/otp/verify", general.VerifyOTPHandler)
@@ -66,6 +67,17 @@ func main() {
 			// TODO: this is a temp open api it will be moved to admin later
 			public.POST("/sms/partner", general_rest.SaveSMSFCMHandler)
 
+			// One account per person, whatever they do here. Registration is still
+			// asked for a role at a time because each app knows which one it is, but
+			// there is a single login, and a number that already has an account gets
+			// the new role added to it rather than a second account of its own.
+			userPublic := public.Group("/user")
+			{
+				userPublic.POST("/register/:role", user.RegisterHandler)
+				userPublic.POST("/login", user.LoginHandler)
+				userPublic.GET("/password/forgot", user.ForgotPasswordHandler)
+			}
+
 			adminPublic := public.Group("/admin")
 			{
 				adminPublic.POST("/login", admin.LoginAdminHandler)
@@ -73,9 +85,6 @@ func main() {
 
 			driverPublic := public.Group("/driver")
 			{
-				driverPublic.POST("/register", driver.RegisterDriverHandler)
-				driverPublic.POST("/login", driver.LoginDriverHandler)
-				driverPublic.GET("/password/forgot", driver.ForgotPasswordHandler)
 				driverPublic.GET("/pin/forgot", driver.ForgotPinHandler)
 				driverPublic.POST("/rate", driver.RateDriverHandler)
 			}
@@ -91,11 +100,9 @@ func main() {
 			{
 				passengerPublic.POST("/seat/book", passenger.BookSeatHandler)
 				passengerPublic.POST("/ride/request", passenger.RideRequestHandler)
-				passengerPublic.POST("/register", passenger.RegisterPassengerHandler)
-				passengerPublic.POST("/login", passenger.LoginPassengerHandler)
-				passengerPublic.GET("/password/forgot", passenger.ForgotPasswordHandler)
 
-				// a passenger has no account here, the places they follow belong to their device
+				// these follow a device rather than an account, so that somebody who
+				// has not signed in still hears about the places they care about
 				passengerPublic.GET("/notification/settings", passenger.GetNotificationSettingsHandler)
 				passengerPublic.PUT("/notification/settings", passenger.SaveNotificationSettingsHandler)
 			}
@@ -110,7 +117,7 @@ func main() {
 		protected := v1.Group("")
 		{
 			adminProtected := protected.Group("/admin")
-			adminProtected.Use(middleware.Authentication(constants.ADMIN_TOKEN))
+			adminProtected.Use(middleware.RequireRole(constants.Role_Admin))
 			{
 				adminProtected.GET("/rides", admin.GetRidesHandler)
 				adminProtected.GET("/vehicles", admin.GetVehiclesHandler)
@@ -141,17 +148,19 @@ func main() {
 				adminProtected.GET("/shift/requests", admin.GetShiftRequestsHandler)
 			}
 
+			// what somebody can only do while they are driving. Everything about the
+			// person behind the wheel rather than about the driving itself, their
+			// profile, their password, their session, lives under /user.
 			driverProtected := protected.Group("/driver")
-			driverProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			driverProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				driverProtected.POST("/pin", driver.SetDriverPinHandler)
 				driverProtected.GET("/rides", ride.DriverRideHandler)
 				driverProtected.PATCH("/ride/update", ride.UpdateRideHandler)
-				driverProtected.GET("/logout", driver.LogoutDriverHandler)
+				// the driving side of the account: the vehicle, the rating and the pin.
+				// The person themselves is read through /user/info.
 				driverProtected.GET("/info", driver.DriverProfileInfoHandler)
-				driverProtected.PATCH("/status", driver.UpdateProfileStatusHandler)
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
-				driverProtected.POST("/password/reset", driver.ChangePasswordHandler)
 				driverProtected.POST("/pin/reset", driver.ChangePinHandler)
 				driverProtected.POST("/seat/book", driver.BookSeatHandler)
 				driverProtected.GET("/bookings", driver.GetBookSeatHandler)
@@ -171,7 +180,7 @@ func main() {
 			}
 
 			vehicleProtected := protected.Group("/vehicle")
-			vehicleProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			vehicleProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				vehicleProtected.GET("/", driver.GetVehicleHandler)
 				vehicleProtected.PATCH("/update", driver.UpdateVehicleHandler)
@@ -179,7 +188,7 @@ func main() {
 			}
 
 			rideProtected := protected.Group("/ride")
-			rideProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			rideProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				rideProtected.POST("/create", ride.CreateRideHandler)
 				rideProtected.GET("/templates", ride.GetRideTemplatesHandler)
@@ -189,7 +198,7 @@ func main() {
 
 			// the Pick & Drop service a driver owns, or joins as a driver
 			pickDropProtected := protected.Group("/pickdrop")
-			pickDropProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			pickDropProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				pickDropProtected.POST("", pickdrop.EnableServiceHandler)
 				pickDropProtected.GET("", pickdrop.GetMyServiceHandler)
@@ -223,7 +232,7 @@ func main() {
 			// the recurring shifts of a service, built by its owner and driven by
 			// the drivers assigned to them
 			shiftProtected := protected.Group("/shift")
-			shiftProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			shiftProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				shiftProtected.POST("", shift.CreateShiftHandler)
 				shiftProtected.PATCH("", shift.UpdateShiftHandler)
@@ -242,11 +251,10 @@ func main() {
 
 			// everything a signed in passenger can reach
 			passengerProtected := protected.Group("/passenger")
-			passengerProtected.Use(middleware.Authentication(constants.PASSENGER_TOKEN))
+			passengerProtected.Use(middleware.RequireRole(constants.Role_Passenger))
 			{
-				passengerProtected.GET("/info", passenger.PassengerProfileInfoHandler)
-				passengerProtected.GET("/logout", passenger.LogoutPassengerHandler)
-				passengerProtected.POST("/password/reset", passenger.ChangePasswordHandler)
+				// giving up riding, which leaves the account alone if the same person
+				// also drives
 				passengerProtected.DELETE("/delete", passenger.DeletePassengerProfileHandler)
 				// a passenger joins one Pick & Drop service and tells it when they travel
 				passengerProtected.GET("/pickdrop/search", pickdrop.SearchServicesHandler)
@@ -267,13 +275,23 @@ func main() {
 				passengerProtected.POST("/shift/request", shift.CreateShiftRequestHandler)
 				passengerProtected.GET("/shift/requests", shift.GetMyShiftRequestsHandler)
 				passengerProtected.DELETE("/shift/request", shift.DeleteShiftRequestHandler)
-				passengerProtected.GET("/notifications", general_rest.GetNotificationsHandler)
 			}
 
+			// everything that is about the person rather than about one of the things
+			// they do: their profile, their password, their session, their roles. No
+			// role is required, only that they are signed in and their account works.
 			userProtected := protected.Group("/user")
-			userProtected.Use(middleware.Authentication(constants.DRIVER_TOKEN))
+			userProtected.Use(middleware.Authenticated())
 			{
+				userProtected.GET("/info", user.ProfileHandler)
+				userProtected.GET("/logout", user.LogoutHandler)
+				userProtected.POST("/password/reset", user.ChangePasswordHandler)
 				userProtected.GET("/notifications", general_rest.GetNotificationsHandler)
+
+				// picking up another role, and switching one off without giving it up
+				userProtected.GET("/roles", user.GetRolesHandler)
+				userProtected.POST("/role", user.AddRoleHandler)
+				userProtected.PATCH("/role/status", user.UpdateRoleStatusHandler)
 			}
 
 			protected.GET("/session", func(c *gin.Context) {

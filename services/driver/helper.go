@@ -8,35 +8,12 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
-	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm/clause"
 )
-
-func mapDriverData(request DriverRegistrationRequest) postgress.Driver {
-	return postgress.Driver{
-		ID:           database.GenerateUUID(),
-		Status:       constants.Status_PendingApproval,
-		DriverMobile: request.MobileNumber,
-		DriverName:   request.Name,
-		Password:     request.EXTPassword,
-	}
-}
-
-func mapDriverDataWithPin(driver postgress.Driver, pin string) postgress.Driver {
-	return postgress.Driver{
-		ID:           database.GenerateUUID(),
-		Status:       constants.Status_PendingApproval,
-		DriverMobile: driver.DriverMobile,
-		DriverName:   driver.DriverName,
-		Password:     driver.Password,
-		Pin:          pin,
-	}
-}
 
 func mapVehicleData(request VehicleRegistrationRequest, driverId string) postgress.Vehicle {
 	return postgress.Vehicle{
@@ -91,82 +68,6 @@ func mapVehicleUpdateData(
 	return updated
 }
 
-func mapFCMData(userId, fcm string) postgress.UserFCM {
-	return postgress.UserFCM{
-		ID:     database.GenerateUUID(),
-		UserId: userId,
-		FCM:    fcm,
-	}
-}
-
-func updateDeviceId(orgCtx *gin.Context, driverId, deviceId string) error {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	var driverDevices []postgress.DriverDevice
-	err := database.DatabaseConn.Postgres.WithContext(ctx).Where(`driver_id = ?`, driverId).Find(&driverDevices).Error
-	if err != nil {
-		return err
-	}
-
-	var found bool
-	for _, driverDevice := range driverDevices {
-		if driverDevice.DeviceId == deviceId {
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		err := database.DatabaseConn.Postgres.WithContext(ctx).Create(postgress.DriverDevice{
-			DriverId: driverId,
-			DeviceId: deviceId,
-		}).Error
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func updateUserFCM(orgCtx *gin.Context, id, fcm string) error {
-	ctx, cancel := context.WithTimeout(
-		orgCtx,
-		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
-	)
-	defer cancel()
-
-	err := database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.UserFCM{}).
-		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "user_id"}}, // conflict key
-			DoUpdates: clause.AssignmentColumns([]string{"fcm"}),
-		}).
-		// without an id of its own every insert after the first one would collide on the
-		// empty primary key, and no other driver's fcm would ever be kept
-		Create(&postgress.UserFCM{
-			ID:     database.GenerateUUID(),
-			UserId: id,
-			FCM:    fcm,
-		}).Error
-
-	return err
-}
-
-func updateDriverStatus(orgCtx *gin.Context, driverId, status string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	return database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.Driver{}).
-		Where("id = ?", driverId).
-		Update("status", status).
-		Error
-}
-
 func getActiveVehiclesByDriverId(orgCtx *gin.Context, driverId, status string) (vehicles []postgress.Vehicle, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
@@ -178,65 +79,6 @@ func getActiveVehiclesByDriverId(orgCtx *gin.Context, driverId, status string) (
 	}
 	err = query.Find(&vehicles).Error
 	return
-}
-
-// init a db transaction saves driver data
-func saveDriverInfo(orgCtx *gin.Context, sessionId string, request DriverRegistrationRequest) (driverId string, err error) {
-	logger.LogInfo("Request received in saveDriverInfo", sessionId)
-
-	// Begin a new transaction
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	tx := database.DatabaseConn.Postgres.WithContext(ctx).Begin()
-
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	excryptedPassword, err := utils.HashPassword(sessionId, request.Password)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		tx.Rollback() // Roll back the transaction if there is an error
-		err = fmt.Errorf(constants.Invalid_Data, "password")
-		return
-	}
-	request.EXTPassword = excryptedPassword
-
-	// Save the driver
-	driver := mapDriverData(request)
-	if err = tx.Create(&driver).Error; err != nil {
-		logger.LogError(sessionId, err)
-		tx.Rollback() // Roll back the transaction if there is an error
-		err = fmt.Errorf(constants.Registeration_Failed, "driver")
-		return
-	}
-	driverId = driver.ID
-
-	err = tx.Create(&postgress.DriverDevice{
-		DriverId: driver.ID,
-		DeviceId: request.DeviceId,
-	}).Error
-	if err != nil {
-		logger.LogError(sessionId, err)
-		tx.Rollback() // Roll back the transaction if there is an error
-		err = fmt.Errorf(constants.Registeration_Failed, "driver")
-		return
-	}
-
-	// Commit the transaction if all operations succeed
-	if err = tx.Commit().Error; err != nil {
-		logger.LogError(sessionId, err)
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
-
-	logger.LogInfo("Response returned from saveDriverInfo", sessionId)
-
-	return driverId, nil
 }
 
 func saveDriverPin(orgCtx *gin.Context, sessionId, driverId, pin string) (err error) {
@@ -265,10 +107,11 @@ func saveDriverPin(orgCtx *gin.Context, sessionId, driverId, pin string) (err er
 	defer cancel()
 
 	if err := database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&driver).
-		Where("id = ?", driver.ID).
+		Model(&postgress.DriverProfile{}).
+		Where("user_id = ?", driver.ID).
 		Updates(map[string]interface{}{
-			"pin": excryptedPin,
+			"pin":        excryptedPin,
+			"updated_at": time.Now(),
 		}).Error; err != nil {
 
 		logger.LogError(sessionId, err)
@@ -570,10 +413,13 @@ func updateRating(orgCtx *gin.Context, driverId, updatedRating, updatedCount str
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("id = ?", driverId).
-		Updates(postgress.Driver{
-			Rating:        updatedRating,
-			NumberOfVotes: updatedCount,
+	if err = database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.DriverProfile{}).
+		Where("user_id = ?", driverId).
+		Updates(map[string]interface{}{
+			"rating":          updatedRating,
+			"number_of_votes": updatedCount,
+			"updated_at":      time.Now(),
 		}).Error; err != nil {
 		return
 	}
@@ -588,6 +434,8 @@ func calculateRating(sessionId string, oldAverage float64, oldCount int, newRati
 	return
 }
 
+// getDriverDetails reads the driving side of one account: the person from users and
+// the pin and rating from the profile that only exists while they drive.
 func getDriverDetails(orgCtx *gin.Context, driverId string) (response postgress.DriverDetails, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(
@@ -597,51 +445,23 @@ func getDriverDetails(orgCtx *gin.Context, driverId string) (response postgress.
 	defer cancel()
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).
-		Table("drivers").
+		Table("users AS drivers").
 		Select(`
 			drivers.id,
 			vehicles.id AS vehicle_id,
-			drivers.driver_mobile,
-			drivers.driver_name,
-			drivers.rating,
+			COALESCE(drivers.mobile, '') AS driver_mobile,
+			drivers.name AS driver_name,
+			COALESCE(driver_profiles.rating, '') AS rating,
 			CASE
-				WHEN drivers.pin IS NOT NULL AND drivers.pin <> '' THEN true
+				WHEN driver_profiles.pin IS NOT NULL AND driver_profiles.pin <> '' THEN true
 				ELSE false
 			END AS has_pin
 		`).
+		Joins("JOIN user_roles ON user_roles.user_id = drivers.id AND user_roles.role = ?", constants.Role_Driver).
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("LEFT JOIN vehicles ON drivers.id = vehicles.driver_id").
 		Where("drivers.id = ?", driverId).
 		Scan(&response).Error
-
-	return
-}
-
-func updatePasswordByMobile(orgCtx *gin.Context, mobileNumber, password string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("driver_mobile = ?", mobileNumber).
-		Updates(postgress.Driver{
-			Password: password,
-		}).Error; err != nil {
-		return
-	}
-
-	return
-}
-
-func updatePinByMobile(orgCtx *gin.Context, mobileNumber, Pin string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("driver_mobile = ?", mobileNumber).
-		Updates(postgress.Driver{
-			Pin: Pin,
-		}).Error; err != nil {
-		return
-	}
 
 	return
 }
@@ -650,7 +470,7 @@ func getActiveDriverAndVehicles(orgCtx *gin.Context, sessionId, driverId, status
 	logger.LogInfo("Request recevied in getActiveDriverAndVehicles", sessionId)
 	logger.LogDebug("Request recevied in getActiveDriverAndVehicles", sessionId, fmt.Sprintf("driverId: %s, status: %s", driverId, status))
 
-	var driver postgress.Driver
+	var driver postgress.UserAccount
 	driver, err = database.GetActiveDriverById(orgCtx, driverId)
 	if err != nil {
 		logger.LogError(sessionId, "get driver error: "+err.Error())
@@ -674,7 +494,7 @@ func getActiveDriverAndVehicles(orgCtx *gin.Context, sessionId, driverId, status
 	return
 }
 
-func validatePin(orgCtx *gin.Context, sessionId string, driver postgress.Driver, pin string) bool {
+func validatePin(orgCtx *gin.Context, sessionId string, driver postgress.UserAccount, pin string) bool {
 	driverPin := driver.Pin
 	if utils.IsStringEmpty(driverPin) {
 		// a credential check, not a status check: an inactive driver still has to prove
@@ -821,50 +641,6 @@ func getBookedSeatsByRideID(orgCtx *gin.Context, rideID string) ([]postgress.Rid
 	return bookings, nil
 }
 
-func updatePin(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error) {
-	logger.LogInfo("Request recevied in updatePin", sessionId)
-
-	excryptedPin, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, otp)
-	if err != nil {
-		logger.LogError(sessionId, "otp not found error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	err = updatePinByMobile(ctx, mobileNumber, excryptedPin)
-	if err != nil {
-		logger.LogError(sessionId, "update Pin error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "update the Pin")
-		return
-	}
-
-	logger.LogInfo("Response returned from updatePin", sessionId)
-
-	return nil
-}
-
-func updateForgottonPin(ctx *gin.Context, sessionId, mobileNumber, Pin, otp string) (err error) {
-	logger.LogInfo("Request recevied in updateForgottonPin", sessionId)
-
-	excryptedPin, err := utils.HashPassword(sessionId, Pin)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Registeration_Failed, "vehicle")
-		return
-	}
-
-	err = updatePinByMobile(ctx, mobileNumber, excryptedPin)
-	if err != nil {
-		logger.LogError(sessionId, "update forgotton Pin error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	logger.LogInfo("Response returned from updateForgottonPin", sessionId)
-
-	return nil
-}
-
 func reserveRideBooking(orgCtx *gin.Context, sessionId, bookingID, driverID string) error {
 	logger.LogInfo("Request received in reserveRideBooking", sessionId)
 	logger.LogDebug("Request received in reserveRideBooking", sessionId, fmt.Sprintf("booking id: %s, driver id: %s", bookingID, driverID))
@@ -933,7 +709,7 @@ func countVehicles(ctx *gin.Context, driverID string) (int64, error) {
 func mapNotificationSetting(driverId string, request NotificationSettingsRequest) postgress.PlaceNotificationSetting {
 	return postgress.PlaceNotificationSetting{
 		ID:       database.GenerateUUID(),
-		UserType: constants.User_Driver,
+		UserType: constants.Role_Driver,
 		UserId:   driverId,
 		Enabled:  request.Enabled,
 		Places:   request.Places,

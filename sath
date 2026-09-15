@@ -88,6 +88,42 @@ DELETION — the owner is explicit about this:
   shift_passengers rows are never deleted, they end with a status, and
   shift_occurrences and shift_attendances are kept as travel history.
 
+IDENTITY — one account per person, however many things they do here:
+- There is one users table. A person is one row in it: their name, their number,
+  their gender, the single password they sign in with and whether the whole account
+  works. A mobile number is unique across the whole platform.
+- What they DO is a row in user_roles: driver, passenger or admin, each with its own
+  status. Somebody can drive and ride on one account, and a role can be switched off
+  on its own without touching the account or any other role.
+- What is true of somebody only in one role lives in that role'"'"'s own table, keyed by
+  the user id: driver_profiles (pin, rating, votes), passenger_profiles,
+  admin_profiles (username). Never put a role'"'"'s column on users. Adding a role is
+  one constant in pkgs/constants, one row in user_roles and, if it has anything of
+  its own, one more table beside those.
+- Read people through pkgs/database: GetUserAccount / GetActiveUserAccount (a user
+  in a role, as postgress.UserAccount), GetUserById, GetUserByMobile, GetUserRoles.
+  Never query users directly from a service. postgress.UserAccount is a SCAN struct
+  with no table of its own — handing it to gorm as a model asks for user_accounts
+  and fails at runtime.
+- Foreign keys elsewhere keep their role-named columns (rides.driver_id,
+  shift_passengers.passenger_id, pick_drop_services.owner_driver_id). They all
+  reference users.id, and say which role the person is referenced in. A join reads
+  JOIN users AS drivers ON drivers.id = x.driver_id, with drivers.name and
+  COALESCE(drivers.mobile, ''), plus driver_profiles for the pin or the rating.
+- There is one signed in token, constants.USER_TOKEN, carrying the roles its holder
+  has and optionally the one role it was narrowed to at login. Routes are guarded
+  with middleware.RequireRole(constants.Role_X), middleware.Authenticated() for what
+  every signed in person shares, middleware.Public() for the open token.
+- /api/v1/user is the account: register/:role, login, logout, info, roles, role,
+  role/status, password/reset, password/forgot, notifications. /api/v1/driver,
+  /api/v1/passenger and /api/v1/admin hold only what is true of that role alone.
+- Suspending or deleting a role never destroys the person. The account goes only
+  when the role given up was the last one they held.
+- Activating a role by otp is one operation per role, ACTIVATE_ROLE_<ROLE>. The
+  password is the account'"'"'s, so there is one UPDATE_PASSWORD and one
+  FORGOT_PASSWORD; the pin is the driver'"'"'s, so it keeps its own.
+- user_type on notifications and place settings is the role NAME, never a number.
+
 PICK & DROP AND SHIFTS — two different things, never name one after the other:
 - Pick & Drop (services/pickdrop, /api/v1/pickdrop, pick_drop_* tables) is the
   service a driver enables. It has exactly one owner, no managers, no admin control.
@@ -241,6 +277,28 @@ cmd_test() {
   ( cd "$ROOT" && SATH_BASE="$BASE" python3 tools/flow_test.py )
 }
 
+# the identity suites go after the product flow, against the same running server.
+# They are separate from flow_test because they are adversarial rather than a tour:
+# they take one account through both roles and try to break it.
+cmd_identity() {
+  require_server
+  say "minting an open token"
+  mint_token; ok "minted"
+
+  local db; db="$(python3 -c "import json;print(json.load(open('$CONFIG'))['database']['postgres']['name'])")"
+  local suffix; suffix="$(date +%H%M)"
+  local failed=0
+
+  for suite in identity integrity clash alerts; do
+    say "$suite"
+    ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
+        SERVER_LOG="$WORK/server.log" \
+        QA_DB="$db" QA_SUFFIX="${suffix}${RANDOM:0:1}" python3 "tools/${suite}_test.py" ) || failed=1
+  done
+
+  [ "$failed" -eq 0 ] || die "an identity suite failed"
+}
+
 cmd_collection() {
   say "regenerating the postman collection"
   [ -s "$WORK/responses.json" ] || warn "no recorded responses yet — run ./sath test first, or the examples will be empty"
@@ -287,8 +345,12 @@ cmd_db() {
     summary)
       say "database"
       PGPASSWORD="$pw" psql -h "$dsn_host" -U "$dsn_user" -d "$dsn_db" -tAc "
-        SELECT 'drivers', count(*) FROM drivers
-        UNION ALL SELECT 'passengers', count(*) FROM passengers
+        SELECT 'users', count(*) FROM users
+        UNION ALL SELECT 'drivers', count(*) FROM user_roles WHERE role = 'driver'
+        UNION ALL SELECT 'passengers', count(*) FROM user_roles WHERE role = 'passenger'
+        UNION ALL SELECT 'admins', count(*) FROM user_roles WHERE role = 'admin'
+        UNION ALL SELECT 'people wearing more than one hat', count(*) FROM (
+            SELECT user_id FROM user_roles GROUP BY user_id HAVING count(*) > 1) multi_role
         UNION ALL SELECT 'vehicles', count(*) FROM vehicles
         UNION ALL SELECT 'pick_drop_services', count(*) FROM pick_drop_services
         UNION ALL SELECT 'shifts', count(*) FROM shifts
@@ -300,10 +362,9 @@ cmd_db() {
     archives)
       say "what has been kept from deletions"
       PGPASSWORD="$pw" psql -h "$dsn_host" -U "$dsn_user" -d "$dsn_db" -tAc "
-        SELECT 'del_drivers', count(*) FROM del_drivers
+        SELECT 'del_users', count(*) FROM del_users
         UNION ALL SELECT 'del_vehicles', count(*) FROM del_vehicles
         UNION ALL SELECT 'del_rides', count(*) FROM del_rides
-        UNION ALL SELECT 'del_passengers', count(*) FROM del_passengers
         UNION ALL SELECT 'del_shifts', count(*) FROM del_shifts
         UNION ALL SELECT 'del_pick_drop_advertisements', count(*) FROM del_pick_drop_advertisements
         UNION ALL SELECT 'del_shift_requests', count(*) FROM del_shift_requests
@@ -314,27 +375,43 @@ cmd_db() {
       PGPASSWORD="$pw" psql -h "$dsn_host" -U "$dsn_user" -d "$dsn_db" -tAc "
         SELECT 'active shift passengers who no longer exist', count(*) FROM shift_passengers sp
           JOIN shifts sh ON sh.id = sp.shift_id AND sh.status = 'active'
-          WHERE sp.status = 'active' AND NOT EXISTS (SELECT 1 FROM passengers p WHERE p.id = sp.passenger_id)
+          WHERE sp.status = 'active' AND NOT EXISTS (
+            SELECT 1 FROM user_roles r WHERE r.user_id = sp.passenger_id AND r.role = 'passenger')
         UNION ALL
         SELECT 'active shifts on a missing vehicle', count(*) FROM shifts sh
           WHERE sh.status = 'active' AND NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.id = sh.vehicle_id)
         UNION ALL
         SELECT 'active shifts with a missing driver', count(*) FROM shifts sh
-          WHERE sh.status = 'active' AND NOT EXISTS (SELECT 1 FROM drivers d WHERE d.id = sh.driver_id)
+          WHERE sh.status = 'active' AND NOT EXISTS (
+            SELECT 1 FROM user_roles r WHERE r.user_id = sh.driver_id AND r.role = 'driver')
         UNION ALL
         SELECT 'occupied seats out of step', count(*) FROM shifts sh
           WHERE sh.occupied_seats <> (SELECT count(*) FROM shift_passengers sp WHERE sp.shift_id = sh.id AND sp.status = 'active')
         UNION ALL
         SELECT 'services with a missing owner', count(*) FROM pick_drop_services s
-          WHERE NOT EXISTS (SELECT 1 FROM drivers d WHERE d.id = s.owner_driver_id)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM user_roles r WHERE r.user_id = s.owner_driver_id AND r.role = 'driver')
         UNION ALL
         SELECT 'open driver memberships of a missing driver', count(*) FROM pick_drop_drivers m
-          WHERE m.status IN ('pending', 'approved') AND NOT EXISTS (SELECT 1 FROM drivers d WHERE d.id = m.driver_id)
+          WHERE m.status IN ('pending', 'approved') AND NOT EXISTS (
+            SELECT 1 FROM user_roles r WHERE r.user_id = m.driver_id AND r.role = 'driver')
         UNION ALL
         -- a trip naming somebody since deleted is history, not a dangling pointer:
-        -- the names were frozen onto the occurrence and del_passengers keeps the rest
+        -- the names were frozen onto the occurrence and del_users keeps the rest
         SELECT 'historical attendance of deleted passengers (expected)', count(*) FROM shift_attendances a
-          WHERE NOT EXISTS (SELECT 1 FROM passengers p WHERE p.id = a.passenger_id);" | sed 's/|/: /' | sed 's/^/  /'
+          WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.passenger_id)
+        UNION ALL
+        -- a role row whose account is gone, which should never happen: giving up the
+        -- last role takes the account, and deleting an account takes its roles
+        SELECT 'roles with no account behind them', count(*) FROM user_roles r
+          WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = r.user_id)
+        UNION ALL
+        -- a role profile left behind after the role itself was given up
+        SELECT 'driver profiles without the driver role', count(*) FROM driver_profiles p
+          WHERE NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = p.user_id AND r.role = 'driver')
+        UNION ALL
+        SELECT 'passenger profiles without the passenger role', count(*) FROM passenger_profiles p
+          WHERE NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = p.user_id AND r.role = 'passenger');" | sed 's/|/: /' | sed 's/^/  /'
       ;;
     *)
       PGPASSWORD="$pw" psql -h "$dsn_host" -U "$dsn_user" -d "$dsn_db" -c "$q"
@@ -343,10 +420,11 @@ cmd_db() {
 }
 
 cmd_all() {
-  say "full pass: check, serve, test, collection, docs"
+  say "full pass: check, serve, test, identity, collection, docs"
   cmd_check
   cmd_serve start
   cmd_test
+  cmd_identity
   cmd_collection
   cmd_docs
   cmd_db dangling
@@ -373,11 +451,12 @@ ${B}subcommands${N}
   serve [start|stop|restart|log]
                      run the API on $BASE
   test               drive the whole product end to end and record every response
+  identity           adversarial suites for roles, clashes and place alerts
   collection         regenerate the postman collection from the recorded run
   docs               sanity check the explainer and its diagrams
   db [summary|archives|dangling|<sql>]
                      look at the database
-  all                check, serve, test, collection, docs, dangling — the lot
+  all                check, serve, test, identity, collection, docs, dangling — the lot
   rules              print the standing rules that get attached to every prompt
   help               this
 
@@ -424,6 +503,7 @@ case "${1:-help}" in
   check)      shift; cmd_check "$@" ;;
   serve)      shift; cmd_serve "$@" ;;
   test)       shift; cmd_test "$@" ;;
+  identity)   shift; cmd_identity "$@" ;;
   collection) shift; cmd_collection "$@" ;;
   docs)       shift; cmd_docs "$@" ;;
   db)         shift; cmd_db "$@" ;;

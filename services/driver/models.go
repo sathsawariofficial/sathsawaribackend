@@ -1,18 +1,5 @@
 package driver
 
-import (
-	"rideshare/pkgs/utils"
-)
-
-type DriverRegistrationRequest struct {
-	DeviceId     string       `json:"deviceId"`
-	MobileNumber string       `json:"mobile"`
-	Name         string       `json:"name"`
-	Gender       utils.Gender `json:"gender"`
-	Password     string       `json:"password"`
-	EXTPassword  string       `json:"-"`
-}
-
 // VehicleRegistrationRequest carries the seating details a fleet needs. They stay
 // optional so a carpool only vehicle can still be registered without them, but a
 // vehicle cannot join a group until it says how many seats it has.
@@ -38,24 +25,6 @@ type VehicleUpdateRequest struct {
 	Pin           string `json:"pin"`
 }
 
-type DriverLoginRequest struct {
-	DeviceId     string `json:"deviceId"`
-	MobileNumber string `json:"mobile"`
-	Password     string `json:"password"`
-	FCM          string `json:"fcm"`
-}
-
-type DriverLoginResponse struct {
-	Token  string      `json:"sessionId"`
-	OTP    string      `json:"tempOTP"`
-	Driver DriverLogin `json:"driver"`
-}
-
-type DriverRegistrationResponse struct {
-	DriverId string `json:"driverId"`
-	OTP      string `json:"tempOTP"`
-}
-
 type VehicleRegistrationResponse struct {
 	VehicleId string `json:"vehicleId"`
 	OTP       string `json:"tempOTP"`
@@ -72,12 +41,6 @@ type RateDriverRequest struct {
 	Rating       int    `json:"rating"`
 }
 
-type UpdateDriverRequest struct {
-	DriverId     string `json:"driverId"`
-	MobileNumber string `json:"mobile"`
-	Password     string `json:"password"`
-}
-
 type DriverProfileInfoResponse struct {
 	DriverDetails DriverDetails `json:"driverDetails"`
 }
@@ -89,18 +52,6 @@ type DriverDetails struct {
 	DriverName   string `json:"driverName"`
 	Rating       string `json:"rating"`
 	HasPin       bool   `json:"hasPin"`
-}
-
-type DriverLogin struct {
-	ID           string `json:"id"`
-	VehicleID    string `json:"vehicleId"`
-	DriverMobile string `json:"driverMobile"`
-	DriverName   string `json:"driverName"`
-	Rating       string `json:"rating"`
-	HasPin       bool   `json:"hasPin"`
-	IsVerified   bool   `json:"isVerified"`
-	TotalRides   int64  `json:"totalRides"`
-	TotalVehicle int64  `json:"totalVehicles"`
 }
 
 type VehiclesResponse struct {
@@ -116,19 +67,6 @@ type Vehicles struct {
 	HasAC         bool   `json:"hasAC"`
 	HasHeating    bool   `json:"hasHeating"`
 	Status        string `json:"status"`
-}
-
-type ChangePasswordRequest struct {
-	OldPassword string `json:"oldPassword"`
-	NewPassword string `json:"newPassword"`
-}
-
-type ChangePasswordResponse struct {
-	OTP string `json:"tempOTP"`
-}
-
-type ForgotPasswordResponse struct {
-	OTP string `json:"tempOTP"`
 }
 
 type ChangePinRequest struct {

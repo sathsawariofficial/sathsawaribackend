@@ -197,7 +197,7 @@ func processBroadcastBatch(ginCtx *gin.Context, sessionId string, batchSize int)
 
 	err := database.DatabaseConn.Postgres.
 		WithContext(ctx).
-		Where("user_type = ? AND processed = false", constants.User_Driver).
+		Where("user_type = ? AND processed = false", constants.Role_Driver).
 		Order("created_at asc").
 		Limit(batchSize).
 		Find(&requests).Error
@@ -226,7 +226,7 @@ func processBroadcastRequest(ctx *gin.Context, sessionId string, req postgress.B
 
 	switch req.UserType {
 
-	case constants.User_Driver:
+	case constants.Role_Driver:
 		sendDriverBroadcast(ctx, sessionId, req)
 
 	default:
@@ -240,19 +240,22 @@ func sendDriverBroadcast(ginCtx *gin.Context, sessionId string, req postgress.Br
 
 	for {
 
-		var drivers []postgress.Driver
+		var drivers []postgress.UserAccount
 
 		ctx, cancel := context.WithTimeout(
 			ginCtx,
 			time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
 		)
 
-		err := database.DatabaseConn.Postgres.
-			WithContext(ctx).
+		// a broadcast to drivers goes to the accounts that hold an active driver
+		// role, not to every working account: somebody who only rides is not a driver
+		err := database.UserAccountQuery(database.DatabaseConn.Postgres.WithContext(ctx), constants.Role_Driver).
+			Where(`users.status = ?`, constants.Status_Active).
+			Where(`user_roles.status = ?`, constants.Status_Active).
+			Order(`users.id`).
 			Limit(driverBatchSize).
 			Offset(offset).
-			Where(`status = ?`, constants.Status_Active).
-			Find(&drivers).Error
+			Scan(&drivers).Error
 
 		cancel()
 
@@ -425,7 +428,7 @@ func sendShiftReminders(ginCtx *gin.Context, sessionId string) {
 		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_REMINDER_DRIVER,
 			shiftName(reminder.ShiftName), reminder.ServiceName, reminder.StartTime, firstStop, reminder.VehicleNumber)
 
-		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.DriverID, constants.User_Driver,
+		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.DriverID, constants.Role_Driver,
 			constants.NOTIFICATION_TITLE_SHIFT_REMINDER, message, reminderData(reminder.ShiftID, reminder.ServiceID, reminder.OccurrenceDate))
 	}
 
@@ -434,7 +437,7 @@ func sendShiftReminders(ginCtx *gin.Context, sessionId string) {
 			shiftName(reminder.ShiftName), reminder.ServiceName, reminder.StartTime,
 			reminder.Location, reminder.LocationTime, reminder.DriverName, reminder.VehicleNumber)
 
-		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.PassengerID, constants.User_Passenger,
+		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.PassengerID, constants.Role_Passenger,
 			constants.NOTIFICATION_TITLE_SHIFT_REMINDER, message, reminderData(reminder.ShiftID, reminder.ServiceID, reminder.OccurrenceDate))
 	}
 

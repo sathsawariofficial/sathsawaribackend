@@ -5,7 +5,7 @@ type NotificationRequest struct {
 	Token            string
 	Title            string
 	Message          string
-	UserType         int
+	UserType         string
 	UserId           string
 	Data             map[string]string
 }

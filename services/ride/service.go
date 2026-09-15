@@ -93,7 +93,7 @@ func CreateRide(ctx *gin.Context, sessionId string, request RideCreationRequest)
 	// passengers following a place the ride takes in hear about it, a recurring series
 	// once, through its first ride, whose link opens the repeats as well
 	places := append(append([]string{request.StartLocation}, request.RoutePoints...), request.EndLocation)
-	go utils.NotifyPlaceSubscribers(sessionId, constants.User_Passenger, constants.NOTIFICATION_TYPE_RIDE_PLACE_ALERT, places,
+	go utils.NotifyPlaceSubscribers(sessionId, constants.Role_Passenger, constants.NOTIFICATION_TYPE_RIDE_PLACE_ALERT, places,
 		constants.NOTIFICATION_TITLE_RIDE_PLACE_ALERT,
 		fmt.Sprintf(constants.NOTIFICATION_MESSAGE_RIDE_PLACE_ALERT, request.StartLocation, request.EndLocation, utils.DisplayDateTime(request.StartDatetime)),
 		openURL, map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: rideId})

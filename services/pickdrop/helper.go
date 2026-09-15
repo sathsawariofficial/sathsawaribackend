@@ -42,11 +42,11 @@ func forUpdate(tx *gorm.DB) *gorm.DB {
 }
 
 func driverNotice(driverId, notificationType, title, message string) notice {
-	return notice{UserId: driverId, UserType: constants.User_Driver, Type: notificationType, Title: title, Message: message}
+	return notice{UserId: driverId, UserType: constants.Role_Driver, Type: notificationType, Title: title, Message: message}
 }
 
 func passengerNotice(passengerId, notificationType, title, message string) notice {
-	return notice{UserId: passengerId, UserType: constants.User_Passenger, Type: notificationType, Title: title, Message: message}
+	return notice{UserId: passengerId, UserType: constants.Role_Passenger, Type: notificationType, Title: title, Message: message}
 }
 
 func sendNotices(ctx *gin.Context, sessionId, serviceId string, notices []notice) {
@@ -76,28 +76,38 @@ func requireOwnedService(ctx *gin.Context, sessionId, driverId string) (service 
 	return
 }
 
-// lockActiveDriver takes the driver's row for the rest of the transaction. Every
+// lockActiveDriver takes the account's row for the rest of the transaction. Every
 // change to who a driver belongs to goes through this, so two of them for the same
 // driver run one after the other and the one membership rule cannot be raced.
-func lockActiveDriver(tx *gorm.DB, driverId string) (driver postgress.Driver, err error) {
-	err = forUpdate(tx).
-		Where("id = ?", driverId).
-		Where("status = ?", constants.Status_Active).
-		First(&driver).Error
-	if isNotFound(err) {
-		err = utils.Refuse(constants.Driver_Not_Found)
-	}
-
-	return
+//
+// The lock is on the account, because that is the row two requests would race over,
+// and the driver role is then checked separately: somebody who only rides must not
+// get through here just because their account is fine.
+func lockActiveDriver(tx *gorm.DB, driverId string) (postgress.UserAccount, error) {
+	return lockActiveAccount(tx, driverId, constants.Role_Driver, constants.Driver_Not_Found)
 }
 
-func lockActivePassenger(tx *gorm.DB, passengerId string) (passenger postgress.Passenger, err error) {
-	err = forUpdate(tx).
-		Where("id = ?", passengerId).
+func lockActivePassenger(tx *gorm.DB, passengerId string) (postgress.UserAccount, error) {
+	return lockActiveAccount(tx, passengerId, constants.Role_Passenger, constants.Passenger_Not_Found)
+}
+
+func lockActiveAccount(tx *gorm.DB, userId, role, refusal string) (account postgress.UserAccount, err error) {
+	var user postgress.User
+	if err = forUpdate(tx).
+		Where("id = ?", userId).
 		Where("status = ?", constants.Status_Active).
-		First(&passenger).Error
-	if isNotFound(err) {
-		err = utils.Refuse(constants.Passenger_Not_Found)
+		First(&user).Error; err != nil {
+		if isNotFound(err) {
+			err = utils.Refuse(refusal)
+		}
+
+		return
+	}
+
+	if account, err = database.GetActiveUserAccount(tx.Statement.Context, userId, role); err != nil {
+		if isNotFound(err) {
+			err = utils.Refuse(refusal)
+		}
 	}
 
 	return
@@ -308,12 +318,12 @@ func getServiceDetails(db *gorm.DB, serviceId string) (details postgress.PickDro
 			pick_drop_services.name,
 			pick_drop_services.description,
 			pick_drop_services.owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
-			COALESCE(drivers.driver_mobile, '') AS owner_mobile,
+			COALESCE(drivers.name, '') AS owner_name,
+			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_services.status,
 			pick_drop_services.created_at
 		`).
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id").
 		Where("pick_drop_services.id = ?", serviceId).
 		Take(&details).Error
 
@@ -367,7 +377,7 @@ func countApprovedVehicles(tx *gorm.DB, serviceId string) (count int64, err erro
 func vehicleJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("pick_drop_vehicles").
 		Joins("LEFT JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id").
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_vehicles.driver_id")
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_vehicles.driver_id")
 }
 
 const vehicleColumns = `
@@ -380,8 +390,8 @@ const vehicleColumns = `
 	COALESCE(vehicles.has_ac, false) AS has_ac,
 	COALESCE(vehicles.has_heating, false) AS has_heating,
 	pick_drop_vehicles.driver_id,
-	COALESCE(drivers.driver_name, '') AS driver_name,
-	COALESCE(drivers.driver_mobile, '') AS driver_mobile,
+	COALESCE(drivers.name, '') AS driver_name,
+	COALESCE(drivers.mobile, '') AS driver_mobile,
 	CASE
 		WHEN pick_drop_vehicles.driver_id = (
 			SELECT pick_drop_services.owner_driver_id FROM pick_drop_services
@@ -634,7 +644,7 @@ func searchServices(orgCtx *gin.Context, userId, search string, page int) (servi
 
 	base := database.DatabaseConn.Postgres.WithContext(ctx).
 		Table("pick_drop_services").
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id").
 		Where("pick_drop_services.status = ?", constants.Status_Active)
 
 	if !utils.IsStringEmpty(search) {
@@ -653,7 +663,7 @@ func searchServices(orgCtx *gin.Context, userId, search string, page int) (servi
 			pick_drop_services.name,
 			pick_drop_services.description,
 			pick_drop_services.owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
+			COALESCE(drivers.name, '') AS owner_name,
 			pick_drop_services.status,
 			(SELECT COUNT(*) FROM pick_drop_drivers d WHERE d.service_id = pick_drop_services.id AND d.status = ?) AS driver_count,
 			(SELECT COUNT(*) FROM pick_drop_vehicles v WHERE v.service_id = pick_drop_services.id AND v.status = ?) AS vehicle_count,
@@ -809,7 +819,7 @@ func requestJoinAsDriver(orgCtx *gin.Context, sessionId, driverId string, reques
 		}
 
 		notices = append(notices, driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_REQUEST, constants.NOTIFICATION_TITLE_PICKDROP_REQUEST,
-			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_JOIN_REQUEST, driver.DriverName, service.Name, joinLabel(request.JoinType))))
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_JOIN_REQUEST, driver.Name, service.Name, joinLabel(request.JoinType))))
 
 		return nil
 	})
@@ -855,7 +865,7 @@ func offerVehicles(orgCtx *gin.Context, sessionId, driverId string, vehicleIds [
 		}
 
 		notices = append(notices, driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_REQUEST, constants.NOTIFICATION_TITLE_PICKDROP_REQUEST,
-			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_VEHICLE_OFFER, driver.DriverName, len(vehicles), service.Name)))
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_VEHICLE_OFFER, driver.Name, len(vehicles), service.Name)))
 
 		return nil
 	})
@@ -948,7 +958,7 @@ func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string)
 
 		if status == constants.Membership_Status_Left && service.OwnerDriverID != driverId {
 			notices = append(notices, driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_UPDATE, constants.NOTIFICATION_TITLE_PICKDROP_UPDATE,
-				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_VEHICLE_LEFT, driver.DriverName, vehicleNumber(tx, vehicleId), service.Name)))
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_VEHICLE_LEFT, driver.Name, vehicleNumber(tx, vehicleId), service.Name)))
 		}
 
 		return nil
@@ -998,7 +1008,7 @@ func leaveAsDriver(orgCtx *gin.Context, sessionId, driverId string) (service pos
 			return e
 		}
 
-		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_WITHDRAWN, driver.DriverName, service.Name)
+		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_WITHDRAWN, driver.Name, service.Name)
 
 		if membership.Status == constants.Membership_Status_Approved {
 			var vehicleIds []string
@@ -1023,7 +1033,7 @@ func leaveAsDriver(orgCtx *gin.Context, sessionId, driverId string) (service pos
 				return utils.Refuse(fmt.Sprintf(constants.On_Active_Shifts, "One of your vehicles is", vehicleShifts))
 			}
 
-			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_LEFT, driver.DriverName, service.Name)
+			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_LEFT, driver.Name, service.Name)
 		}
 
 		if e = database.EndOpenMemberships(tx, &postgress.PickDropDriver{}, "driver_id", driverId, driverId); e != nil {
@@ -1078,7 +1088,7 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 		requestId = membership.ID
 
 		notices = append(notices, driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_REQUEST, constants.NOTIFICATION_TITLE_PICKDROP_REQUEST,
-			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_JOIN_REQUEST, passenger.PassengerName, service.Name, constants.Request_Type_Passenger)))
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_JOIN_REQUEST, passenger.Name, service.Name, constants.Request_Type_Passenger)))
 
 		return nil
 	})
@@ -1144,14 +1154,14 @@ func leaveAsPassenger(orgCtx *gin.Context, sessionId, passengerId string) (servi
 			return e
 		}
 
-		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_WITHDRAWN, passenger.PassengerName, service.Name)
+		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_WITHDRAWN, passenger.Name, service.Name)
 
 		if membership.Status == constants.Membership_Status_Approved {
 			if _, e = database.RemovePassengerFromActiveShifts(tx, passengerId, service.ID, constants.Removal_Reason_Left_Service, passengerId); e != nil {
 				return e
 			}
 
-			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_LEFT, passenger.PassengerName, service.Name)
+			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_LEFT, passenger.Name, service.Name)
 		}
 
 		if e = database.EndOpenMemberships(tx, &postgress.PickDropPassenger{}, "passenger_id", passengerId, passengerId); e != nil {
@@ -1183,16 +1193,17 @@ func applyStatusFilter(query *gorm.DB, column, status string) *gorm.DB {
 
 func driverRequestJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("pick_drop_drivers").
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_drivers.driver_id")
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_drivers.driver_id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id")
 }
 
 const driverRequestColumns = `
 	pick_drop_drivers.id,
 	pick_drop_drivers.service_id,
 	pick_drop_drivers.driver_id,
-	COALESCE(drivers.driver_name, '') AS driver_name,
-	COALESCE(drivers.driver_mobile, '') AS driver_mobile,
-	COALESCE(drivers.rating, '') AS rating,
+	COALESCE(drivers.name, '') AS driver_name,
+	COALESCE(drivers.mobile, '') AS driver_mobile,
+	COALESCE(driver_profiles.rating, '') AS rating,
 	pick_drop_drivers.join_type,
 	pick_drop_drivers.status,
 	pick_drop_drivers.requested_at,
@@ -1201,15 +1212,15 @@ const driverRequestColumns = `
 
 func passengerRequestJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("pick_drop_passengers").
-		Joins("LEFT JOIN passengers ON passengers.id = pick_drop_passengers.passenger_id")
+		Joins("LEFT JOIN users AS passengers ON passengers.id = pick_drop_passengers.passenger_id")
 }
 
 const passengerRequestColumns = `
 	pick_drop_passengers.id,
 	pick_drop_passengers.service_id,
 	pick_drop_passengers.passenger_id,
-	COALESCE(passengers.passenger_name, '') AS passenger_name,
-	COALESCE(passengers.passenger_mobile, '') AS passenger_mobile,
+	COALESCE(passengers.name, '') AS passenger_name,
+	COALESCE(passengers.mobile, '') AS passenger_mobile,
 	COALESCE(passengers.gender, '') AS gender,
 	pick_drop_passengers.status,
 	pick_drop_passengers.requested_at,
@@ -1709,21 +1720,26 @@ func getAvailableDrivers(orgCtx *gin.Context, service postgress.PickDropService,
 		"active":     constants.Status_Active,
 		"approved":   constants.Membership_Status_Approved,
 		"driverJoin": constants.Join_Type_Driver,
+		"driverRole": constants.Role_Driver,
 		"limit":      limit,
 		"offset":     offset,
 	}
 
 	available := `
-		SELECT drivers.id AS driver_id, drivers.driver_name, drivers.driver_mobile, COALESCE(drivers.rating, '') AS rating,
+		SELECT drivers.id AS driver_id, drivers.name AS driver_name, COALESCE(drivers.mobile, '') AS driver_mobile, COALESCE(driver_profiles.rating, '') AS rating,
 			true AS is_owner, pick_drop_services.created_at AS joined_at
-		FROM drivers
+		FROM users AS drivers
+		JOIN user_roles ON user_roles.user_id = drivers.id AND user_roles.role = @driverRole AND user_roles.status = @active
+		LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id
 		JOIN pick_drop_services ON pick_drop_services.id = @service
 		WHERE drivers.id = @owner AND drivers.status = @active
 		UNION ALL
-		SELECT drivers.id, drivers.driver_name, drivers.driver_mobile, COALESCE(drivers.rating, ''),
+		SELECT drivers.id, drivers.name, COALESCE(drivers.mobile, ''), COALESCE(driver_profiles.rating, ''),
 			false, pick_drop_drivers.decided_at
 		FROM pick_drop_drivers
-		JOIN drivers ON drivers.id = pick_drop_drivers.driver_id
+		JOIN users AS drivers ON drivers.id = pick_drop_drivers.driver_id
+		JOIN user_roles ON user_roles.user_id = drivers.id AND user_roles.role = @driverRole AND user_roles.status = @active
+		LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id
 		WHERE pick_drop_drivers.service_id = @service
 		  AND pick_drop_drivers.status = @approved
 		  AND pick_drop_drivers.join_type = @driverJoin
@@ -1802,7 +1818,7 @@ func getAvailablePassengers(orgCtx *gin.Context, serviceId string, dayOfWeek, pa
 	}
 
 	if err = query.Select(passengerRequestColumns, constants.Shift_Status_Active, constants.Shift_Passenger_Active).
-		Order("passengers.passenger_name ASC").
+		Order("passengers.name ASC").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error; err != nil {
@@ -1953,7 +1969,7 @@ func queryAdvertisements(orgCtx *gin.Context, serviceId string, filter Advertise
 
 	query := db.Table("pick_drop_advertisements").
 		Joins("JOIN pick_drop_services ON pick_drop_services.id = pick_drop_advertisements.service_id AND pick_drop_services.status = ?", constants.Status_Active).
-		Joins("LEFT JOIN drivers ON drivers.id = pick_drop_services.owner_driver_id")
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id")
 
 	order := "pick_drop_advertisements.start_time ASC, pick_drop_advertisements.created_at DESC"
 
@@ -1992,8 +2008,8 @@ func queryAdvertisements(orgCtx *gin.Context, serviceId string, filter Advertise
 			pick_drop_advertisements.service_id,
 			pick_drop_services.name AS service_name,
 			pick_drop_services.owner_driver_id,
-			COALESCE(drivers.driver_name, '') AS owner_name,
-			COALESCE(drivers.driver_mobile, '') AS owner_mobile,
+			COALESCE(drivers.name, '') AS owner_name,
+			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_advertisements.title,
 			pick_drop_advertisements.description,
 			pick_drop_advertisements.fare,

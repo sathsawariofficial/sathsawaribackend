@@ -151,15 +151,20 @@ def save_from_list(var, list_expr, match_field, match_var, value_field):
 
 def driver_account(prefix, label, name, mobile, device, pin, session_var, id_var, otp_var):
     return [
-        req(f"{prefix} · Register", "POST", "/api/v1/driver/register", "open_token",
+        req(f"{prefix} · Register", "POST", "/api/v1/user/register/driver", "open_token",
             body={"deviceId": device, "mobile": mobile, "name": name, "password": "Golang@12122", "gender": "male"},
             tests=save(otp_var, "r.data.tempOTP"), examples=[f"Register {label}"]),
         req(f"{prefix} · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
-            body={"mobile": mobile, "otp": "{{" + otp_var + "}}", "operation": "ACTIVATE_DRIVER"},
+            body={"mobile": mobile, "otp": "{{" + otp_var + "}}", "operation": "ACTIVATE_ROLE_DRIVER"},
             examples=["Verify driver otp" if label == "owner driver" else "Verify driver 2 otp"]),
-        req(f"{prefix} · Login", "POST", "/api/v1/driver/login", "open_token",
-            body={"deviceId": device, "mobile": mobile, "password": "Golang@12122"},
-            tests=save(session_var, "r.data.sessionId") + save(id_var, "r.data.driver.id"),
+        req(f"{prefix} · Login", "POST", "/api/v1/user/login", "open_token",
+            body={"deviceId": device, "mobile": mobile, "password": "Golang@12122", "fcm": "<device fcm token>"},
+            desc=("One login for the whole platform; what comes back lists every role the account holds. Send "
+                  "role to narrow the token to one of them.\n\n"
+                  "Send fcm to register this phone for push. The token is taken off any other account that held "
+                  "it, so a shared phone only ever reaches whoever signed in last, and it is cleared again on "
+                  "logout — so the app should send it on every login, not only the first."),
+            tests=save(session_var, "r.data.sessionId") + save(id_var, "r.data.user.id"),
             examples=["Login owner driver" if label == "owner driver" else "Login second driver"]),
         req(f"{prefix} · Set Pin", "POST", "/api/v1/driver/pin", session_var,
             query=[q("pin", pin)], examples=["Set pin" if label == "owner driver" else "Second driver pin"]),
@@ -168,15 +173,15 @@ def driver_account(prefix, label, name, mobile, device, pin, session_var, id_var
 
 def passenger_account(prefix, name, gender, mobile, device, session_var, id_var, otp_var):
     return [
-        req(f"{prefix} · Register", "POST", "/api/v1/passenger/register", "open_token",
+        req(f"{prefix} · Register", "POST", "/api/v1/user/register/passenger", "open_token",
             body={"deviceId": device, "mobile": mobile, "name": name, "gender": gender, "password": "Golang@12122"},
             tests=save(otp_var, "r.data.tempOTP"), examples=[f"Register passenger {name}"]),
         req(f"{prefix} · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
-            body={"mobile": mobile, "otp": "{{" + otp_var + "}}", "operation": "ACTIVATE_PASSENGER"},
+            body={"mobile": mobile, "otp": "{{" + otp_var + "}}", "operation": "ACTIVATE_ROLE_PASSENGER"},
             examples=[f"Verify passenger {name} otp"]),
-        req(f"{prefix} · Login", "POST", "/api/v1/passenger/login", "open_token",
+        req(f"{prefix} · Login", "POST", "/api/v1/user/login", "open_token",
             body={"deviceId": device, "mobile": mobile, "password": "Golang@12122"},
-            tests=save(session_var, "r.data.sessionId") + save(id_var, "r.data.passenger.id"),
+            tests=save(session_var, "r.data.sessionId") + save(id_var, "r.data.user.id"),
             examples=[f"Login passenger {name}"]),
     ]
 
@@ -230,9 +235,10 @@ admin = {"name": "0 · Admin Console", "item": [
         examples=["Admin list rides"]),
 
     req("Broadcast A Notification", "POST", "/api/v1/admin/broadcast", "admin_session",
-        body={"userType": 1, "title": "Fare update", "message": "Fares are unchanged this month",
+        body={"userType": "driver", "title": "Fare update", "message": "Fares are unchanged this month",
               "notificationType": "information"},
-        desc="userType is 1 (driver) or 2 (passenger). notificationType is information or marketing.",
+        desc=("userType is the role the broadcast goes to, driver or passenger, spelled out rather than "
+              "numbered so a role added later needs no new number. notificationType is information or marketing."),
         examples=["Admin broadcasts a notification"]),
 
     req("Post An Announcement", "POST", "/api/v1/admin/announcement", "admin_session",
@@ -302,7 +308,7 @@ accounts = {"name": "1 · Accounts", "item": (
             body={"vehicleNumber": "PD-0001D", "vehicleInfo": "Cultus", "numberOfSeats": 4,
                   "hasAC": True, "hasHeating": False, "pin": "131313"},
             tests=save("vehicle4_id", "r.data.vehicleId"), examples=["Register fourth vehicle"]),
-        req("Vehicle Owner · Register", "POST", "/api/v1/driver/register", "open_token",
+        req("Vehicle Owner · Register", "POST", "/api/v1/user/register/driver", "open_token",
             body={"deviceId": "flow3", "mobile": "+923400000006", "name": "Vehicle Owner",
                   "password": "Golang@12122", "gender": "male"},
             tests=save("driver3_otp", "r.data.tempOTP"),
@@ -311,7 +317,7 @@ accounts = {"name": "1 · Accounts", "item": (
         req("Vehicle Owner · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
             body={"mobile": "+923400000006", "otp": "{{driver3_otp}}", "operation": "ACTIVATE_DRIVER"},
             examples=["Verify vehicle owner otp"]),
-        req("Vehicle Owner · Login", "POST", "/api/v1/driver/login", "open_token",
+        req("Vehicle Owner · Login", "POST", "/api/v1/user/login", "open_token",
             body={"deviceId": "flow3", "mobile": "+923400000006", "password": "Golang@12122"},
             tests=save("driver3_session", "r.data.sessionId") + save("driver3_id", "r.data.driver.id"),
             examples=["Login vehicle owner"]),
@@ -332,11 +338,25 @@ accounts = {"name": "1 · Accounts", "item": (
                       "passenger2_session", "passenger2_id", "passenger2_otp") +
     passenger_account("Passenger 3", "Sana", "female", "+923400000005", "p3",
                       "passenger3_session", "passenger3_id", "passenger3_otp") + [
-        req("Passenger · Profile", "GET", "/api/v1/passenger/info", "passenger_session", examples=["Passenger profile"]),
-        req("Passenger · Forgot Password", "GET", "/api/v1/passenger/password/forgot", "open_token",
+        req("Passenger · Profile", "GET", "/api/v1/user/info", "passenger_session", examples=["Passenger profile"]),
+        req("Passenger · Forgot Password", "GET", "/api/v1/user/password/forgot", "open_token",
             query=[q("mobile_number", "%2B923400000003")], examples=["Passenger forgot password"]),
-        req("Passenger · Logout", "GET", "/api/v1/passenger/logout", "passenger_session", examples=["Passenger logout"]),
-        req("Driver · Logout", "GET", "/api/v1/driver/logout", "owner_session", examples=["Driver logout"]),
+        req("My Roles", "GET", "/api/v1/user/roles", "owner_session",
+            desc="Every role the signed in account holds, with each role's own status.",
+            examples=["Roles the owner holds"]),
+        req("Add A Role To My Account", "POST", "/api/v1/user/role", "owner_session",
+            body={"role": "passenger"},
+            desc=("Picks up another role on the account already signed in. There is one account per mobile "
+                  "number, so a driver who wants to ride does not register again, they add the role here "
+                  "and sign in once more to get a token that lists it. Only driver and passenger can be "
+                  "asked for; an admin is made by another admin."),
+            examples=["Owner picks up the passenger role", "Picking up a role twice (refused)"]),
+        req("Passenger · Logout", "GET", "/api/v1/user/logout", "passenger_session",
+            desc=("Ends the session for every role at once, since there is one session per person, and clears "
+                  "the device token so nothing is pushed to a phone nobody is signed in on. Followed places and "
+                  "everything else are kept; signing back in with an fcm resumes notifications."),
+            examples=["Passenger logout"]),
+        req("Driver · Logout", "GET", "/api/v1/user/logout", "owner_session", examples=["Driver logout"]),
     ]
 )}
 
@@ -746,7 +766,9 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
     req("Delete Shift Request", "DELETE", "/api/v1/passenger/shift/request", "passenger3_session",
         query=[q("request_id", "{{shift_request_id}}")], examples=["Delete shift request"]),
 
-    req("Notifications", "GET", "/api/v1/passenger/notifications", "passenger_session",
+    req("Notifications", "GET", "/api/v1/user/notifications", "passenger_session",
+        desc=("Notifications belong to the account, not to a role, so a person who drives and rides "
+              "reads all of theirs here whichever app they are in."),
         examples=["Passenger notifications"]),
 ]}
 
@@ -763,8 +785,14 @@ rideshare = {"name": "8 · Ride Share", "item": [
     req("Driver Follows Places", "PUT", "/api/v1/driver/notification/settings", "owner_session",
         body={"enabled": True, "places": ["Location A", "Location B"]},
         desc=("The places this driver follows. While enabled, every passenger ride request that starts or ends at "
-              "one of them is pushed to the driver with the request's openUrl, as long as the driver is active and "
-              "logged in with an fcm. Places are matched case blind: trimmed, inner spaces collapsed and lower "
+              "one of them is pushed to the driver with the request's openUrl.\n\n"
+              "They are only in that audience while their account is active, their DRIVER role is active, and "
+              "they are signed in: logging out clears the device token, so a phone nobody is signed in on goes "
+              "quiet. The places themselves are remembered, so signing back in with an fcm picks the alerts up "
+              "again. Switching the driver role off, or giving it up, takes the setting away with the role.\n\n"
+              "A device token belongs to one account at a time: signing in takes it off whoever held it before, "
+              "so a phone that changes hands never carries the previous owner's alerts.\n\n"
+              "Places are matched case blind: trimmed, inner spaces collapsed and lower "
               "cased, blanks and repeats dropped, and they come back in that form. At most 10, each up to 50 "
               "characters. What is sent replaces what was saved before. Place alerts are never stored, so they "
               "never show up in Driver Notifications.\n\n"
@@ -884,7 +912,7 @@ rideshare = {"name": "8 · Ride Share", "item": [
 # a throwaway driver and passenger, kept separate from the accounts every other
 # folder depends on, so deleting them here never breaks a request that runs later
 lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
-    req("Lifecycle Driver · Register", "POST", "/api/v1/driver/register", "open_token",
+    req("Lifecycle Driver · Register", "POST", "/api/v1/user/register/driver", "open_token",
         body={"deviceId": "lc", "mobile": "+923400000008", "name": "Lifecycle Driver",
               "password": "Golang@12122", "gender": "male"},
         desc="A disposable account used only to demonstrate the self-service calls below.",
@@ -896,13 +924,13 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
     req("Lifecycle Driver · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000008", "otp": "{{lifecycle_otp}}", "operation": "ACTIVATE_DRIVER"},
         examples=["Lifecycle driver · Verify OTP"]),
-    req("Lifecycle Driver · Login", "POST", "/api/v1/driver/login", "open_token",
+    req("Lifecycle Driver · Login", "POST", "/api/v1/user/login", "open_token",
         body={"deviceId": "lc", "mobile": "+923400000008", "password": "Golang@12122"},
         tests=save("lifecycle_driver_session", "r.data.sessionId"), examples=["Lifecycle driver · Login"]),
     req("Lifecycle Driver · Set Pin", "POST", "/api/v1/driver/pin", "lifecycle_driver_session",
         query=[q("pin", "151515")], examples=["Lifecycle driver · Set pin"]),
 
-    req("Driver · Forgot Password", "GET", "/api/v1/driver/password/forgot", "open_token",
+    req("Driver · Forgot Password", "GET", "/api/v1/user/password/forgot", "open_token",
         query=[q("mobile_number", "+923400000008")],
         desc=("Always 200 whether or not the number is registered, so a caller can't probe for accounts by it. "
               "Sends a confirmation OTP — nothing changes yet."),
@@ -913,12 +941,12 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         desc="The new password travels with this call — nothing was cached by Forgot Password above.",
         examples=["Driver · Confirm the new password"]),
 
-    req("Driver · Change Password, Wrong Current One", "POST", "/api/v1/driver/password/reset",
+    req("Driver · Change Password, Wrong Current One", "POST", "/api/v1/user/password/reset",
         "lifecycle_driver_session",
         body={"oldPassword": "not the real password", "newPassword": "Golang@12124"},
         desc="Authenticated, needs the current password. This one is wrong, so no OTP is even sent.",
         examples=["Driver · Change password, wrong current one (refused)"]),
-    req("Driver · Change Password", "POST", "/api/v1/driver/password/reset", "lifecycle_driver_session",
+    req("Driver · Change Password", "POST", "/api/v1/user/password/reset", "lifecycle_driver_session",
         body={"oldPassword": "Golang@12123", "newPassword": "Golang@12124"},
         desc="Correct current password: sends a confirmation OTP. The password is still the old one until it's verified.",
         tests=save("lifecycle_reset_otp", "r.data.tempOTP"), examples=["Driver · Change password"]),
@@ -940,33 +968,50 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         body={"mobile": "+923400000008", "otp": "{{lifecycle_reset_otp}}", "operation": "UPDATE_PIN"},
         examples=["Driver · Confirm the pin change"]),
 
-    req("Driver · Deactivate/Reactivate Own Profile", "PATCH", "/api/v1/driver/status", "lifecycle_driver_session",
-        query=[q("status", "inactive"), q("pin", "171717")],
-        desc="Self-service, distinct from an admin suspension — send status active to switch back on.",
-        examples=["Driver · Deactivate own profile", "Driver · Reactivate own profile"]),
+    req("Switch A Role Off Or Back On", "PATCH", "/api/v1/user/role/status", "lifecycle_driver_session",
+        body={"role": "driver", "status": "inactive"},
+        desc=("Self-service, distinct from an admin suspension — send status active to switch back on. "
+              "One role at a time: somebody who drives and rides can stop driving and go on riding, and "
+              "their account, their vehicles and their history stay where they are.\n\n"
+              "The last thing an account can still do cannot be switched off. Signing in only hands back "
+              "a token for a role you can act in, so an account with nothing active could never switch "
+              "anything back on — that request is refused and the account should be deleted instead."),
+        examples=["Driver · Switch own driving off", "Driver · Switch own driving back on",
+                  "Driver · Switch off the only role there is (refused)"]),
 
-    req("Lifecycle Passenger · Register", "POST", "/api/v1/passenger/register", "open_token",
+    req("Add A Role, Then Sign In Again", "POST", "/api/v1/user/role", "lifecycle_driver_session",
+        body={"role": "passenger"},
+        desc=("The token you are holding lists the roles you had when it was minted, so after taking one "
+              "up you sign in again to get one that carries it."),
+        examples=["Lifecycle driver · Also take up riding"]),
+
+    req("Lifecycle Passenger · Register", "POST", "/api/v1/user/register/passenger", "open_token",
         body={"deviceId": "lcp", "mobile": "+923400000009", "name": "Lifecycle Passenger",
               "gender": "female", "password": "Golang@12122"},
         tests=save("lifecycle_passenger_otp", "r.data.tempOTP"), examples=["Lifecycle passenger · Register"]),
     req("Lifecycle Passenger · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
-        body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_otp}}", "operation": "ACTIVATE_PASSENGER"},
+        body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_otp}}", "operation": "ACTIVATE_ROLE_PASSENGER"},
         examples=["Lifecycle passenger · Verify OTP"]),
-    req("Lifecycle Passenger · Login", "POST", "/api/v1/passenger/login", "open_token",
+    req("Lifecycle Passenger · Login", "POST", "/api/v1/user/login", "open_token",
         body={"deviceId": "lcp", "mobile": "+923400000009", "password": "Golang@12122"},
         tests=save("lifecycle_passenger_session", "r.data.sessionId"), examples=["Lifecycle passenger · Login"]),
-    req("Passenger · Change Password", "POST", "/api/v1/passenger/password/reset", "lifecycle_passenger_session",
+    req("Passenger · Change Password", "POST", "/api/v1/user/password/reset", "lifecycle_passenger_session",
         body={"oldPassword": "Golang@12122", "newPassword": "Golang@12123"},
         desc="Two-step like the driver's: a confirmation OTP first, nothing changes until it's verified.",
         tests=save("lifecycle_passenger_reset_otp", "r.data.tempOTP"), examples=["Passenger · Change password"]),
     req("Passenger · Confirm The Password Change", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_reset_otp}}",
-              "operation": "PASSENGER_UPDATE_PASSWORD"},
+              "operation": "UPDATE_PASSWORD"},
         examples=["Passenger · Confirm the password change"]),
-    req("Passenger · Delete Own Profile", "DELETE", "/api/v1/passenger/delete", "lifecycle_passenger_session",
-        examples=["Passenger · Delete own profile"]),
-    req("Driver · Delete Own Profile", "DELETE", "/api/v1/driver/delete", "lifecycle_driver_session",
-        query=[q("pin", "171717")], examples=["Driver · Delete own profile"]),
+    req("Passenger · Give Up Riding", "DELETE", "/api/v1/passenger/delete", "lifecycle_passenger_session",
+        desc=("Gives up the passenger role and everything that hung off it. The account itself only goes "
+              "when this was the last role it held, so somebody who also drives keeps it."),
+        examples=["Passenger · Give up riding"]),
+    req("Driver · Give Up Driving", "DELETE", "/api/v1/driver/delete", "lifecycle_driver_session",
+        query=[q("pin", "171717")],
+        desc=("Gives up the driver role with its vehicles, rides and Pick & Drop ties. Like the passenger "
+              "one, it leaves the person behind it alone unless this was their last role."),
+        examples=["Driver · Give up driving"]),
 
     req("Get In Touch", "POST", "/api/v1/approach", "open_token",
         body={"name": "Interested Fleet Owner", "number": "+923001234599", "email": "owner@example.com",

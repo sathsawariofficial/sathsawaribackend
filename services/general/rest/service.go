@@ -8,6 +8,7 @@ import (
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -82,20 +83,21 @@ func SaveApprochDetails(ctx *gin.Context, sessionId string, request ApprochReque
 func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp string, err error) {
 	logger.LogInfo("Request received in ResendOTP", sessionId)
 
-	// make sure driver exist
-	driver, err := utils.GetDriver(ctx, mobileNumber)
+	// the number, not the role: an otp is resent for whatever operation is pending,
+	// and the person waiting on it may be registering to ride rather than to drive
+	user, err := database.GetUserByMobile(ctx, mobileNumber)
 	if err != nil {
-		logger.LogError(sessionId, "get driver error: "+err.Error())
+		logger.LogError(sessionId, "get user error: "+err.Error())
 		err = errors.New(constants.Unknown_Error)
 		return
 	}
-	if utils.IsStringEmpty(driver.ID) {
-		logger.LogError(sessionId, "driver not found error")
+	if user.Mobile == nil {
+		logger.LogError(sessionId, "account has no mobile number")
 		err = errors.New(constants.Unknown_Error)
 		return
 	}
 
-	key := fmt.Sprintf("%s:%s", driver.DriverMobile, operation)
+	key := fmt.Sprintf("%s:%s", *user.Mobile, operation)
 	otp, err = utils.GetOTP(ctx, sessionId, key)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
@@ -104,7 +106,7 @@ func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp
 	}
 	if !utils.IsStringEmpty(otp) {
 		// send otp
-		otp, err = utils.SendOTP(ctx, sessionId, driver.DriverMobile, operation)
+		otp, err = utils.SendOTP(ctx, sessionId, *user.Mobile, operation)
 		if err != nil {
 			logger.LogError(sessionId, "failed to send otp: "+err.Error())
 			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -116,6 +118,18 @@ func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp
 	logger.LogDebug2("Response returned from ResendOTP", sessionId, otp)
 
 	return
+}
+
+// activationRole reads the role out of an ACTIVATE_ROLE_<ROLE> otp operation.
+func activationRole(operation string) (string, bool) {
+	role, ok := strings.CutPrefix(operation, constants.ACTIVATE_ROLE_OPERATION)
+	if !ok {
+		return "", false
+	}
+
+	role = strings.ToLower(role)
+
+	return role, constants.NewRole(role)
 }
 
 func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (replyMessage string, err error) {
@@ -133,6 +147,18 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 		err = fmt.Errorf(constants.Invalid_Data, "OTP")
 		logger.LogError(sessionId, err)
 		return
+	}
+
+	// activating a role is one operation per role, spelled ACTIVATE_ROLE_<ROLE>, so it
+	// is matched on its shape before the fixed operations. A role added to the
+	// platform is then verifiable the day it exists, with nothing changed here.
+	if role, ok := activationRole(request.Operation); ok {
+		if err = activateRoleByMobile(ctx, sessionId, request.MobileNumber, role); err != nil {
+			logger.LogError(sessionId, "role activation error: "+err.Error())
+			return
+		}
+
+		return fmt.Sprintf(constants.Success_Info, "The "+role+" account was activated"), nil
 	}
 
 	switch request.Operation {
@@ -168,40 +194,8 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 			return
 		}
 		replyMessage = "Your pin was updated successfully"
-	case constants.ACTIVATE_DRIVER_OPERATION:
-		err = activateDriverByMobile(ctx, request.MobileNumber)
-		if err != nil {
-			logger.LogError(sessionId, "driver activation error: "+err.Error())
-			err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the driver")
-			return
-		}
-		replyMessage = "Driver activated successfully"
-	case constants.ACTIVATE_PASSENGER_OPERATION:
-		err = activatePassengerByMobile(ctx, request.MobileNumber)
-		if err != nil {
-			logger.LogError(sessionId, "passenger activation error: "+err.Error())
-			err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the passenger")
-			return
-		}
-		replyMessage = "Passenger activated successfully"
-	case constants.PASSENGER_FORGOT_PASSWORD_OPERATION:
-		err = updateForgottonPassengerPassword(ctx, sessionId, request.MobileNumber, request.Password, sentOTP)
-		if err != nil {
-			logger.LogError(sessionId, "update forgotton passenger password error: "+err.Error())
-			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-			return
-		}
-		replyMessage = "Your password was resetted successfully"
-	case constants.PASSENGER_UPDATE_PASSWORD_OPERATION:
-		err = updatePassengerPassword(ctx, sessionId, request.MobileNumber, sentOTP)
-		if err != nil {
-			logger.LogError(sessionId, "update passenger password error: "+err.Error())
-			err = fmt.Errorf(constants.Update_Failed, "password")
-			return
-		}
-		replyMessage = "Your password was updated successfully"
 	case constants.ACTIVATE_VEHICLE_OPERATION:
-		var driver postgress.Driver
+		var driver postgress.UserAccount
 		driver, err = getActiveDriver(ctx, sessionId, request.MobileNumber)
 		if err != nil {
 			logger.LogError(sessionId, "vehicle activation error: "+err.Error())

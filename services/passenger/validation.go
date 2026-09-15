@@ -142,61 +142,9 @@ func ValidateGetRideRequest(sessionId string, request GetRideRequest) error {
 	return nil
 }
 
-func ValidatePassengerRegistration(request *PassengerRegistrationRequest) error {
-	var errMessage string
-	if utils.IsStringEmptyWithKey(request.Name, "Name", &errMessage) ||
-		utils.IsStringEmptyWithKey(request.MobileNumber, "Mobile number", &errMessage) ||
-		utils.IsStringEmptyWithKey(request.Password, "Password", &errMessage) {
-		return fmt.Errorf(constants.Missing_Data, errMessage)
-	}
-
-	if !request.Gender.IsValid() {
-		return fmt.Errorf(constants.Invalid_Data, "gender")
-	}
-
-	nameLen := len(request.Name)
-	if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
-		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
-	}
-
-	if err := utils.IsValidMobileNumber(request.MobileNumber); err != nil {
-		return err
-	}
-
-	if !utils.IsValidPassword(request.Password) {
-		return fmt.Errorf(constants.Invalid_Data, "password")
-	}
-
-	return nil
-}
-
-func ValidatePassengerLogin(request *PassengerLoginRequest) error {
-	var errMessage string
-	if utils.IsStringEmptyWithKey(request.MobileNumber, "Mobile number", &errMessage) ||
-		utils.IsStringEmptyWithKey(request.Password, "Password", &errMessage) {
-		return fmt.Errorf(constants.Missing_Data, errMessage)
-	}
-
-	return utils.IsValidMobileNumber(request.MobileNumber)
-}
-
 func ValidatePassengerId(passengerId string) error {
 	if !utils.PKValidation(passengerId) {
 		return fmt.Errorf(constants.Invalid_Data, "passenger id")
-	}
-
-	return nil
-}
-
-func ValidatePassengerChangePassword(request *PassengerChangePasswordRequest) error {
-	var errMessage string
-	if utils.IsStringEmptyWithKey(request.OldPassword, "Old password", &errMessage) ||
-		utils.IsStringEmptyWithKey(request.NewPassword, "New password", &errMessage) {
-		return fmt.Errorf(constants.Missing_Data, errMessage)
-	}
-
-	if !utils.IsValidPassword(request.NewPassword) {
-		return fmt.Errorf(constants.Invalid_Data, "password")
 	}
 
 	return nil

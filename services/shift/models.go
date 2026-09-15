@@ -304,7 +304,7 @@ type ShiftRequestsResponse struct {
 // notice is a notification worked out inside a transaction, sent only once it commits.
 type notice struct {
 	UserId   string
-	UserType int
+	UserType string
 	Type     string
 	Title    string
 	Message  string
@@ -314,7 +314,7 @@ type notice struct {
 type shiftContext struct {
 	Shift      postgress.Shift
 	Service    postgress.PickDropService
-	Driver     postgress.Driver
+	Driver     postgress.UserAccount
 	Vehicle    postgress.Vehicle
 	Locations  []postgress.ShiftLocation
 	Passengers []postgress.ShiftPassenger

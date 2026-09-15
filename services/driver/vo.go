@@ -8,17 +8,6 @@ import (
 	"rideshare/pkgs/utils"
 )
 
-func registerDriverResp(driverId, otp string) utils.APIResponse {
-	return utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: "OTP sent to your registered number. Please verify.",
-		Data: DriverRegistrationResponse{
-			DriverId: driverId,
-			OTP:      otp,
-		},
-	}
-}
-
 func registerVehicleResp(vehicleId, otp string) utils.APIResponse {
 	return utils.APIResponse{
 		Code:    http.StatusOK,
@@ -42,42 +31,6 @@ func updateVehicleResp(vehicleId, status string) utils.APIResponse {
 		Data: VehicleUpdateResponse{
 			VehicleId: vehicleId,
 		},
-	}
-}
-
-func loginDriverResp(driverSessionId, otp string, driver postgress.Driver, totalRides, totalVehicles int64) utils.APIResponse {
-	driverDetails := DriverLoginResponse{
-		Token: driverSessionId,
-		OTP:   otp,
-		Driver: DriverLogin{
-			ID:           driver.ID,
-			DriverMobile: driver.DriverMobile,
-			DriverName:   driver.DriverName,
-			Rating:       driver.Rating,
-			HasPin:       !utils.IsStringEmpty(driver.Pin),
-			TotalRides:   totalRides,
-			TotalVehicle: totalVehicles,
-		},
-	}
-
-	code := http.StatusOK
-	message := fmt.Sprintf(constants.Loggedin_Successfully, "Driver")
-	if !utils.IsStringEmpty(otp) {
-		code = http.StatusAccepted
-		message = constants.Unverified_Driver
-	}
-
-	return utils.APIResponse{
-		Code:    code,
-		Message: message,
-		Data:    driverDetails,
-	}
-}
-
-func logoutResp() utils.APIResponse {
-	return utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: fmt.Sprintf(constants.Loggedout_Successfully, "Driver"),
 	}
 }
 
@@ -125,26 +78,6 @@ func vehicleInfoResp(vehicles []postgress.Vehicle) utils.APIResponse {
 		Message: constants.Success,
 		Data: &VehiclesResponse{
 			Vehicles: vehicleDetails,
-		},
-	}
-}
-
-func changePasswordResp(otp string) utils.APIResponse {
-	return utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.SENT_OTP_Successfully,
-		Data: ChangePasswordResponse{
-			OTP: otp,
-		},
-	}
-}
-
-func forgotPasswordResp(otp string) utils.APIResponse {
-	return utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.SENT_OTP_Successfully,
-		Data: ForgotPasswordResponse{
-			OTP: otp,
 		},
 	}
 }

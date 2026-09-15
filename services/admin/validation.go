@@ -56,7 +56,7 @@ func ValidateBoardcastRequest(request *AdminBroadcastRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "notification type")
 	}
 
-	if !constants.NewUserType(request.UserType) {
+	if !constants.NewRole(request.UserType) {
 		return fmt.Errorf(constants.Invalid_Data, "user type")
 	}
 

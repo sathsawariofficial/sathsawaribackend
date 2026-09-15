@@ -51,18 +51,27 @@ func activateVehicleByDriverId(orgCtx *gin.Context, driverId string) (err error)
 	return
 }
 
+// The two step password and pin flows below are the second half of a change that was
+// started elsewhere: the first half sent an otp and, where there was something to
+// remember, left it in redis under that otp. Nothing is written until the code comes
+// back here.
+//
+// A password belongs to the account and a pin to the driving role, which is the only
+// thing that still tells them apart. There is no longer a driver password and a
+// separate passenger password on one number, so there is one pair of functions here
+// where there used to be two.
+
 func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password, otp string) (err error) {
 	logger.LogInfo("Request recevied in updateForgottonPassword", sessionId)
 
 	excryptedPassword, err := utils.HashPassword(sessionId, password)
 	if err != nil {
 		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Registeration_Failed, "vehicle")
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
 	}
 
-	err = updatePasswordByMobile(ctx, mobileNumber, excryptedPassword)
-	if err != nil {
+	if err = database.SetUserPassword(ctx, mobileNumber, excryptedPassword); err != nil {
 		logger.LogError(sessionId, "update forgotton password error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
@@ -71,21 +80,6 @@ func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password
 	logger.LogInfo("Response returned from updateForgottonPassword", sessionId)
 
 	return nil
-}
-
-func updatePasswordByMobile(orgCtx *gin.Context, mobileNumber, password string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("driver_mobile = ?", mobileNumber).
-		Updates(postgress.Driver{
-			Password: password,
-		}).Error; err != nil {
-		return
-	}
-
-	return
 }
 
 func updatePassword(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error) {
@@ -98,8 +92,7 @@ func updatePassword(ctx *gin.Context, sessionId, mobileNumber, otp string) (err 
 		return
 	}
 
-	err = updatePasswordByMobile(ctx, mobileNumber, excryptedPassword)
-	if err != nil {
+	if err = database.SetUserPassword(ctx, mobileNumber, excryptedPassword); err != nil {
 		logger.LogError(sessionId, "update password error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, "update the password")
 		return
@@ -116,12 +109,11 @@ func updateForgottonPin(ctx *gin.Context, sessionId, mobileNumber, pin, otp stri
 	excryptedPin, err := utils.HashPassword(sessionId, pin)
 	if err != nil {
 		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Registeration_Failed, "vehicle")
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
 	}
 
-	err = updatePinByMobile(ctx, sessionId, mobileNumber, excryptedPin)
-	if err != nil {
+	if err = updatePinByMobile(ctx, sessionId, mobileNumber, excryptedPin); err != nil {
 		logger.LogError(sessionId, "update forgotton Pin error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
@@ -133,14 +125,7 @@ func updateForgottonPin(ctx *gin.Context, sessionId, mobileNumber, pin, otp stri
 }
 
 func updatePinByMobile(orgCtx *gin.Context, sessionId, mobileNumber, encryptedPIN string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("driver_mobile = ?", mobileNumber).
-		Updates(postgress.Driver{
-			Pin: encryptedPIN,
-		}).Error; err != nil {
+	if err = database.SetDriverPin(orgCtx, mobileNumber, encryptedPIN); err != nil {
 		return
 	}
 
@@ -151,9 +136,9 @@ func updatePinByMobile(orgCtx *gin.Context, sessionId, mobileNumber, encryptedPI
 		return
 	}
 
-	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PIN_UPDATED)
+	message := constants.NOTIFICATION_MESSAGE_PIN_UPDATED
 	utils.SendNotification(orgCtx, sessionId, constants.NOTIFICATION_TYPE_PIN_CREATED, driver.ID, constants.NOTIFICATION_TITLE_PIN_CREATION, message, map[string]string{
-		constants.SMS_KEY_MOBILE_NUMBER: driver.DriverMobile,
+		constants.SMS_KEY_MOBILE_NUMBER: driver.Mobile,
 		constants.SMS_KEY_MESSAGE:       message,
 	})
 
@@ -170,8 +155,7 @@ func updatePin(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error
 		return
 	}
 
-	err = updatePinByMobile(ctx, sessionId, mobileNumber, excryptedPin)
-	if err != nil {
+	if err = updatePinByMobile(ctx, sessionId, mobileNumber, excryptedPin); err != nil {
 		logger.LogError(sessionId, "update Pin error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, "update the Pin")
 		return
@@ -182,22 +166,19 @@ func updatePin(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error
 	return nil
 }
 
-func activateDriverByMobile(orgCtx *gin.Context, mobileNumber string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Driver{}).Where("driver_mobile = ?", mobileNumber).
-		Updates(postgress.Driver{
-			Status: constants.Status_Active,
-		}).Error; err != nil {
-		return
+// activateRoleByMobile switches on the role the otp was sent for. Confirming a number
+// for driving does not confirm it for riding: the operation carries the role, so one
+// person who registers twice confirms twice, once for each side.
+func activateRoleByMobile(orgCtx *gin.Context, sessionId, mobileNumber, role string) (err error) {
+	if err = database.ActivateUserRole(orgCtx, mobileNumber, role); err != nil {
+		logger.LogError(sessionId, "activate role error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the "+role)
 	}
 
 	return
 }
 
-func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (driver postgress.Driver, err error) {
+func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (driver postgress.UserAccount, err error) {
 	logger.LogInfo("Request recevied in getActiveDriver", sessionId)
 	logger.LogDebug("Request recevied in getActiveDriver", sessionId, mobileNumber)
 
@@ -207,12 +188,7 @@ func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (drive
 		err = errors.New(constants.Driver_Not_Found)
 		return
 	}
-	if utils.IsStringEmpty(driver.ID) {
-		logger.LogError(sessionId, "driver not found error")
-		err = errors.New(constants.Driver_Not_Found)
-		return
-	}
-	if driver.Status != constants.Status_Active {
+	if driver.Status != constants.Status_Active || driver.RoleStatus != constants.Status_Active {
 		logger.LogError(sessionId, "driver is not active error")
 		err = errors.New(constants.Driver_Not_Found)
 		return
@@ -220,81 +196,4 @@ func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (drive
 
 	logger.LogInfo("Response returned from getActiveDriver", sessionId)
 	return
-}
-
-func activatePassengerByMobile(orgCtx *gin.Context, mobileNumber string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Passenger{}).Where("passenger_mobile = ?", mobileNumber).
-		Updates(postgress.Passenger{
-			Status: constants.Status_Active,
-		}).Error; err != nil {
-		return
-	}
-
-	return
-}
-
-// updatePassengerPasswordByMobile only ever touches the passengers table. A person
-// may hold both a driver account and a passenger account on one mobile number, and
-// resetting one of them must never reach into the other.
-func updatePassengerPasswordByMobile(orgCtx *gin.Context, mobileNumber, password string) (err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Passenger{}).Where("passenger_mobile = ?", mobileNumber).
-		Updates(postgress.Passenger{
-			Password: password,
-		}).Error; err != nil {
-		return
-	}
-
-	return
-}
-
-func updateForgottonPassengerPassword(ctx *gin.Context, sessionId, mobileNumber, password, otp string) (err error) {
-	logger.LogInfo("Request recevied in updateForgottonPassengerPassword", sessionId)
-
-	excryptedPassword, err := utils.HashPassword(sessionId, password)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	err = updatePassengerPasswordByMobile(ctx, mobileNumber, excryptedPassword)
-	if err != nil {
-		logger.LogError(sessionId, "update forgotton passenger password error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	logger.LogInfo("Response returned from updateForgottonPassengerPassword", sessionId)
-
-	return nil
-}
-
-func updatePassengerPassword(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error) {
-	logger.LogInfo("Request recevied in updatePassengerPassword", sessionId)
-
-	excryptedPassword, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, otp)
-	if err != nil {
-		logger.LogError(sessionId, "otp not found error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-		return
-	}
-
-	err = updatePassengerPasswordByMobile(ctx, mobileNumber, excryptedPassword)
-	if err != nil {
-		logger.LogError(sessionId, "update passenger password error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "update the password")
-		return
-	}
-
-	logger.LogInfo("Response returned from updatePassengerPassword", sessionId)
-
-	return nil
 }

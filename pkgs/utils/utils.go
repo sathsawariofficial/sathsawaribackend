@@ -200,18 +200,20 @@ func GeneralSocketResp(sessionId string, code int, replyMessage string) []byte {
 }
 
 func SendNotification(orgCtx *gin.Context, sessionId, notificationType, driverId, title, message string, data map[string]string) {
-	SendUserNotification(orgCtx, sessionId, notificationType, driverId, constants.User_Driver, title, message, data)
+	SendUserNotification(orgCtx, sessionId, notificationType, driverId, constants.Role_Driver, title, message, data)
 }
 
-// SendUserNotification is SendNotification with the type of the receiving user
-// spelled out, a shift notification has to reach passengers as well as drivers.
-func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, userId string, userType int, title, message string, data map[string]string) {
+// SendUserNotification is SendNotification with the role the receiver is being
+// written to in spelled out, a shift notification has to reach passengers as well as
+// drivers. The fcm it is delivered on belongs to the account, not to the role, so one
+// person who drives and rides has one device registered and hears about both.
+func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, userId, userType, title, message string, data map[string]string) {
 	logger.LogDebug("Request received  in SendNotification", sessionId, fmt.Sprintf("notificationType: %s, userId: %s, title: %s, message: %s", notificationType, userId, title, message))
 
 	var fcm string
 
 	lookupUserFCM := func() bool {
-		userFCM, err := database.GetDriverFCM(orgCtx, userId)
+		userFCM, err := database.GetUserFCM(orgCtx, userId)
 		if err != nil {
 			logger.LogError(sessionId, err)
 			return false
@@ -379,12 +381,14 @@ func GetSocketUpgrader() websocket.Upgrader {
 }
 
 func VerifyOTPOperations(operation string) (isValid bool) {
+	// activating a role is one operation per role, spelled ACTIVATE_ROLE_<ROLE>, so
+	// it is recognised by its shape rather than being listed a role at a time
+	if role, ok := strings.CutPrefix(operation, constants.ACTIVATE_ROLE_OPERATION); ok {
+		return constants.NewRole(strings.ToLower(role))
+	}
+
 	switch operation {
-	case constants.ACTIVATE_DRIVER_OPERATION,
-		constants.ACTIVATE_VEHICLE_OPERATION,
-		constants.ACTIVATE_PASSENGER_OPERATION,
-		constants.PASSENGER_UPDATE_PASSWORD_OPERATION,
-		constants.PASSENGER_FORGOT_PASSWORD_OPERATION,
+	case constants.ACTIVATE_VEHICLE_OPERATION,
 		constants.UPDATE_PASSWORD_OPERATION,
 		constants.FORGOT_PASSWORD_OPERATION,
 		constants.FORGOT_PIN_OPERATION,
@@ -442,24 +446,15 @@ func SendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp s
 	return
 }
 
-func GetDriver(orgCtx *gin.Context, mobile string) (driver postgress.Driver, err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).Where(`driver_mobile = ?`, mobile).Find(&driver).Error
-
-	return
+// GetDriver finds the account behind a number in its driver role, and GetPassenger
+// the same account in its passenger role. They return gorm.ErrRecordNotFound both
+// when nobody has that number and when whoever has it does not wear that hat.
+func GetDriver(orgCtx *gin.Context, mobile string) (postgress.UserAccount, error) {
+	return database.GetUserAccountByMobile(orgCtx, mobile, constants.Role_Driver)
 }
 
-func GetPassenger(orgCtx *gin.Context, mobile string) (passenger postgress.Passenger, err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).Where(`passenger_mobile = ?`, mobile).Find(&passenger).Error
-
-	return
+func GetPassenger(orgCtx *gin.Context, mobile string) (postgress.UserAccount, error) {
+	return database.GetUserAccountByMobile(orgCtx, mobile, constants.Role_Passenger)
 }
 
 func GenerateShortCode(id string) string {
@@ -620,7 +615,7 @@ func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int) ([]Ro
 }
 
 func Refuse(message string) error {
-	return Refusal{Message: message}
+	return constants.Refuse(message)
 }
 
 // ClientError turns whatever came out of a transaction into what the caller may see:
@@ -696,7 +691,7 @@ func DisplayDateTime(dateTime string) string {
 // from here, a few at a time, rather than queued on the notification channel: that
 // channel has a single subscriber that also relays OTPs, and a place followed by
 // thousands would hold every OTP up behind it.
-func NotifyPlaceSubscribers(sessionId string, userType int, notificationType string, places []string, title, message, openURL string, data map[string]string) {
+func NotifyPlaceSubscribers(sessionId string, userType string, notificationType string, places []string, title, message, openURL string, data map[string]string) {
 	logger.LogInfo("Request received in NotifyPlaceSubscribers", sessionId)
 
 	defer func() {

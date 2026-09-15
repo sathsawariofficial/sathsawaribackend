@@ -6,34 +6,6 @@ import (
 	"rideshare/pkgs/utils"
 )
 
-func ValidateDriverRegistration(request *DriverRegistrationRequest) error {
-	nameLen := len(request.Name)
-	passwordLen := len(request.Password)
-
-	if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
-		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
-	}
-	if !(passwordLen >= constants.Password_Min_Len && passwordLen <= constants.Password_Max_Len) {
-		return fmt.Errorf("length of the password should be between %v and %v characters", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-
-	if !request.Gender.IsValid() {
-		return fmt.Errorf(constants.Invalid_Data, "gender")
-	}
-
-	if err := utils.IsValidMobileNumber(request.MobileNumber); err != nil {
-		return err
-	}
-	if !utils.IsValidPassword(request.Password) {
-		return fmt.Errorf("invalid password, should contain atleast one uppercase, lowercase letter, number and special character and length between %d and %d", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-	if utils.IsStringEmpty(request.DeviceId) {
-		return fmt.Errorf(constants.Unable_To_Do_Job, "register at the moment, Please try again later.")
-	}
-
-	return nil
-}
-
 func ValidatePin(pin string) error {
 	pinLen := len(pin)
 
@@ -104,36 +76,6 @@ func ValidateVehicleUpdate(request *VehicleUpdateRequest) error {
 	return ValidatePin(request.Pin)
 }
 
-func ValidateDriverLogin(request *DriverLoginRequest) error {
-	var errMessage string
-	if utils.IsStringEmptyWithKey(request.MobileNumber, "Mobile Number", &errMessage) ||
-		utils.IsStringEmptyWithKey(request.Password, "Password", &errMessage) {
-		return fmt.Errorf(constants.Missing_Data, errMessage)
-	}
-
-	mobileLen := len(request.MobileNumber)
-	passwordLen := len(request.Password)
-
-	if !(mobileLen >= constants.MobileNumber_Min_Len && mobileLen <= constants.MobileNumber_Max_Len) {
-		return fmt.Errorf("length of the mobile number should be between %v and %v characters", constants.MobileNumber_Min_Len, constants.MobileNumber_Max_Len)
-	}
-	if !(passwordLen >= constants.Password_Min_Len && passwordLen <= constants.Password_Max_Len) {
-		return fmt.Errorf("length of the password should be between %v and %v characters", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-
-	if !constants.Mobile_Regex.MatchString(request.MobileNumber) {
-		return fmt.Errorf("invalid mobile number %v", request.MobileNumber)
-	}
-	if !utils.IsValidPassword(request.Password) {
-		return fmt.Errorf("invalid password, should contain atleast one uppercase, lowercase letter, number and special character and length between %d and %d", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-	if utils.IsStringEmpty(request.DeviceId) {
-		return fmt.Errorf(constants.Unable_To_Do_Job, "login at the moment, Please try again later.")
-	}
-
-	return nil
-}
-
 func ValidateRateDriver(request *RateDriverRequest) error {
 	var errMessage string
 	if utils.IsStringEmptyWithKey(request.MobileNumber, "Mobile Number", &errMessage) ||
@@ -160,42 +102,6 @@ func ValidateRateDriver(request *RateDriverRequest) error {
 func ValidateDriverProfileInfo(driverId string) error {
 	if !utils.PKValidation(driverId) {
 		return fmt.Errorf(constants.Invalid_Data, "driver id")
-	}
-
-	return nil
-}
-
-func ValidateUpdateProfileStatus(status string) error {
-	if utils.IsStringEmpty(status) ||
-		(status != constants.Status_InActive &&
-			status != constants.Status_Active) {
-		return fmt.Errorf(constants.Invalid_Data, "status")
-	}
-
-	return nil
-}
-
-func ValidateChangePassword(driverId string, request *ChangePasswordRequest) error {
-	if !utils.PKValidation(driverId) {
-		return fmt.Errorf(constants.Invalid_Data, "driver id")
-	}
-
-	if !utils.IsValidPassword(request.OldPassword) {
-		return fmt.Errorf("invalid password, should contain atleast one uppercase, lowercase letter, number and special character and length between %d and %d", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-
-	if !utils.IsValidPassword(request.NewPassword) {
-		return fmt.Errorf("invalid password, should contain atleast one uppercase, lowercase letter, number and special character and length between %d and %d", constants.Password_Min_Len, constants.Password_Max_Len)
-	}
-
-	return nil
-}
-
-func ValidateForgotPassword(mobileNumber string) error {
-	mobileLen := len(mobileNumber)
-
-	if !(mobileLen > constants.MobileNumber_Min_Len && mobileLen <= constants.MobileNumber_Max_Len) {
-		return fmt.Errorf("length of the mobile number should be between %v and %v characters", constants.MobileNumber_Min_Len, constants.MobileNumber_Max_Len)
 	}
 
 	return nil

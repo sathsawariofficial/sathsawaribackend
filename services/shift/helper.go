@@ -40,11 +40,11 @@ func forUpdate(tx *gorm.DB) *gorm.DB {
 }
 
 func driverNotice(driverId, notificationType, title, message string) notice {
-	return notice{UserId: driverId, UserType: constants.User_Driver, Type: notificationType, Title: title, Message: message}
+	return notice{UserId: driverId, UserType: constants.Role_Driver, Type: notificationType, Title: title, Message: message}
 }
 
 func passengerNotice(passengerId, notificationType, title, message string) notice {
-	return notice{UserId: passengerId, UserType: constants.User_Passenger, Type: notificationType, Title: title, Message: message}
+	return notice{UserId: passengerId, UserType: constants.Role_Passenger, Type: notificationType, Title: title, Message: message}
 }
 
 // vehicleOwnerNotices tells the driver who brought a vehicle what happens to it on a
@@ -196,13 +196,24 @@ func passengerNames(tx *gorm.DB, passengerIds []string) (names map[string]string
 		return
 	}
 
-	var rows []postgress.Passenger
-	if err = tx.Select("id, passenger_name").Where("id IN ?", passengerIds).Find(&rows).Error; err != nil {
+	var rows []postgress.User
+	if err = tx.Model(&postgress.User{}).Select("id, name").Where("id IN ?", passengerIds).Find(&rows).Error; err != nil {
 		return
 	}
 
 	for _, row := range rows {
-		names[row.ID] = row.PassengerName
+		names[row.ID] = row.Name
+	}
+
+	return
+}
+
+// readAccount reads somebody in a role for the sake of a message about them. Not
+// finding them is not an error: the notification simply goes out without their name.
+func readAccount(tx *gorm.DB, userId, role string) (account postgress.UserAccount, err error) {
+	account, err = database.GetUserAccount(tx.Statement.Context, userId, role)
+	if isNotFound(err) {
+		err = nil
 	}
 
 	return
@@ -245,8 +256,10 @@ func lockOwnedShift(tx *gorm.DB, ownerId, shiftId string, mustBeActive bool) (sh
 // checkDriverEligible allows the owner themselves or an approved driver of the
 // service behind the wheel, nobody else. A member who joined with vehicles only
 // belongs to the service but never drives its shifts.
-func checkDriverEligible(tx *gorm.DB, service postgress.PickDropService, driverId string) (driver postgress.Driver, err error) {
-	err = tx.Where("id = ?", driverId).Where("status = ?", constants.Status_Active).First(&driver).Error
+func checkDriverEligible(tx *gorm.DB, service postgress.PickDropService, driverId string) (driver postgress.UserAccount, err error) {
+	// they have to be somebody who drives, not merely somebody with a working
+	// account: an account that only ever rides gets no further than here
+	driver, err = database.GetActiveUserAccount(tx.Statement.Context, driverId, constants.Role_Driver)
 	if isNotFound(err) {
 		err = utils.Refuse(constants.Driver_Not_In_Service)
 		return
@@ -269,7 +282,7 @@ func checkDriverEligible(tx *gorm.DB, service postgress.PickDropService, driverI
 	}
 
 	if membership.JoinType == constants.Join_Type_Vehicles {
-		err = utils.Refuse(fmt.Sprintf(constants.Driver_Vehicles_Only, driver.DriverName))
+		err = utils.Refuse(fmt.Sprintf(constants.Driver_Vehicles_Only, driver.Name))
 	}
 
 	return
@@ -310,21 +323,21 @@ func checkVehicleEligible(tx *gorm.DB, serviceId, vehicleId string) (vehicle pos
 
 // loadEligiblePassengers loads, in one query, the passengers that are approved members
 // of the service with an active account, and refuses the first one that is not.
-func loadEligiblePassengers(tx *gorm.DB, serviceId string, passengerIds []string) (passengers map[string]postgress.Passenger, err error) {
-	passengers = map[string]postgress.Passenger{}
+func loadEligiblePassengers(tx *gorm.DB, serviceId string, passengerIds []string) (passengers map[string]postgress.UserAccount, err error) {
+	passengers = map[string]postgress.UserAccount{}
 
 	if len(passengerIds) == 0 {
 		return
 	}
 
-	var rows []postgress.Passenger
-	if err = tx.Table("passengers").
-		Select("passengers.*").
-		Joins("JOIN pick_drop_passengers ON pick_drop_passengers.passenger_id = passengers.id AND pick_drop_passengers.service_id = ? AND pick_drop_passengers.status = ?",
+	var rows []postgress.UserAccount
+	if err = database.UserAccountQuery(tx, constants.Role_Passenger).
+		Joins("JOIN pick_drop_passengers ON pick_drop_passengers.passenger_id = users.id AND pick_drop_passengers.service_id = ? AND pick_drop_passengers.status = ?",
 			serviceId, constants.Membership_Status_Approved).
-		Where("passengers.id IN ?", passengerIds).
-		Where("passengers.status = ?", constants.Status_Active).
-		Find(&rows).Error; err != nil {
+		Where("users.id IN ?", passengerIds).
+		Where("users.status = ?", constants.Status_Active).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Scan(&rows).Error; err != nil {
 		return
 	}
 
@@ -342,8 +355,42 @@ func loadEligiblePassengers(tx *gorm.DB, serviceId string, passengerIds []string
 	return
 }
 
+// refuseDriverAsPassenger stops the person driving a shift from also occupying one of
+// its passenger seats. One account can drive and ride now, so the two lists can name
+// the same person, and nothing downstream would notice: they would take a seat off
+// the count and be expected at a pickup point they are already driving past.
+//
+// The driver is the one this shift will actually have, changed or not, so adding
+// passengers to an existing shift is checked against its current driver too.
+func refuseDriverAsPassenger(tx *gorm.DB, driverId string, passengerIds []string) error {
+	if driverId == "" {
+		return nil
+	}
+
+	for _, passengerId := range passengerIds {
+		if passengerId != driverId {
+			continue
+		}
+
+		name := driverId
+		if account, err := database.GetUserAccount(tx.Statement.Context, driverId, constants.Role_Driver); err == nil && account.Name != "" {
+			name = account.Name
+		}
+
+		return utils.Refuse(fmt.Sprintf(constants.Driver_Cannot_Ride_Own_Shift, name))
+	}
+
+	return nil
+}
+
 // checkClashes refuses the first driver, vehicle or passenger already committed to an
-// overlapping shift in any service, or, for a driver or a vehicle, to a ride.
+// overlapping shift in any service, or to a ride.
+//
+// Rides are checked for the passengers as well as the driver. One account can drive
+// and ride, so a passenger being seated here may be the driver of a carpool ride at
+// the same hour, and they cannot be in two vehicles at once whichever seat they are
+// in. Only a vehicle is exempt from that widening, since a vehicle is never a
+// passenger.
 func checkClashes(tx *gorm.DB, window database.ShiftWindow, driverIds, vehicleIds, passengerIds []string, excludeShiftId string) error {
 	shiftClashes, err := database.FindShiftClashes(tx, window, driverIds, vehicleIds, passengerIds, excludeShiftId)
 	if err != nil {
@@ -358,12 +405,14 @@ func checkClashes(tx *gorm.DB, window database.ShiftWindow, driverIds, vehicleId
 		}
 	}
 
-	rideClashes, err := database.FindRideClashes(tx, window, driverIds, vehicleIds)
+	people := append(append([]string{}, driverIds...), passengerIds...)
+
+	rideClashes, err := database.FindRideClashes(tx, window, people, vehicleIds)
 	if err != nil {
 		return err
 	}
 
-	for _, ids := range [][]string{driverIds, vehicleIds} {
+	for _, ids := range [][]string{people, vehicleIds} {
 		for _, id := range ids {
 			if clash, found := rideClashes[id]; found {
 				return utils.Refuse(clash.Message())
@@ -426,6 +475,10 @@ func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateS
 			EndTime:    request.Locations[len(request.Locations)-1].Time,
 		}
 
+		if e = refuseDriverAsPassenger(tx, request.DriverId, passengerIds); e != nil {
+			return e
+		}
+
 		if e = checkClashes(tx, window, []string{request.DriverId}, []string{request.VehicleId}, passengerIds, ""); e != nil {
 			return e
 		}
@@ -471,7 +524,7 @@ func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateS
 				AddedBy:          ownerId,
 				AddedAt:          now,
 			})
-			names[passenger.PassengerId] = passengers[passenger.PassengerId].PassengerName
+			names[passenger.PassengerId] = passengers[passenger.PassengerId].Name
 		}
 
 		if len(rows) > 0 {
@@ -600,12 +653,12 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 			return e
 		}
 
-		var driver postgress.Driver
+		var driver postgress.UserAccount
 		if driverChanged {
 			if driver, e = checkDriverEligible(tx, service, updated.DriverID); e != nil {
 				return e
 			}
-		} else if e = tx.Where("id = ?", updated.DriverID).Take(&driver).Error; e != nil && !isNotFound(e) {
+		} else if driver, e = readAccount(tx, updated.DriverID, constants.Role_Driver); e != nil {
 			return e
 		}
 
@@ -647,6 +700,12 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 		}
 		if scheduleChanged {
 			clashPassengers = passengerIds
+		}
+
+		// against every passenger the shift will have, not only the ones a schedule
+		// change made us re-check, because the driver may be the one that changed
+		if e = refuseDriverAsPassenger(tx, updated.DriverID, passengerIds); e != nil {
+			return e
 		}
 
 		if e = checkClashes(tx, windowOf(updated), clashDrivers, clashVehicles, clashPassengers, shift.ID); e != nil {
@@ -700,7 +759,7 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 // syncUpcomingOccurrences brings the trips still ahead in line with an edited shift.
 // A trip on a day the shift no longer runs is dropped, the rest take the new times,
 // driver, vehicle and route, and trips that have started are never touched.
-func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []postgress.ShiftLocation, service postgress.PickDropService, driver postgress.Driver, vehicle postgress.Vehicle) error {
+func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []postgress.ShiftLocation, service postgress.PickDropService, driver postgress.UserAccount, vehicle postgress.Vehicle) error {
 	now := database.BusinessNowMinute()
 
 	var stale []string
@@ -738,7 +797,7 @@ func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []pos
 		shift.StartTime, shift.EndTime,
 		shift.StartTime, shift.EndTime,
 		shift.DriverID, shift.VehicleID,
-		shift.Name, service.Name, driver.DriverName, driver.DriverMobile, vehicle.VehicleNumber,
+		shift.Name, service.Name, driver.Name, driver.Mobile, vehicle.VehicleNumber,
 		routeJSON(locations), time.Now(),
 		shift.ID, now,
 	).Error; err != nil {
@@ -838,6 +897,10 @@ func updateShiftPassengers(orgCtx *gin.Context, sessionId, ownerId string, reque
 		}
 
 		if len(addIds) > 0 {
+			if e = refuseDriverAsPassenger(tx, shift.DriverID, addIds); e != nil {
+				return e
+			}
+
 			if e = checkClashes(tx, windowOf(shift), nil, nil, addIds, shift.ID); e != nil {
 				return e
 			}
@@ -936,11 +999,11 @@ func updateShiftPassengers(orgCtx *gin.Context, sessionId, ownerId string, reque
 		}
 
 		for passengerId, passenger := range passengers {
-			names[passengerId] = passenger.PassengerName
+			names[passengerId] = passenger.Name
 		}
 
-		var driver postgress.Driver
-		if e = tx.Where("id = ?", shift.DriverID).Take(&driver).Error; e != nil && !isNotFound(e) {
+		var driver postgress.UserAccount
+		if driver, e = readAccount(tx, shift.DriverID, constants.Role_Driver); e != nil {
 			return e
 		}
 
@@ -1102,9 +1165,9 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 func shiftJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("shifts").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shifts.service_id").
-		Joins("LEFT JOIN drivers ON drivers.id = shifts.driver_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = shifts.driver_id").
 		Joins("LEFT JOIN vehicles ON vehicles.id = shifts.vehicle_id").
-		Joins("LEFT JOIN drivers AS vehicle_owners ON vehicle_owners.id = vehicles.driver_id")
+		Joins("LEFT JOIN users AS vehicle_owners ON vehicle_owners.id = vehicles.driver_id")
 }
 
 const shiftColumns = `
@@ -1114,13 +1177,13 @@ const shiftColumns = `
 	COALESCE(pick_drop_services.name, '') AS service_name,
 	COALESCE(pick_drop_services.owner_driver_id, '') AS owner_driver_id,
 	shifts.driver_id,
-	COALESCE(drivers.driver_name, '') AS driver_name,
-	COALESCE(drivers.driver_mobile, '') AS driver_mobile,
+	COALESCE(drivers.name, '') AS driver_name,
+	COALESCE(drivers.mobile, '') AS driver_mobile,
 	shifts.vehicle_id,
 	COALESCE(vehicles.vehicle_number, '') AS vehicle_number,
 	COALESCE(vehicles.vehicle_info, '') AS vehicle_info,
 	COALESCE(vehicles.driver_id, '') AS vehicle_owner_id,
-	COALESCE(vehicle_owners.driver_name, '') AS vehicle_owner_name,
+	COALESCE(vehicle_owners.name, '') AS vehicle_owner_name,
 	shifts.days_of_week,
 	shifts.start_date,
 	shifts.end_date,
@@ -1148,13 +1211,13 @@ func getActiveShiftPassengers(db *gorm.DB, shiftId string) (passengers []postgre
 			shift_passengers.id,
 			shift_passengers.shift_id,
 			shift_passengers.passenger_id,
-			COALESCE(passengers.passenger_name, '') AS passenger_name,
-			COALESCE(passengers.passenger_mobile, '') AS passenger_mobile,
+			COALESCE(passengers.name, '') AS passenger_name,
+			COALESCE(passengers.mobile, '') AS passenger_mobile,
 			shift_passengers.location_sequence,
 			shift_passengers.status,
 			shift_passengers.added_at
 		`).
-		Joins("LEFT JOIN passengers ON passengers.id = shift_passengers.passenger_id").
+		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_passengers.passenger_id").
 		Where("shift_passengers.shift_id = ?", shiftId).
 		Where("shift_passengers.status = ?", constants.Shift_Passenger_Active).
 		Order("shift_passengers.location_sequence ASC, passenger_name ASC").
@@ -1261,23 +1324,23 @@ func getShiftHistory(orgCtx *gin.Context, serviceId string, page int) (shifts []
 
 	history := `
 		SELECT shifts.id, shifts.name,
-			COALESCE(drivers.driver_name, '') AS driver_name,
+			COALESCE(drivers.name, '') AS driver_name,
 			COALESCE(vehicles.vehicle_number, '') AS vehicle_number,
 			shifts.days_of_week, shifts.start_date, shifts.end_date, shifts.start_time, shifts.end_time,
 			shifts.status, shifts.created_at, NULL::timestamptz AS deleted_at
 		FROM shifts
-		LEFT JOIN drivers ON drivers.id = shifts.driver_id
+		LEFT JOIN users AS drivers ON drivers.id = shifts.driver_id
 		LEFT JOIN vehicles ON vehicles.id = shifts.vehicle_id
 		WHERE shifts.service_id = @service
 		UNION ALL
 		SELECT del_shifts.id, del_shifts.name,
-			COALESCE(drivers.driver_name, del_drivers.driver_name, ''),
+			COALESCE(drivers.name, del_drivers.name, ''),
 			COALESCE(vehicles.vehicle_number, ''),
 			del_shifts.days_of_week, del_shifts.start_date, del_shifts.end_date, del_shifts.start_time, del_shifts.end_time,
 			@deleted, del_shifts.created_at, del_shifts.deleted_at
 		FROM del_shifts
-		LEFT JOIN drivers ON drivers.id = del_shifts.driver_id
-		LEFT JOIN del_drivers ON del_drivers.id = del_shifts.driver_id
+		LEFT JOIN users AS drivers ON drivers.id = del_shifts.driver_id
+		LEFT JOIN del_users AS del_drivers ON del_drivers.id = del_shifts.driver_id
 		LEFT JOIN vehicles ON vehicles.id = del_shifts.vehicle_id
 		WHERE del_shifts.service_id = @service`
 
@@ -1331,8 +1394,8 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 			COALESCE(shifts.name, del_shifts.name, '') AS shift_name,
 			CASE WHEN shifts.id IS NOT NULL THEN shifts.status WHEN del_shifts.id IS NOT NULL THEN @deleted ELSE '' END AS shift_status,
 			shift_passengers.passenger_id,
-			COALESCE(passengers.passenger_name, del_passengers.passenger_name, '') AS passenger_name,
-			COALESCE(passengers.passenger_mobile, '') AS passenger_mobile,
+			COALESCE(passengers.name, del_passengers.name, '') AS passenger_name,
+			COALESCE(passengers.mobile, '') AS passenger_mobile,
 			shift_passengers.location_sequence,
 			shift_passengers.status,
 			shift_passengers.removal_reason,
@@ -1364,8 +1427,8 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 		FROM shift_passengers
 		LEFT JOIN shifts ON shifts.id = shift_passengers.shift_id
 		LEFT JOIN del_shifts ON del_shifts.id = shift_passengers.shift_id
-		LEFT JOIN passengers ON passengers.id = shift_passengers.passenger_id
-		LEFT JOIN del_passengers ON del_passengers.id = shift_passengers.passenger_id
+		LEFT JOIN users AS passengers ON passengers.id = shift_passengers.passenger_id
+		LEFT JOIN del_users AS del_passengers ON del_passengers.id = shift_passengers.passenger_id
 		`+where+`
 		ORDER BY shift_passengers.added_at DESC
 		LIMIT @limit OFFSET @offset`, params).Scan(&history).Error
@@ -1428,16 +1491,16 @@ func getOccurrenceAttendance(db *gorm.DB, occurrenceId string) (attendance []pos
 	err = db.Table("shift_attendances").
 		Select(`
 			shift_attendances.passenger_id,
-			COALESCE(passengers.passenger_name, del_passengers.passenger_name, '') AS passenger_name,
-			COALESCE(passengers.passenger_mobile, '') AS passenger_mobile,
+			COALESCE(passengers.name, del_passengers.name, '') AS passenger_name,
+			COALESCE(passengers.mobile, '') AS passenger_mobile,
 			shift_attendances.location_sequence,
 			shift_attendances.location,
 			shift_attendances.location_time,
 			shift_attendances.status,
 			shift_attendances.marked_at
 		`).
-		Joins("LEFT JOIN passengers ON passengers.id = shift_attendances.passenger_id").
-		Joins("LEFT JOIN del_passengers ON del_passengers.id = shift_attendances.passenger_id").
+		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_attendances.passenger_id").
+		Joins("LEFT JOIN del_users AS del_passengers ON del_passengers.id = shift_attendances.passenger_id").
 		Where("shift_attendances.occurrence_id = ?", occurrenceId).
 		Order("shift_attendances.location_sequence ASC, passenger_name ASC").
 		Find(&attendance).Error
@@ -1738,8 +1801,7 @@ func createShiftRequest(orgCtx *gin.Context, sessionId, passengerId string, requ
 	defer cancel()
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var passenger postgress.Passenger
-		if e := tx.Where("id = ?", passengerId).Where("status = ?", constants.Status_Active).First(&passenger).Error; e != nil {
+		if _, e := database.GetActiveUserAccount(tx.Statement.Context, passengerId, constants.Role_Passenger); e != nil {
 			if isNotFound(e) {
 				return utils.Refuse(constants.Passenger_Not_Found)
 			}
@@ -1814,7 +1876,7 @@ func getShiftRequests(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, filter
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
 
 	query := scope(db.Table("shift_requests").
-		Joins("LEFT JOIN passengers ON passengers.id = shift_requests.passenger_id").
+		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_requests.passenger_id").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shift_requests.service_id"))
 
 	if !utils.IsStringEmpty(filter.Search) {
@@ -1845,7 +1907,7 @@ func getShiftRequests(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, filter
 	if err = query.Select(`
 			shift_requests.id,
 			shift_requests.passenger_id,
-			COALESCE(passengers.passenger_name, '') AS passenger_name,
+			COALESCE(passengers.name, '') AS passenger_name,
 			COALESCE(shift_requests.service_id, '') AS service_id,
 			COALESCE(pick_drop_services.name, '') AS service_name,
 			shift_requests.contact_number,
@@ -1960,13 +2022,13 @@ func notifyShiftCreated(ctx *gin.Context, sessionId, actorId string, result shif
 		stop := locationBySequence(result.Locations, passenger.LocationSequence)
 		notices = append(notices, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_CREATED, constants.NOTIFICATION_TITLE_SHIFT_CREATED,
 			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_PASSENGER_ADDED, name, result.Service.Name, schedule,
-				stop.Location, stop.Time, result.Driver.DriverName, result.Vehicle.VehicleNumber)))
+				stop.Location, stop.Time, result.Driver.Name, result.Vehicle.VehicleNumber)))
 	}
 
 	notices = append(notices, vehicleOwnerNotices(result.Vehicle, result.Shift.DriverID, actorId,
 		constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED, constants.NOTIFICATION_TITLE_SHIFT_ASSIGNED,
 		fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_VEHICLE_ASSIGNED, result.Vehicle.VehicleNumber, name, result.Service.Name, schedule,
-			result.Shift.StartTime, result.Shift.EndTime, result.Driver.DriverName))...)
+			result.Shift.StartTime, result.Shift.EndTime, result.Driver.Name))...)
 
 	sendNotices(ctx, sessionId, shiftData(result.Shift.ID, result.Service.ID), notices)
 }
@@ -1975,7 +2037,7 @@ func notifyShiftUpdated(ctx *gin.Context, sessionId, actorId string, before, aft
 	name := displayName(after.Shift.Name)
 	schedule := scheduleLabel(after.Shift.DaysOfWeek, after.Shift.StartDate, after.Shift.EndDate)
 	updated := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_UPDATED, name, after.Service.Name, schedule,
-		after.Shift.StartTime, after.Shift.EndTime, after.Driver.DriverName, after.Vehicle.VehicleNumber)
+		after.Shift.StartTime, after.Shift.EndTime, after.Driver.Name, after.Vehicle.VehicleNumber)
 
 	var notices []notice
 
@@ -2006,7 +2068,7 @@ func notifyShiftUpdated(ctx *gin.Context, sessionId, actorId string, before, aft
 		notices = append(notices, vehicleOwnerNotices(after.Vehicle, after.Shift.DriverID, actorId,
 			constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED, constants.NOTIFICATION_TITLE_SHIFT_ASSIGNED,
 			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_VEHICLE_ASSIGNED, after.Vehicle.VehicleNumber, name, after.Service.Name, schedule,
-				after.Shift.StartTime, after.Shift.EndTime, after.Driver.DriverName))...)
+				after.Shift.StartTime, after.Shift.EndTime, after.Driver.Name))...)
 	} else {
 		notices = append(notices, vehicleOwnerNotices(after.Vehicle, after.Shift.DriverID, actorId,
 			constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_SHIFT_UPDATED, updated)...)
@@ -2027,7 +2089,7 @@ func notifyPassengersChanged(ctx *gin.Context, sessionId, actorId string, change
 		stop := locationBySequence(change.Locations, passenger.LocationSequence)
 		notices = append(notices, passengerNotice(passenger.PassengerID, notificationType, title,
 			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_PASSENGER_ADDED, name, change.Service.Name, schedule,
-				stop.Location, stop.Time, change.Driver.DriverName, change.Vehicle.VehicleNumber)))
+				stop.Location, stop.Time, change.Driver.Name, change.Vehicle.VehicleNumber)))
 	}
 
 	for _, passenger := range change.Removed {

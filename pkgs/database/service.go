@@ -8,6 +8,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,30 +17,273 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-func GetActiveDriverById(orgCtx *gin.Context, driverId string) (driver postgress.Driver, err error) {
+////////////////////////////// IDENTITY //////////////////////////////
+
+// UserAccountQuery reads a user in one of their roles, together with that role's own
+// table where it has one. It is the single place that knows identity is spread over
+// users, user_roles and the profile tables, so a role gaining a table of its own is
+// one more left join here and nothing anywhere else.
+func UserAccountQuery(db *gorm.DB, role string) *gorm.DB {
+	return db.Table("users").
+		Select(`users.id AS id,
+			COALESCE(users.mobile, '') AS mobile,
+			users.name AS name,
+			users.gender AS gender,
+			users.password AS password,
+			users.status AS status,
+			user_roles.role AS role,
+			user_roles.status AS role_status,
+			COALESCE(driver_profiles.pin, '') AS pin,
+			COALESCE(driver_profiles.rating, '') AS rating,
+			COALESCE(driver_profiles.number_of_votes, '') AS number_of_votes,
+			COALESCE(admin_profiles.username, '') AS username,
+			users.created_at AS created_at`).
+		Joins("JOIN user_roles ON user_roles.user_id = users.id AND user_roles.role = ?", role).
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = users.id").
+		Joins("LEFT JOIN admin_profiles ON admin_profiles.user_id = users.id")
+}
+
+// GetUserAccount reads the person behind an id in the role they are acting in. It
+// returns gorm.ErrRecordNotFound when they hold no such role, which is how a
+// passenger reaching a driver only api is turned away.
+func GetUserAccount(orgCtx context.Context, userId, role string) (account postgress.UserAccount, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`id = ?`, driverId).Where(`status = ?`, constants.Status_Active).Find(&driver).Error
+	err = UserAccountQuery(DatabaseConn.Postgres.WithContext(ctx), role).
+		Where("users.id = ?", userId).
+		Take(&account).Error
+
 	return
 }
 
-func GetDriverById(orgCtx *gin.Context, driverId string) (driver postgress.Driver, err error) {
+// GetActiveUserAccount is GetUserAccount for somebody who is allowed to act right
+// now: the account itself is active and so is the role they are acting in.
+func GetActiveUserAccount(orgCtx context.Context, userId, role string) (account postgress.UserAccount, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`id = ?`, driverId).Find(&driver).Error
+	err = UserAccountQuery(DatabaseConn.Postgres.WithContext(ctx), role).
+		Where("users.id = ?", userId).
+		Where("users.status = ?", constants.Status_Active).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Take(&account).Error
+
 	return
 }
 
-func GetDriverFCM(orgCtx *gin.Context, id string) (driverFCM postgress.UserFCM, err error) {
+// GetUserAccountByMobile is how a registration or a login finds somebody, since the
+// mobile number is the one thing a person types that the platform knows them by.
+func GetUserAccountByMobile(orgCtx context.Context, mobile, role string) (account postgress.UserAccount, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`user_id = ?`, id).Find(&driverFCM).Error
+	err = UserAccountQuery(DatabaseConn.Postgres.WithContext(ctx), role).
+		Where("users.mobile = ?", mobile).
+		Take(&account).Error
+
+	return
+}
+
+// GetActiveDriverById is GetActiveUserAccount for the role the ride share side of
+// the product is written in terms of. It is kept as its own name because the caller
+// reads better for it, not because drivers are looked up any differently.
+func GetActiveDriverById(orgCtx *gin.Context, driverId string) (postgress.UserAccount, error) {
+	return GetActiveUserAccount(orgCtx, driverId, constants.Role_Driver)
+}
+
+func GetDriverById(orgCtx *gin.Context, driverId string) (postgress.UserAccount, error) {
+	return GetUserAccount(orgCtx, driverId, constants.Role_Driver)
+}
+
+func GetActivePassengerById(orgCtx *gin.Context, passengerId string) (postgress.UserAccount, error) {
+	return GetActiveUserAccount(orgCtx, passengerId, constants.Role_Passenger)
+}
+
+func GetPassengerById(orgCtx *gin.Context, passengerId string) (postgress.UserAccount, error) {
+	return GetUserAccount(orgCtx, passengerId, constants.Role_Passenger)
+}
+
+// GetUserById reads the account without asking which role it is being read in, for
+// the places that only need the name and the number of whoever this is.
+func GetUserById(orgCtx context.Context, userId string) (user postgress.User, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Where("id = ?", userId).Take(&user).Error
+
+	return
+}
+
+// GetUserByMobile finds an account by its number whatever roles it holds, which is
+// what registration needs: the number may already be here wearing another hat.
+func GetUserByMobile(orgCtx context.Context, mobile string) (user postgress.User, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Where("mobile = ?", mobile).Take(&user).Error
+
+	return
+}
+
+// GetUserRoles lists the roles an account holds, active or not. The token carries
+// what this returns, so one signed in person reaches every side of the product they
+// belong to without signing in again.
+func GetUserRoles(orgCtx context.Context, userId string) (roles []postgress.UserRole, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).
+		Where("user_id = ?", userId).
+		Order("role").
+		Find(&roles).Error
+
+	return
+}
+
+// ActiveRoleNames is GetUserRoles reduced to the names of the roles the holder may
+// actually act in, which is what goes into a token.
+func ActiveRoleNames(orgCtx context.Context, userId string) (names []string, err error) {
+	roles, err := GetUserRoles(orgCtx, userId)
+	if err != nil {
+		return
+	}
+
+	for _, role := range roles {
+		if role.Status == constants.Status_Active {
+			names = append(names, role.Role)
+		}
+	}
+
+	return
+}
+
+// SetRoleProfile writes the row a role keeps its own columns in. A role with nothing
+// of its own still gets a row, so that "does this profile exist" is never a question
+// with a different answer per role.
+func SetRoleProfile(tx *gorm.DB, userId, role string) error {
+	switch role {
+	case constants.Role_Driver:
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&postgress.DriverProfile{UserID: userId}).Error
+	case constants.Role_Passenger:
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&postgress.PassengerProfile{UserID: userId}).Error
+	default:
+		return nil
+	}
+}
+
+// DeleteRoleProfile takes that row away again when the role is given up.
+func DeleteRoleProfile(tx *gorm.DB, userId, role string) error {
+	switch role {
+	case constants.Role_Driver:
+		return tx.Where("user_id = ?", userId).Delete(&postgress.DriverProfile{}).Error
+	case constants.Role_Passenger:
+		return tx.Where("user_id = ?", userId).Delete(&postgress.PassengerProfile{}).Error
+	case constants.Role_Admin:
+		return tx.Where("user_id = ?", userId).Delete(&postgress.AdminProfile{}).Error
+	default:
+		return nil
+	}
+}
+
+// ActivateUserRole switches a role on once the number behind it has been proved, and
+// brings the account itself out of pending with it. An account is only ever pending
+// while its very first role is waiting, so the two go together.
+//
+// It lives here rather than in a service because two of them need it: the identity
+// service on registration, and the otp verification when the code comes back.
+func ActivateUserRole(orgCtx context.Context, mobile, role string) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	return DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user postgress.User
+		if err := tx.Where("mobile = ?", mobile).Take(&user).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&postgress.User{}).
+			Where("id = ?", user.ID).
+			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()}).Error; err != nil {
+			return err
+		}
+
+		result := tx.Model(&postgress.UserRole{}).
+			Where("user_id = ? AND role = ?", user.ID, role).
+			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()})
+
+		if result.Error != nil {
+			return result.Error
+		}
+
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+
+		return nil
+	})
+}
+
+// SetUserPassword writes the one password an account has. There is no longer a
+// driver password and a passenger password to keep apart: the same person signing in
+// on either side signs in with this.
+func SetUserPassword(orgCtx context.Context, mobile, hashedPassword string) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.User{}).
+		Where("mobile = ?", mobile).
+		Updates(map[string]interface{}{"password": hashedPassword, "updated_at": time.Now()})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
+}
+
+// SetDriverPin writes the pin, which unlike the password belongs to the driving role
+// rather than to the account, so it goes into the driver profile.
+func SetDriverPin(orgCtx context.Context, mobile, hashedPin string) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.DriverProfile{}).
+		Where("user_id IN (?)", DatabaseConn.Postgres.
+			Model(&postgress.User{}).Select("id").Where("mobile = ?", mobile)).
+		Updates(map[string]interface{}{"pin": hashedPin, "updated_at": time.Now()})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
+}
+
+func GetUserFCM(orgCtx context.Context, id string) (userFCM postgress.UserFCM, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Where(`user_id = ?`, id).Find(&userFCM).Error
 	return
 }
 
@@ -132,7 +376,7 @@ func checkDriverPickDropTies(ctx context.Context, driverId string) error {
 	}
 
 	if ownedServices > 0 {
-		return errors.New("this driver owns an active Pick & Drop service, disable it first")
+		return constants.Refuse(constants.Owner_Cannot_Give_Up_Driving)
 	}
 
 	var vehicleIds []string
@@ -146,17 +390,25 @@ func checkDriverPickDropTies(ctx context.Context, driverId string) error {
 	}
 
 	if driverShifts > 0 {
-		return fmt.Errorf(constants.On_Active_Shifts, "This driver is", driverShifts)
+		return constants.Refuse(fmt.Sprintf(constants.On_Active_Shifts, "This driver is", driverShifts))
 	}
 
 	if vehicleShifts > 0 {
-		return fmt.Errorf(constants.On_Active_Shifts, "A vehicle of this driver is", vehicleShifts)
+		return constants.Refuse(fmt.Sprintf(constants.On_Active_Shifts, "A vehicle of this driver is", vehicleShifts))
 	}
 
 	return nil
 }
 
-func DeleteDriver(orgCtx *gin.Context, driver postgress.Driver, updateById string) error {
+// DeleteDriver gives up the driver role and everything that hung off it: the
+// templates, the rides, the vehicles and the Pick & Drop ties. It does not
+// necessarily delete the person. Somebody who also rides as a passenger keeps their
+// account, their number and their history on that side, and only stops driving. The
+// account itself goes when the role they are giving up was their last one, which
+// dropUserIfRoleless decides.
+// It reports whether the account went with the role, so the caller knows whether to
+// end the session: a person who still rides keeps theirs.
+func DeleteDriver(orgCtx *gin.Context, driver postgress.UserAccount, updateById string) (accountRemoved bool, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
@@ -164,57 +416,34 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.Driver, updateById strin
 	)
 	defer cancel()
 
-	if err := checkDriverPickDropTies(ctx, driver.ID); err != nil {
-		return err
+	if err = checkDriverPickDropTies(ctx, driver.ID); err != nil {
+		return
 	}
 
 	tx := DatabaseConn.Postgres.WithContext(ctx).Begin()
 	if tx.Error != nil {
-		return tx.Error
-	}
-
-	////////// DELETE DRIVER //////////
-	// Copy driver to archive table
-	delDriver := postgress.DELDriver{
-		ID:            driver.ID,
-		DriverName:    driver.DriverName,
-		DriverMobile:  fmt.Sprintf("DEL_%s_%s", driver.DriverMobile, time.Now().String()),
-		Status:        constants.Status_InActive,
-		UpdateBy:      updateById,
-		Password:      driver.Password,
-		Pin:           driver.Pin,
-		Rating:        driver.Rating,
-		NumberOfVotes: driver.NumberOfVotes,
-		CreatedAt:     driver.CreatedAt,
-		UpdatedAt:     time.Now(),
-	}
-
-	if err := tx.Create(&delDriver).Error; err != nil {
-		tx.Rollback()
-		return err
+		return false, tx.Error
 	}
 
 	////////// DELETE TEMPLATES //////////
 	var templates []postgress.RideTemplate
-	err := tx.Where("driver_id = ?", driver.ID).Find(&templates).Error
-	if err != nil {
+	if err = tx.Where("driver_id = ?", driver.ID).Find(&templates).Error; err != nil {
 		tx.Rollback()
-		return err
+		return
 	}
 
 	for _, template := range templates {
 		if err := tx.Delete(&postgress.RideTemplate{}, "id = ?", template.ID).Error; err != nil {
 			tx.Rollback()
-			return errors.New(constants.General_Error)
+			return false, errors.New(constants.General_Error)
 		}
 	}
 
 	////////// DELETE RIDES //////////
 	var rides []postgress.Ride
-	err = tx.Where("driver_id = ?", driver.ID).Find(&rides).Error
-	if err != nil {
+	if err = tx.Where("driver_id = ?", driver.ID).Find(&rides).Error; err != nil {
 		tx.Rollback()
-		return err
+		return
 	}
 
 	for _, ride := range rides {
@@ -240,21 +469,20 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.Driver, updateById strin
 
 		if err := tx.Create(&delRide).Error; err != nil {
 			tx.Rollback()
-			return errors.New(constants.General_Error)
+			return false, errors.New(constants.General_Error)
 		}
 
 		if err := tx.Delete(&postgress.Ride{}, "id = ?", ride.ID).Error; err != nil {
 			tx.Rollback()
-			return errors.New(constants.General_Error)
+			return false, errors.New(constants.General_Error)
 		}
 	}
 
 	////////// DELETE VEHICLES //////////
 	var vehicles []postgress.Vehicle
-	err = DatabaseConn.Postgres.Where("driver_id = ?", driver.ID).Find(&vehicles).Error
-	if err != nil {
+	if err = DatabaseConn.Postgres.Where("driver_id = ?", driver.ID).Find(&vehicles).Error; err != nil {
 		tx.Rollback()
-		return err
+		return
 	}
 	for _, vehicle := range vehicles {
 		delVehicle := postgress.DELVehicle{
@@ -269,12 +497,12 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.Driver, updateById strin
 
 		if err := tx.Create(&delVehicle).Error; err != nil {
 			tx.Rollback()
-			return fmt.Errorf(constants.Update_Failed, "vehicle")
+			return false, fmt.Errorf(constants.Update_Failed, "vehicle")
 		}
 
 		if err := tx.Delete(&postgress.Vehicle{}, "id = ?", vehicle.ID).Error; err != nil {
 			tx.Rollback()
-			return fmt.Errorf(constants.Update_Failed, "vehicle")
+			return false, fmt.Errorf(constants.Update_Failed, "vehicle")
 		}
 	}
 
@@ -283,28 +511,127 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.Driver, updateById strin
 	// offered stop counting towards the service they belonged to
 	if err := EndOpenMemberships(tx, &postgress.PickDropDriver{}, "driver_id", driver.ID, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
 	if err := EndOpenMemberships(tx, &postgress.PickDropVehicle{}, "driver_id", driver.ID, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
-	// Delete original record
-	if err := tx.Delete(&postgress.Driver{}, "id = ?", driver.ID).Error; err != nil {
+	accountRemoved, err = dropUserRole(tx, driver.ID, constants.Role_Driver, updateById)
+	if err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
-	return tx.Commit().Error
+	if err = tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return accountRemoved, nil
 }
 
-// DeletePassenger archives a passenger account and unpicks everything it was still
+// dropUserRole takes one role off an account, with the table that role kept its own
+// columns in, and then lets go of the account itself if that was the last role it
+// held. Everything a role owns has already been unpicked by the caller.
+// It reports whether the account itself went with the role, which the caller needs:
+// a session belongs to the person, so it is ended only when the person is gone, and
+// somebody who still drives must not be logged out for giving up riding.
+func dropUserRole(tx *gorm.DB, userId, role, updateById string) (accountRemoved bool, err error) {
+	// read what they hold before any of it is deleted, so the archive can record the
+	// roles they had rather than the empty set left behind
+	var held []string
+	if err = tx.Model(&postgress.UserRole{}).
+		Where("user_id = ?", userId).
+		Order("role").
+		Pluck("role", &held).Error; err != nil {
+		return
+	}
+
+	if err = DeleteRoleProfile(tx, userId, role); err != nil {
+		return
+	}
+
+	// the places they followed as this role go with it. A driver's setting is keyed
+	// to their account, so leaving it behind would quietly bring their old places
+	// back the day they took driving up again. A passenger's is keyed to a device
+	// rather than an account, so there is nothing of theirs here to match.
+	if err = tx.Where("user_type = ? AND user_id = ?", role, userId).
+		Delete(&postgress.PlaceNotificationSetting{}).Error; err != nil {
+		return
+	}
+
+	if err = tx.Where("user_id = ? AND role = ?", userId, role).Delete(&postgress.UserRole{}).Error; err != nil {
+		return
+	}
+
+	return dropUserIfRoleless(tx, userId, updateById, held)
+}
+
+// dropUserIfRoleless archives and removes an account that no longer wears any hat.
+// The number is prefixed on the archive row rather than kept, so that whoever it
+// belonged to is free to register with it again.
+// heldRoles are the roles the account had before this deletion started, which is what
+// the archive records: by the time we get here they have already been taken away.
+func dropUserIfRoleless(tx *gorm.DB, userId, updateById string, heldRoles []string) (bool, error) {
+	var remaining int64
+	if err := tx.Model(&postgress.UserRole{}).Where("user_id = ?", userId).Count(&remaining).Error; err != nil {
+		return false, err
+	}
+
+	if remaining > 0 {
+		return false, nil
+	}
+
+	var user postgress.User
+	if err := tx.Where("id = ?", userId).Take(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	mobile := ""
+	if user.Mobile != nil {
+		mobile = *user.Mobile
+	}
+
+	deleted := postgress.DELUser{
+		ID:        user.ID,
+		Mobile:    fmt.Sprintf("DEL_%s_%s", mobile, time.Now().String()),
+		Name:      user.Name,
+		Gender:    user.Gender,
+		Password:  user.Password,
+		Status:    constants.Status_InActive,
+		Roles:     strings.Join(heldRoles, ","),
+		DeletedBy: updateById,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: time.Now(),
+	}
+
+	if err := tx.Create(&deleted).Error; err != nil {
+		return false, err
+	}
+
+	if err := tx.Where("user_id = ?", userId).Delete(&postgress.UserFCM{}).Error; err != nil {
+		return false, err
+	}
+
+	if err := tx.Where("id = ?", userId).Delete(&postgress.User{}).Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// DeletePassenger gives up the passenger role and unpicks everything it was still
 // attached to: it comes off its active shifts with the seats given back, its Pick &
 // Drop membership ends, and its weekly availability and shift requests are archived.
-// The mobile number is prefixed on the archive row so it is free to register again.
-func DeletePassenger(orgCtx *gin.Context, passenger postgress.Passenger, updateById string) error {
+// Like DeleteDriver it leaves the person behind it alone unless this was the last
+// role they held, so somebody who also drives keeps their account and their vehicles.
+func DeletePassenger(orgCtx *gin.Context, passenger postgress.UserAccount, updateById string) (accountRemoved bool, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
@@ -314,7 +641,7 @@ func DeletePassenger(orgCtx *gin.Context, passenger postgress.Passenger, updateB
 
 	tx := DatabaseConn.Postgres.WithContext(ctx).Begin()
 	if tx.Error != nil {
-		return tx.Error
+		return false, tx.Error
 	}
 
 	defer func() {
@@ -323,53 +650,41 @@ func DeletePassenger(orgCtx *gin.Context, passenger postgress.Passenger, updateB
 		}
 	}()
 
-	delPassenger := postgress.DELPassenger{
-		ID:              passenger.ID,
-		PassengerName:   passenger.PassengerName,
-		PassengerMobile: fmt.Sprintf("DEL_%s_%s", passenger.PassengerMobile, time.Now().String()),
-		Password:        passenger.Password,
-		Gender:          passenger.Gender,
-		Status:          constants.Status_InActive,
-		UpdateBy:        updateById,
-		CreatedAt:       passenger.CreatedAt,
-		UpdatedAt:       time.Now(),
-	}
-
-	if err := tx.Create(&delPassenger).Error; err != nil {
-		tx.Rollback()
-		return err
-	}
-
 	////////// COME OFF EVERY ACTIVE SHIFT //////////
 	if _, err := RemovePassengerFromActiveShifts(tx, passenger.ID, "", constants.Removal_Reason_Account_Deleted, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
 	////////// LEAVE PICK & DROP //////////
 	if err := EndOpenMemberships(tx, &postgress.PickDropPassenger{}, "passenger_id", passenger.ID, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
 	////////// ARCHIVE THE WEEKLY AVAILABILITY //////////
 	if err := archivePassengerAvailability(tx, passenger.ID, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
 	////////// ARCHIVE THE SHIFT REQUESTS //////////
 	if err := archivePassengerShiftRequests(tx, passenger.ID, updateById); err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
-	if err := tx.Delete(&postgress.Passenger{}, "id = ?", passenger.ID).Error; err != nil {
+	accountRemoved, err = dropUserRole(tx, passenger.ID, constants.Role_Passenger, updateById)
+	if err != nil {
 		tx.Rollback()
-		return err
+		return false, err
 	}
 
-	return tx.Commit().Error
+	if err = tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return accountRemoved, nil
 }
 
 func archivePassengerAvailability(tx *gorm.DB, passengerId, deletedBy string) error {
@@ -507,24 +822,6 @@ func ArchiveShiftRequests(tx *gorm.DB, requests []postgress.ShiftRequest, reques
 	return tx.Where("id IN ?", requestIds).Delete(&postgress.ShiftRequest{}).Error
 }
 
-func GetActivePassengerById(orgCtx *gin.Context, passengerId string) (passenger postgress.Passenger, err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`id = ?`, passengerId).Where(`status = ?`, constants.Status_Active).Find(&passenger).Error
-	return
-}
-
-func GetPassengerById(orgCtx *gin.Context, passengerId string) (passenger postgress.Passenger, err error) {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`id = ?`, passengerId).Find(&passenger).Error
-	return
-}
-
 func GetDriverByRideId(orgCtx *gin.Context, rideId string) (
 	driverID string,
 	vehicleNumber string,
@@ -539,8 +836,8 @@ func GetDriverByRideId(orgCtx *gin.Context, rideId string) (
 	defer cancel()
 
 	row := DatabaseConn.Postgres.WithContext(ctx).
-		Table("drivers").
-		Select("drivers.id, vehicles.vehicle_number, drivers.driver_mobile").
+		Table("users AS drivers").
+		Select("drivers.id, vehicles.vehicle_number, COALESCE(drivers.mobile, '')").
 		Joins("JOIN rides ON rides.driver_id = drivers.id").
 		Joins("JOIN vehicles ON vehicles.id = rides.vehicle_id").
 		Where("rides.id = ?", rideId).
@@ -797,6 +1094,26 @@ func WeekdayDate(date string) string {
 	return day.Weekday().String() + " " + date
 }
 
+// mergeIds is the set union of two id lists, order kept and blanks dropped. It is
+// how the clash checks stopped caring which seat somebody was being put in.
+func mergeIds(lists ...[]string) []string {
+	seen := map[string]bool{}
+	merged := make([]string, 0)
+
+	for _, list := range lists {
+		for _, id := range list {
+			if id == "" || seen[id] {
+				continue
+			}
+
+			seen[id] = true
+			merged = append(merged, id)
+		}
+	}
+
+	return merged
+}
+
 func containsInt(values []int, target int) bool {
 	for _, value := range values {
 		if value == target {
@@ -1028,12 +1345,19 @@ func FindShiftClashes(db *gorm.DB, window ShiftWindow, driverIds, vehicleIds, pa
 		}
 	}
 
-	if len(driverIds) > 0 {
+	// Everybody whose time is being committed, whichever seat they are being put in.
+	// One account can drive and ride now, so somebody put on a shift as a passenger
+	// has to be checked against the shifts they DRIVE as well, and a driver against
+	// the shifts they RIDE. Before there was one table per kind of user these were
+	// different people by construction and neither check could have found the other.
+	people := mergeIds(driverIds, passengerIds)
+
+	if len(people) > 0 {
 		var rows []shiftClashRow
 		if err = shiftOverlapQuery(db, window, excludeShiftId).
-			Select(shiftClashColumns+", shifts.driver_id AS subject_id, 'Driver ' || COALESCE(drivers.driver_name, '') AS subject").
-			Joins("LEFT JOIN drivers ON drivers.id = shifts.driver_id").
-			Where("shifts.driver_id IN ?", driverIds).
+			Select(shiftClashColumns+", shifts.driver_id AS subject_id, 'Driver ' || COALESCE(drivers.name, '') AS subject").
+			Joins("LEFT JOIN users AS drivers ON drivers.id = shifts.driver_id").
+			Where("shifts.driver_id IN ?", people).
 			Find(&rows).Error; err != nil {
 			return
 		}
@@ -1052,13 +1376,13 @@ func FindShiftClashes(db *gorm.DB, window ShiftWindow, driverIds, vehicleIds, pa
 		collect(Clash_Kind_Vehicle, rows)
 	}
 
-	if len(passengerIds) > 0 {
+	if len(people) > 0 {
 		var rows []shiftClashRow
 		if err = shiftOverlapQuery(db, window, excludeShiftId).
-			Select(shiftClashColumns+", shift_passengers.passenger_id AS subject_id, 'Passenger ' || COALESCE(passengers.passenger_name, '') AS subject").
+			Select(shiftClashColumns+", shift_passengers.passenger_id AS subject_id, 'Passenger ' || COALESCE(passengers.name, '') AS subject").
 			Joins("JOIN shift_passengers ON shift_passengers.shift_id = shifts.id AND shift_passengers.status = ?", constants.Shift_Passenger_Active).
-			Joins("LEFT JOIN passengers ON passengers.id = shift_passengers.passenger_id").
-			Where("shift_passengers.passenger_id IN ?", passengerIds).
+			Joins("LEFT JOIN users AS passengers ON passengers.id = shift_passengers.passenger_id").
+			Where("shift_passengers.passenger_id IN ?", people).
 			Find(&rows).Error; err != nil {
 			return
 		}
@@ -1212,10 +1536,17 @@ func FindRideScheduleClash(tx *gorm.DB, driverId, vehicleId string, slots []Ride
 		rides = append(rides, booked{row: row, start: start, end: end})
 	}
 
+	// The shifts this ride could collide with: ones this person drives, ones their
+	// vehicle is on, and — since one account can drive and ride — ones they are a
+	// passenger on. Somebody being driven to work at 09:00 cannot also be at the
+	// wheel of a carpool ride at 09:00, and before identity was unified that was not
+	// a thing the database could even express.
 	var shifts []postgress.Shift
 	if err = tx.
 		Where("status = ?", constants.Shift_Status_Active).
-		Where("(driver_id = ? OR vehicle_id = ?)", driverId, vehicleId).
+		Where(`(driver_id = ? OR vehicle_id = ? OR id IN (
+			SELECT shift_id FROM shift_passengers WHERE passenger_id = ? AND status = ?))`,
+			driverId, vehicleId, driverId, constants.Shift_Passenger_Active).
 		Where("(end_date = '' OR end_date >= ?)", first.Format(constants.Date_Layout)).
 		Where("start_date <= ?", last.Format(constants.Date_Layout)).
 		Order("start_time ASC").
@@ -1230,6 +1561,19 @@ func FindRideScheduleClash(tx *gorm.DB, driverId, vehicleId string, slots []Ride
 		}
 
 		return Clash_Kind_Vehicle, vehicleId, "The vehicle"
+	}
+
+	// a shift they are merely riding is neither of those: it is them, in the other seat
+	shiftSubject := func(shift postgress.Shift) (string, string, string) {
+		if shift.DriverID == driverId {
+			return Clash_Kind_Driver, driverId, "The driver"
+		}
+
+		if shift.VehicleID == vehicleId {
+			return Clash_Kind_Vehicle, vehicleId, "The vehicle"
+		}
+
+		return Clash_Kind_Passenger, driverId, "The driver, who is a passenger on it,"
 	}
 
 	for _, slot := range slots {
@@ -1268,7 +1612,7 @@ func FindRideScheduleClash(tx *gorm.DB, driverId, vehicleId string, slots []Ride
 				StartTime: shift.StartTime,
 				EndTime:   shift.EndTime,
 			}
-			found.Kind, found.SubjectID, found.Subject = subject(shift.DriverID == driverId)
+			found.Kind, found.SubjectID, found.Subject = shiftSubject(shift)
 
 			return &found, nil
 		}
@@ -1334,8 +1678,8 @@ func CreateOccurrences(db *gorm.DB, fromDate, toDate, shiftId string) error {
 			gen_random_uuid()::text, s.id, s.service_id, days.day, s.start_time, s.end_time,
 			days.day || ' ' || s.start_time, days.day || ' ' || s.end_time,
 			s.driver_id, s.vehicle_id, s.name,
-			COALESCE(pick_drop_services.name, ''), COALESCE(drivers.driver_name, ''),
-			COALESCE(drivers.driver_mobile, ''), COALESCE(vehicles.vehicle_number, ''),
+			COALESCE(pick_drop_services.name, ''), COALESCE(drivers.name, ''),
+			COALESCE(drivers.mobile, ''), COALESCE(vehicles.vehicle_number, ''),
 			COALESCE((
 				SELECT json_agg(json_build_object(
 					'sequence', l.sequence, 'location', l.location, 'lat', l.lat, 'lng', l.lng, 'time', l.time
@@ -1349,7 +1693,7 @@ func CreateOccurrences(db *gorm.DB, fromDate, toDate, shiftId string) error {
 			FROM generate_series(?::date, ?::date, interval '1 day') AS g
 		) days
 		LEFT JOIN pick_drop_services ON pick_drop_services.id = s.service_id
-		LEFT JOIN drivers ON drivers.id = s.driver_id
+		LEFT JOIN users AS drivers ON drivers.id = s.driver_id
 		LEFT JOIN vehicles ON vehicles.id = s.vehicle_id
 		WHERE s.status = ?
 		  AND days.weekday = ANY(s.days_of_week)
@@ -1426,7 +1770,7 @@ func MaterializeOccurrences(db *gorm.DB, fromDate, toDate, shiftId string) error
 
 // GetPlaceNotificationSetting returns the place notification setting of one user, a
 // setting with no id when they never saved one.
-func GetPlaceNotificationSetting(orgCtx *gin.Context, userType int, userId string) (setting postgress.PlaceNotificationSetting, err error) {
+func GetPlaceNotificationSetting(orgCtx *gin.Context, userType string, userId string) (setting postgress.PlaceNotificationSetting, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
@@ -1458,7 +1802,7 @@ func SavePlaceNotificationSetting(orgCtx *gin.Context, setting *postgress.PlaceN
 // users of the type with place notifications switched on, and for drivers only active
 // ones with an fcm on record. The places overlap is served by the GIN index on places.
 // Pages are walked by setting id, pass the last id of a page to read the next one.
-func GetPlaceAlertRecipients(orgCtx context.Context, userType int, places []string, afterId string, limit int) (recipients []PlaceAlertRecipient, err error) {
+func GetPlaceAlertRecipients(orgCtx context.Context, userType string, places []string, afterId string, limit int) (recipients []PlaceAlertRecipient, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
@@ -1470,10 +1814,13 @@ func GetPlaceAlertRecipients(orgCtx context.Context, userType int, places []stri
 		Order("s.id").
 		Limit(limit)
 
-	if userType == constants.User_Driver {
+	if userType == constants.Role_Driver {
+		// the setting belongs to the account, so it only reaches somebody whose
+		// account and whose driving are both switched on
 		query = query.
 			Select("s.id AS setting_id, f.fcm AS fcm").
-			Joins("JOIN drivers d ON d.id = s.user_id AND d.status = ?", constants.Status_Active).
+			Joins("JOIN users u ON u.id = s.user_id AND u.status = ?", constants.Status_Active).
+			Joins("JOIN user_roles r ON r.user_id = s.user_id AND r.role = ? AND r.status = ?", constants.Role_Driver, constants.Status_Active).
 			Joins("JOIN user_fcms f ON f.user_id = s.user_id AND f.fcm <> ''")
 	} else {
 		query = query.

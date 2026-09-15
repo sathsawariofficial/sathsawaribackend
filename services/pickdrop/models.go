@@ -343,7 +343,7 @@ type AdvertisementSearchResponse struct {
 // transaction has committed.
 type notice struct {
 	UserId   string
-	UserType int
+	UserType string
 	Type     string
 	Title    string
 	Message  string

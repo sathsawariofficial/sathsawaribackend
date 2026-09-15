@@ -39,6 +39,16 @@ const (
 	Not_Found               = "%s not found"
 	Same_Start_End_Location = "start location and end location cannot be the same"
 
+	// identity errors
+	User_Not_Found            = "Unknown user"
+	Already_Registered        = "This account is already registered as a %s"
+	Mobile_Already_Registered = "This mobile number already has an account. Sign in with it to add this role, or use the password of the account it belongs to"
+	Role_Not_Held             = "This account is not a %s"
+	Role_Not_Self_Registrable = "A %s account cannot be registered this way"
+	Last_Role                 = "This is the only role on the account, deleting it deletes the account"
+	Last_Active_Role          = "This is the only thing your account can still do, so switching it off would lock you out. Delete the account instead if that is what you want"
+	Role_Needs_Mobile         = "A %s account needs a mobile number, and this account has none"
+
 	// ride share capacity errors
 	Ride_Seats_Exceed_Vehicle = "Number of seats cannot be more than the vehicle's %d seat(s)"
 	Ride_Seats_Below_Booked   = "Number of seats cannot be less than the %d seat(s) already booked"
@@ -57,6 +67,7 @@ const (
 	Already_In_Service              = "You already belong to a Pick & Drop service, leave it first"
 	Pending_Service_Request         = "You already have a pending Pick & Drop request, withdraw it first"
 	Owner_Cannot_Leave              = "The owner cannot leave their own Pick & Drop service, disable it instead"
+	Owner_Cannot_Give_Up_Driving    = "You own an active Pick & Drop service, disable it before you stop driving"
 	Vehicle_Already_In_Service      = "Vehicle %s is already offered to a Pick & Drop service"
 	Vehicle_Not_In_Service          = "This vehicle is not part of your Pick & Drop service"
 	Driver_Not_In_Service           = "This driver is not an approved driver of your Pick & Drop service"
@@ -72,21 +83,22 @@ const (
 	Driver_Vehicles_Only            = "%s joined your Pick & Drop service with vehicles only and cannot drive a shift"
 
 	// shift errors
-	Shift_Not_Found           = "Shift not found"
-	Vehicle_Seats_Missing     = "Vehicle %s must have its number of seats set before it can be used for a shift"
-	Vehicle_Capacity_Exceeded = "Vehicle %s has %d seat(s), it cannot carry %d passenger(s)"
-	Resource_Shift_Clash      = "%s is already on the shift %q on %s from %s to %s"
-	Resource_Ride_Clash       = "%s already has a ride from %s to %s that overlaps this shift"
-	Not_Shift_Driver          = "You are not the driver of this shift"
-	Not_Shift_Passenger       = "You are not a passenger of this shift"
-	Not_An_Occurrence         = "This shift does not run on %s"
-	Occurrence_Started        = "This trip has already started"
-	Shift_In_The_Past         = "A shift cannot start in the past"
-	Passenger_Stop_Missing    = "%d passenger(s) are waiting at stop %d, move them before shortening the route"
-	Shift_Not_Active          = "This shift is %s and can no longer be changed"
-	Passenger_Not_On_Shift    = "Passenger %s is not on this shift"
-	Passenger_Already_On      = "%s is already on this shift"
-	End_Date_In_The_Past      = "The end date of a shift cannot be in the past"
+	Shift_Not_Found              = "Shift not found"
+	Vehicle_Seats_Missing        = "Vehicle %s must have its number of seats set before it can be used for a shift"
+	Vehicle_Capacity_Exceeded    = "Vehicle %s has %d seat(s), it cannot carry %d passenger(s)"
+	Resource_Shift_Clash         = "%s is already on the shift %q on %s from %s to %s"
+	Resource_Ride_Clash          = "%s already has a ride from %s to %s that overlaps this shift"
+	Not_Shift_Driver             = "You are not the driver of this shift"
+	Not_Shift_Passenger          = "You are not a passenger of this shift"
+	Not_An_Occurrence            = "This shift does not run on %s"
+	Occurrence_Started           = "This trip has already started"
+	Shift_In_The_Past            = "A shift cannot start in the past"
+	Passenger_Stop_Missing       = "%d passenger(s) are waiting at stop %d, move them before shortening the route"
+	Shift_Not_Active             = "This shift is %s and can no longer be changed"
+	Passenger_Not_On_Shift       = "Passenger %s is not on this shift"
+	Passenger_Already_On         = "%s is already on this shift"
+	End_Date_In_The_Past         = "The end date of a shift cannot be in the past"
+	Driver_Cannot_Ride_Own_Shift = "%s is driving this shift, so they cannot also take one of its passenger seats"
 )
 
 // keys
@@ -97,6 +109,9 @@ const (
 	Vehicle_KEY            = "vehicle_id"
 	Pin_Key                = "pin"
 	Encrypted_User_KEY     = "encrypted_user_id"
+	Roles_KEY              = "roles"
+	Acting_Role_KEY        = "acting_role"
+	Role_Key               = "role"
 	Page_Key               = "page"
 	Start_Time_Key         = "start_time"
 	Extimated_End_Time_Key = "estimated_end_time"
@@ -292,13 +307,46 @@ const (
 	Minute_Datetime_Layout = "2006-01-02 15:04"
 )
 
+// There is one kind of signed in token now. It says who the holder is and which
+// roles they hold, so a person who drives and rides signs in once instead of twice,
+// and a role added later needs no token type of its own.
 const (
-	DRIVER_TOKEN    = "driver_token"
-	ADMIN_TOKEN     = "admin_token"
-	PASSENGER_TOKEN = "passenger_token"
-	OPEN_TOKEN      = "open_token"
-	NO_TOKEN_TYPE   = "no_token_type" // such token whose type dont matter
+	USER_TOKEN    = "user_token"
+	OPEN_TOKEN    = "open_token"
+	NO_TOKEN_TYPE = "no_token_type" // such token whose type dont matter
 )
+
+// The hats a user can wear. Every one of them is a row in user_roles and, where it
+// has anything of its own, a table beside driver_profiles. Adding one here and in
+// NewRole is the whole of what the platform needs to know about it.
+const (
+	Role_Driver    = "driver"
+	Role_Passenger = "passenger"
+	Role_Admin     = "admin"
+)
+
+func NewRole(role string) bool {
+	switch role {
+	case Role_Driver,
+		Role_Passenger,
+		Role_Admin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Self_Registrable_Roles are the roles somebody may give themselves by registering.
+// An admin is never one of them, admins are made by other admins.
+func Self_Registrable_Role(role string) bool {
+	switch role {
+	case Role_Driver,
+		Role_Passenger:
+		return true
+	default:
+		return false
+	}
+}
 
 // pick & drop membership status, shared by driver, vehicle and passenger rows. A row
 // is never reused, every request is its own row so the membership history survives
@@ -363,7 +411,6 @@ const (
 // OTP Operations
 // NOTE: if u add anything here then also add in VerifyOTPOperations function in utils
 const (
-	ACTIVATE_DRIVER_OPERATION  = "ACTIVATE_DRIVER"
 	ACTIVATE_VEHICLE_OPERATION = "ACTIVATE_VEHICLE"
 	UPDATE_PASSWORD_OPERATION  = "UPDATE_PASSWORD"
 	FORGOT_PASSWORD_OPERATION  = "FORGOT_PASSWORD"
@@ -371,11 +418,17 @@ const (
 	FORGOT_PIN_OPERATION       = "FORGOT_PIN"
 	BOOK_RIDE_OPERATION        = "BOOK_RIDE"
 
-	// a passenger account is a different record from a driver account even when
-	// both are held by the same mobile number, so they carry their own operations
-	ACTIVATE_PASSENGER_OPERATION        = "ACTIVATE_PASSENGER"
-	PASSENGER_UPDATE_PASSWORD_OPERATION = "PASSENGER_UPDATE_PASSWORD"
-	PASSENGER_FORGOT_PASSWORD_OPERATION = "PASSENGER_FORGOT_PASSWORD"
+	// ACTIVATE_ROLE_OPERATION is a prefix, not an operation: the role being confirmed
+	// is stuck on the end of it, so ACTIVATE_ROLE_DRIVER and ACTIVATE_ROLE_PASSENGER.
+	// There is one per role rather than one for the account, because confirming a
+	// number for driving must not quietly confirm it for riding as well, and because
+	// a role added later then needs no new constant here at all.
+	ACTIVATE_ROLE_OPERATION = "ACTIVATE_ROLE_"
+
+	// there is one password for a person now, whatever roles they hold, so the
+	// password operations are no longer written once per kind of account
+	ACTIVATE_DRIVER_OPERATION    = ACTIVATE_ROLE_OPERATION + "DRIVER"
+	ACTIVATE_PASSENGER_OPERATION = ACTIVATE_ROLE_OPERATION + "PASSENGER"
 )
 
 // SMS Keys

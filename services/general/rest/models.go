@@ -10,7 +10,7 @@ type GetNotificationsResponse struct {
 type NotificationRequest struct {
 	ID        string         `json:"id"`
 	UserId    string         `json:"userId"`
-	UserType  int            `json:"userType"`
+	UserType  string         `json:"userType"`
 	Title     string         `json:"title"`
 	Message   string         `json:"message"`
 	Data      map[string]any `json:"data"`

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"rideshare/pkgs/database/postgress"
 	"time"
 )
 
@@ -16,6 +17,13 @@ type AdminLoginResponse struct {
 
 type AdminLogin struct {
 	ID string `json:"id"`
+}
+
+// AdminDriverRow is one driver as the console lists them: the account read in its
+// driver role, with the vehicles that hang off it.
+type AdminDriverRow struct {
+	postgress.UserAccount
+	Vehicles []postgress.Vehicle
 }
 
 type DriverWithVehicle struct {
@@ -71,7 +79,7 @@ type RideDetailsResponse struct {
 }
 
 type AdminBroadcastRequest struct {
-	UserType         int    `json:"userType"`
+	UserType         string `json:"userType"`
 	Title            string `json:"title"`
 	Message          string `json:"message"`
 	NotificationType string `json:"notificationType"`

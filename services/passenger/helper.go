@@ -10,7 +10,6 @@ import (
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
-	"rideshare/pkgs/utils"
 	"strings"
 	"time"
 
@@ -105,7 +104,7 @@ func mapRideRequest(request RideRequest) postgress.RideRequest {
 func mapNotificationSetting(request NotificationSettingsRequest) postgress.PlaceNotificationSetting {
 	return postgress.PlaceNotificationSetting{
 		ID:       database.GenerateUUID(),
-		UserType: constants.User_Passenger,
+		UserType: constants.Role_Passenger,
 		UserId:   request.DeviceId,
 		FCM:      request.FCM,
 		Enabled:  request.Enabled,
@@ -208,64 +207,6 @@ func getRideRequestByID(orgCtx *gin.Context, rideRequestID string) (postgress.Ri
 	}
 
 	return rideRequest, nil
-}
-
-func mapPassengerData(request PassengerRegistrationRequest) postgress.Passenger {
-	return postgress.Passenger{
-		ID:              database.GenerateUUID(),
-		PassengerName:   request.Name,
-		PassengerMobile: request.MobileNumber,
-		Password:        request.EXTPassword,
-		Gender:          request.Gender.String(),
-		Status:          constants.Status_PendingApproval,
-	}
-}
-
-func mapPassengerFCMData(userId, fcm string) postgress.UserFCM {
-	return postgress.UserFCM{
-		ID:     database.GenerateUUID(),
-		UserId: userId,
-		FCM:    fcm,
-	}
-}
-
-func savePassengerInfo(orgCtx *gin.Context, sessionId string, request PassengerRegistrationRequest) (passengerId string, err error) {
-	logger.LogInfo("Request received in savePassengerInfo", sessionId)
-
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	excryptedPassword, err := utils.HashPassword(sessionId, request.Password)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Invalid_Data, "password")
-		return
-	}
-	request.EXTPassword = excryptedPassword
-
-	passenger := mapPassengerData(request)
-	if err = database.DatabaseConn.Postgres.WithContext(ctx).Create(&passenger).Error; err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Registeration_Failed, "passenger")
-		return
-	}
-	passengerId = passenger.ID
-
-	logger.LogInfo("Response returned from savePassengerInfo", sessionId)
-
-	return
-}
-
-func updatePassengerFCM(orgCtx *gin.Context, id, fcm string) error {
-	var cancel context.CancelFunc
-	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-	defer cancel()
-
-	return database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.UserFCM{}).
-		Where("user_id = ?", id).
-		Update("fcm", fcm).Error
 }
 
 // saveAvailability replaces the days it is given in one transaction: the day rows are

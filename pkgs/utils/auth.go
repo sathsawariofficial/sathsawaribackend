@@ -9,6 +9,7 @@ import (
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
@@ -49,8 +50,51 @@ func CreateJWT(sessionId string, tokenClaims map[string]string) (string, error) 
 	return token.SignedString(secret)
 }
 
-// VerifyJWT validates a JWT token and extracts the driver_id
-func VerifyJWT(sessionId, tokenString string) (userId string, tokenType string, err error) {
+// TokenClaims is what a token says about its holder. There is one signed in token
+// for the whole platform now, so instead of a type per kind of user it carries the
+// roles the holder actually has, and the middleware asks whether the role a route
+// needs is among them.
+//
+// ActiveRole is the role they chose at login, empty when they chose none. Empty means
+// the token is good for every role they hold, which is what a single app showing both
+// sides of the product wants. Setting it narrows the token to one role, so a token
+// minted for the driver app cannot be turned around and used to act as a passenger.
+type TokenClaims struct {
+	EncryptedUserId string
+	Roles           []string
+	ActiveRole      string
+	TokenType       string
+}
+
+// Allows says whether this token may act in a role: the holder has to hold it, and
+// the token must not have been narrowed to a different one.
+func (claims TokenClaims) Allows(role string) bool {
+	if claims.ActiveRole != "" && claims.ActiveRole != role {
+		return false
+	}
+
+	for _, held := range claims.Roles {
+		if held == role {
+			return true
+		}
+	}
+
+	return false
+}
+
+// NewUserTokenClaims is what CreateJWT is handed for a signed in user. Roles travel
+// as one comma separated claim because a JWT claim map is string to string here.
+func NewUserTokenClaims(encryptedUserId string, roles []string, activeRole string) map[string]string {
+	return map[string]string{
+		"userId":     encryptedUserId,
+		"roles":      strings.Join(roles, ","),
+		"activeRole": activeRole,
+		"tokenType":  constants.USER_TOKEN,
+	}
+}
+
+// VerifyJWT validates a token and reads who it belongs to and what they may do.
+func VerifyJWT(sessionId, tokenString string) (claims TokenClaims, err error) {
 	logger.LogInfo("Request received in VerifyJWT", sessionId)
 
 	// Parse the token
@@ -75,56 +119,45 @@ func VerifyJWT(sessionId, tokenString string) (userId string, tokenType string, 
 		return
 	}
 
-	// Extract and verify claims
-	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-		tokenType, ok = claims["tokenType"].(string)
+	mapClaims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || !token.Valid {
+		err = fmt.Errorf("invalid token")
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	claims.TokenType, ok = mapClaims["tokenType"].(string)
+	if !ok {
+		err = fmt.Errorf("token type not found")
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	switch claims.TokenType {
+	case constants.OPEN_TOKEN:
+		return
+	case constants.USER_TOKEN:
+		claims.EncryptedUserId, ok = mapClaims["userId"].(string)
 		if !ok {
-			err = fmt.Errorf("token type not found")
+			err = fmt.Errorf("userId not found or invalid")
 			logger.LogError(sessionId, err)
 			return
 		}
 
-		if tokenType == constants.DRIVER_TOKEN {
-			userId, ok = claims["driverId"].(string)
-			if !ok {
-				err = fmt.Errorf("driverId not found or invalid")
-				logger.LogError(sessionId, err)
-				return
-			}
-
-			return
-		} else if tokenType == constants.ADMIN_TOKEN {
-			userId, ok = claims["adminId"].(string)
-			if !ok {
-				err = fmt.Errorf("adminId not found or invalid")
-				logger.LogError(sessionId, err)
-				return
-			}
-
-			return
-		} else if tokenType == constants.PASSENGER_TOKEN {
-			userId, ok = claims["passengerId"].(string)
-			if !ok {
-				err = fmt.Errorf("passengerId not found or invalid")
-				logger.LogError(sessionId, err)
-				return
-			}
-
-			return
-		} else if tokenType == constants.OPEN_TOKEN {
-			return
-		} else {
-			err = fmt.Errorf("invalid token type")
-			return
+		if roles, found := mapClaims["roles"].(string); found && roles != "" {
+			claims.Roles = strings.Split(roles, ",")
 		}
+
+		claims.ActiveRole, _ = mapClaims["activeRole"].(string)
+
+		logger.LogInfo("Response returned from VerifyJWT", sessionId)
+
+		return
+	default:
+		err = fmt.Errorf("invalid token type")
+		logger.LogError(sessionId, err)
+		return
 	}
-
-	logger.LogInfo("Response returned from VerifyJWT", sessionId)
-
-	err = fmt.Errorf("invalid token")
-	logger.LogError(sessionId, err)
-
-	return
 }
 
 func HashPassword(sessionId, password string) (string, error) {

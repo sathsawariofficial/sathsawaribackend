@@ -1,69 +1,42 @@
 package middleware
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
-	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
-	"rideshare/pkgs/utils"
 )
 
-func checkUserStatusById(userId, tokenType string) error {
-	if tokenType == constants.ADMIN_TOKEN {
-		var admin postgress.Admin
-
-		err := database.DatabaseConn.Postgres.
-			Where("id = ?", userId).
-			First(&admin).Error
+// checkUserAccess is the last word on whether a request may go through. The token
+// already said the holder has the role, but a token outlives the account it was
+// minted for: an admin can suspend somebody, or they can switch a role off
+// themselves, between signing in and asking for something. So the account and the
+// role are both read fresh, and both have to be active.
+//
+// A role is named only for a route that belongs to one. Where no role is named the
+// account alone is checked, which is what the endpoints every signed in person
+// shares need.
+func checkUserAccess(ctx context.Context, userId, role string) error {
+	if role == "" {
+		user, err := database.GetUserById(ctx, userId)
 		if err != nil {
 			logger.LogError(Middleware_Session, err)
-			err = errors.New(constants.Operation_Not_Permitted)
-			return err
+			return errors.New(constants.Operation_Not_Permitted)
 		}
 
-		if utils.IsStringEmpty(admin.ID) {
-			err = fmt.Errorf("invalid credentails")
-			logger.LogError(Middleware_Session, err)
-		}
-
-		return nil
-	} else if tokenType == constants.PASSENGER_TOKEN {
-		var passenger postgress.Passenger
-
-		err := database.DatabaseConn.Postgres.
-			Select("status").
-			Where("id = ?", userId).
-			First(&passenger).Error
-		if err != nil {
-			logger.LogError(Middleware_Session, err)
-			err = errors.New(constants.Operation_Not_Permitted)
-			return err
-		}
-
-		// a suspended passenger is refused a new token at login, and the sessions they
-		// already hold stop working the moment they are suspended
-		if passenger.Status != constants.Status_Active {
-			err = errors.New(constants.Operation_Not_Permitted)
-			logger.LogError(Middleware_Session, "passenger is not active")
-			return err
-		}
-
-		return nil
-	} else {
-		var driver postgress.Driver
-
-		err := database.DatabaseConn.Postgres.
-			Select("status").
-			Where("id = ?", userId).
-			First(&driver).Error
-		if err != nil {
-			logger.LogError(Middleware_Session, err)
-			err = errors.New(constants.Operation_Not_Permitted)
-			return err
+		if user.Status != constants.Status_Active {
+			logger.LogError(Middleware_Session, "account is "+user.Status)
+			return errors.New(constants.Operation_Not_Permitted)
 		}
 
 		return nil
 	}
+
+	if _, err := database.GetActiveUserAccount(ctx, userId, role); err != nil {
+		logger.LogError(Middleware_Session, err)
+		return errors.New(constants.Operation_Not_Permitted)
+	}
+
+	return nil
 }
