@@ -93,7 +93,7 @@ func StatsSocketMultiplexer(sessionId string, request []byte) []byte {
 	requestId := utils.RandomId()
 
 	resp := middleware.SocketAuth(&ctx, constants.DEFAULT_SESSION, wrapperReq.Token)
-	if resp == nil {
+	if resp != nil {
 		return resp
 	}
 

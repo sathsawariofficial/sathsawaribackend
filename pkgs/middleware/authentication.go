@@ -177,7 +177,7 @@ func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
 		return utils.GeneralSocketResp(sessionId, http.StatusUnauthorized, constants.Operation_Not_Permitted)
 	}
 
-	if utils.IsStringEmpty(claims.EncryptedUserId) {
+	if !utils.IsStringEmpty(claims.EncryptedUserId) {
 		_, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, claims.EncryptedUserId)
 		if err != nil {
 			logger.LogError(sessionId, "session not found error: "+err.Error())

@@ -313,14 +313,16 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 		}
 	}
 
-	countQuery := query
-	query = query.Order("rides.start_datetime ASC").Limit(pageSize).Offset(offset)
-
-	// Select the fields you need from the joined tables (Ride, Driver, and Vehicle)
+	// Count before Limit/Offset are added — see getAllRides in services/admin
+	// for why: a query built off Table() mutates in place on further chaining,
+	// so a snapshot taken after Limit/Offset were applied is paginated too.
 	var totalRows int64
-	err = query.Find(&rides).Error
-	err = countQuery.Count(&totalRows).Error
+	if err = query.Count(&totalRows).Error; err != nil {
+		return
+	}
 	pages = int(math.Ceil(float64(totalRows) / float64(pageSize)))
+
+	err = query.Order("rides.start_datetime ASC").Limit(pageSize).Offset(offset).Find(&rides).Error
 
 	return
 }
@@ -427,23 +429,18 @@ func getFilteredRides(
 		}
 	}
 
-	// Clone the database session cleanly to count matching entries
-	countQuery := query.Session(&gorm.Session{})
-
-	// Add pagination and sort order optimization
-	query = query.
-		Limit(pageSize).
-		Offset(offset).
-		Order("ride_searches.start_datetime ASC")
-
-	// Execute execution loop
-	err = query.Find(&rides).Error
-	if err != nil {
+	// Count before Limit/Offset are added — see getAllRides in services/admin
+	// for why: a cloned/aliased snapshot taken after Limit/Offset were applied
+	// to query still carries them too, so Count() comes back empty past page 1.
+	if err = query.Count(&totalRows).Error; err != nil {
 		return rides, 0, err
 	}
 
-	// Execute row tally
-	err = countQuery.Count(&totalRows).Error
+	err = query.
+		Order("ride_searches.start_datetime ASC").
+		Limit(pageSize).
+		Offset(offset).
+		Find(&rides).Error
 
 	return rides, totalRows, err
 }
@@ -525,37 +522,50 @@ func bookSeatByDriver(orgCtx *gin.Context, sessionId, driverId string, request B
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	tx := database.DatabaseConn.Postgres.WithContext(ctx).Begin()
-
 	ride, err := getRideById(orgCtx, request.RideId)
 	if err != nil {
 		logger.LogError(sessionId, "failed to get ride error: "+err.Error())
 		err = errors.New(constants.Ride_Not_Found)
-		tx.Rollback()
 		return
 	}
 
 	if ride.DriverID != driverId {
 		err = errors.New(constants.Operation_Not_Permitted)
 		logger.LogError(sessionId, "driver is not the owner of this ride error: "+err.Error())
-		tx.Rollback()
 		return
 	}
 
-	if ride.SeatsTaken+request.NumberOfSeats > ride.NumberOfSeats {
+	tx := database.DatabaseConn.Postgres.WithContext(ctx).Begin()
+
+	// A single guarded UPDATE, not a read-then-write: seats_taken is checked and
+	// incremented atomically, so two concurrent bookings can't both pass a stale
+	// capacity check the way separately reading ride.SeatsTaken would allow.
+	result := tx.Exec(`
+		UPDATE rides
+		SET seats_taken = seats_taken + $1
+		WHERE id = $2
+		  AND driver_id = $3
+		  AND is_active = true
+		  AND seats_taken + $1 <= number_of_seats
+	`, request.NumberOfSeats, request.RideId, driverId)
+
+	if result.Error != nil {
+		tx.Rollback()
+		err = result.Error
+		return
+	}
+
+	if result.RowsAffected == 0 {
+		tx.Rollback()
 		err = fmt.Errorf(constants.Failed_To_Do_Job, fmt.Sprintf("book the ride due to unavailblity of %d seat(s)", request.NumberOfSeats))
 		logger.LogError(sessionId, "failed to book ride error: "+err.Error())
-		tx.Rollback()
 		return
 	}
 
 	for i := 0; i < request.NumberOfSeats; i++ {
 		bookedRide = mapBookSeatData(request)
-		var cancel context.CancelFunc
-		ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
-		defer cancel()
 
-		if err = database.DatabaseConn.Postgres.WithContext(ctx).Create(&bookedRide).Error; err != nil {
+		if err = tx.Create(&bookedRide).Error; err != nil {
 			logger.LogError(sessionId, "failed to book ride error: "+err.Error())
 			err = fmt.Errorf(constants.Failed_To_Do_Job, "book the seat")
 			tx.Rollback()
@@ -564,16 +574,7 @@ func bookSeatByDriver(orgCtx *gin.Context, sessionId, driverId string, request B
 		}
 	}
 
-	err = updateTakenSeats(orgCtx, ride.ID, ride.SeatsTaken+1)
-	if err != nil {
-		logger.LogError(sessionId, "failed to update vehicle error: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "book the seat")
-		tx.Rollback()
-
-		return
-	}
-
-	tx.Commit()
+	err = tx.Commit().Error
 	return
 }
 

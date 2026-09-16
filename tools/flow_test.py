@@ -786,6 +786,9 @@ check("A driver's own notifications are stored, their place alerts never are",
 section("LEGACY SEAT BOOKING")
 r = call("Get one ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OPEN_TOKEN)
 ENV["ride_code"] = data(r, "ride", "code")
+call("Book a seat with a negative seat count (refused)", "POST", "/api/v1/driver/seat/book", OWNER, {
+    "rideId": ENV["ride"], "name": "Phone Caller", "mobileNumber": "+923001112233",
+    "code": ENV["ride_code"], "seats": -1, "isBook": True}, expect=400)
 r = call("Driver books a seat for a phone caller", "POST", "/api/v1/driver/seat/book", OWNER, {
     "rideId": ENV["ride"], "name": "Phone Caller", "mobileNumber": "+923001112233",
     "code": ENV["ride_code"], "seats": 1, "isBook": True},
@@ -796,6 +799,9 @@ call("Reserve (confirm) a booking", "GET", f"/api/v1/driver/booking/reserve?book
 call("Driver unbooks the seat", "POST", "/api/v1/driver/seat/book", OWNER, {
     "rideId": ENV["ride"], "mobileNumber": "+923001112233", "code": ENV["ride_code"], "isBook": False},
     note="frees it back up for someone else")
+call("Passenger books a seat with a negative seat count (refused)", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN, {
+    "rideId": ENV["ride"], "name": "Direct Rider", "mobileNumber": "+923001112244",
+    "seats": -1, "code": ENV["ride_code"]}, expect=400)
 call("Passenger books a seat directly", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN, {
     "rideId": ENV["ride"], "name": "Direct Rider", "mobileNumber": "+923001112244",
     "seats": 1, "code": ENV["ride_code"]},

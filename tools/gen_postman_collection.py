@@ -883,9 +883,10 @@ rideshare = {"name": "8 · Ride Share", "item": [
               "code": "{{ride_code}}", "seats": 1, "isBook": True},
         desc=("The older way to fill a ride board post: someone calls the driver directly, and the driver enters "
               "the booking on their behalf. code is the ride's own code, read off Get One Ride. Send isBook "
-              "false with the same body to release the seat again."),
+              "false with the same body to release the seat again. seats must be positive — zero or negative "
+              "is refused."),
         tests=save("driver_booking_id", "r.data.bookingId"),
-        examples=["Driver books a seat for a phone caller"]),
+        examples=["Driver books a seat for a phone caller", "Book a seat with a negative seat count (refused)"]),
     req("Driver's Bookings On A Ride", "GET", "/api/v1/driver/bookings", "owner_session",
         query=[q("ride_id", "{{ride_id}}")], examples=["Driver's bookings on the ride"]),
     req("Reserve (Confirm) A Booking", "GET", "/api/v1/driver/booking/reserve", "owner_session",
@@ -893,8 +894,9 @@ rideshare = {"name": "8 · Ride Share", "item": [
     req("Passenger Books A Seat Directly", "POST", "/api/v1/passenger/seat/book", "open_token",
         body={"rideId": "{{ride_id}}", "name": "Direct Rider", "mobileNumber": "+923001112244",
               "seats": 1, "code": "{{ride_code}}"},
-        desc="The open-board equivalent: a rider with the ride's code books straight from the app, no phone call needed.",
-        examples=["Passenger books a seat directly"]),
+        desc=("The open-board equivalent: a rider with the ride's code books straight from the app, no phone "
+              "call needed. seats must be positive — zero or negative is refused."),
+        examples=["Passenger books a seat directly", "Passenger books a seat with a negative seat count (refused)"]),
     req("Rate The Driver", "POST", "/api/v1/driver/rate", "open_token",
         body={"driverId": "{{owner_id}}", "rideId": "{{ride_id}}", "mobileNumber": "+923001112244", "rating": 5},
         desc="Left after a ride. Public because the rider who is rating may not hold a driver session.",

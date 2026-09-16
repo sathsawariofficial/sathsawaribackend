@@ -22,7 +22,7 @@ func ValidateBookSeat(sessionId string, request BookSeatRequest) error {
 		return err
 	}
 
-	if request.Seats == 0 {
+	if request.Seats <= 0 {
 		return fmt.Errorf(constants.Missing_Data, "seats")
 	}
 
