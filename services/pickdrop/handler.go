@@ -97,6 +97,46 @@ func DisableServiceHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Pick & Drop service disabled")))
 }
 
+// the owner renames their Pick & Drop service
+func RenameServiceHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RenameServiceHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request RenameServiceRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Update_Failed, "Pick & Drop service"),
+		})
+		return
+	}
+
+	if err := ValidateRenameService(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := RenameService(ctx, sessionId, driverId, request); err != nil {
+		logger.LogError(sessionId, "rename service error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RenameServiceHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Pick & Drop service renamed")))
+}
+
 // finds services to ask to join, served to drivers and passengers alike
 func SearchServicesHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
@@ -387,16 +427,16 @@ func RequestJoinAsPassengerHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, joinRequestResp(requestId))
 }
 
-// where a passenger's membership stands
+// every Pick & Drop service the calling passenger belongs to or is waiting on
 func GetPassengerMembershipHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetPassengerMembershipHandler", sessionId)
 
 	passengerId := ctx.GetString(constants.User_KEY)
 
-	data, err := GetPassengerMembership(ctx, sessionId, passengerId)
+	data, err := GetPassengerMemberships(ctx, sessionId, passengerId)
 	if err != nil {
-		logger.LogError(sessionId, "get membership error: "+err.Error())
+		logger.LogError(sessionId, "get memberships error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -409,14 +449,25 @@ func GetPassengerMembershipHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, passengerMembershipResp(data))
 }
 
-// a passenger leaves their service, or withdraws the request still waiting
+// a passenger leaves one service, named by serviceId, or withdraws the request
+// still waiting on it
 func LeaveServiceAsPassengerHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in LeaveServiceAsPassengerHandler", sessionId)
 
 	passengerId := ctx.GetString(constants.User_KEY)
+	serviceId := ctx.Query(constants.Service_Key)
 
-	if err := LeaveAsPassenger(ctx, sessionId, passengerId); err != nil {
+	if err := ValidateId(serviceId, "service id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := LeaveAsPassenger(ctx, sessionId, passengerId, serviceId); err != nil {
 		logger.LogError(sessionId, "leave service error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,

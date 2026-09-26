@@ -202,6 +202,7 @@ func main() {
 			{
 				pickDropProtected.POST("", pickdrop.EnableServiceHandler)
 				pickDropProtected.GET("", pickdrop.GetMyServiceHandler)
+				pickDropProtected.PATCH("", pickdrop.RenameServiceHandler)
 				pickDropProtected.DELETE("", pickdrop.DisableServiceHandler)
 				pickDropProtected.GET("/search", pickdrop.SearchServicesHandler)
 

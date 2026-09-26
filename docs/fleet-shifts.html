@@ -403,7 +403,7 @@
     <div class="col">
       <h2><span class="num">01 / the model</span>Two things, never one</h2>
       <p class="lede">Pick &amp; Drop is the service. A shift is one recurring trip of that service. They live in separate packages, routes and tables.</p>
-      <p>A registered driver enables Pick &amp; Drop and becomes its <strong>only owner</strong>. There are no managers or sub-managers, and the admin does not run it. Other drivers ask to join and may propose their vehicles, passengers ask to join, and the owner approves or rejects each request. A driver belongs to at most one service, as owner or member, and so does a passenger.</p>
+      <p>A registered driver enables Pick &amp; Drop and becomes its <strong>only owner</strong>. There are no managers or sub-managers, and the admin does not run it. Other drivers ask to join and may propose their vehicles, passengers ask to join, and the owner approves or rejects each request. A driver belongs to at most one service, as owner or member. A passenger may belong to several at once, what cannot overlap is which shift they are actually on: putting them on a shift that clashes with one they already hold, in any service, is refused and names the shift and the time.</p>
       <p>A driver joins in one of two ways. <strong>As a driver</strong>, they can be put behind the wheel of the service's shifts and may bring vehicles. <strong>With vehicles only</strong>, they belong to the service through the vehicles they offer, at least one, and never drive its shifts: the owner puts each of their vehicles on shifts with the owner or another driver behind the wheel, different vehicles on different shifts, even at the same time. They see those shifts, are told what happens to their vehicles, and keep at least one vehicle for as long as they stay.</p>
       <p>The owner builds shifts out of what the service has: themselves or an approved driver, an approved vehicle with a seat count, and approved passengers. Every run of a shift on a date is written down as an <em>occurrence</em>, which is what attendance, reminders and travel history hang off.</p>
     </div>
@@ -505,7 +505,7 @@
           <text x="140" y="503" font-family="Barlow Condensed, sans-serif" font-size="12.5" fill="currentColor" opacity="0.85">puts out a requirement, with or without a service in mind</text>
         </svg>
       </div>
-      <figcaption><b>Solid boxes are the core tables, dashed ones the supporting ones.</b> Requests are never reused: asking again after leaving writes a new row, so who joined and left when stays answerable. Partial unique indexes allow one open request or membership per driver, vehicle and passenger.</figcaption>
+      <figcaption><b>Solid boxes are the core tables, dashed ones the supporting ones.</b> Requests are never reused: asking again after leaving writes a new row, so who joined and left when stays answerable. Partial unique indexes allow one open request or membership per driver and vehicle, and per passenger per service.</figcaption>
     </figure>
   </section>
 
@@ -672,7 +672,7 @@
         <thead><tr><th>Rule</th><th>Refused when</th></tr></thead>
         <tbody>
           <tr><td>One service per driver</td><td>An owner enables a second service or asks to join one, a member or a driver with a request waiting enables one.</td></tr>
-          <tr><td>One service per passenger</td><td>A passenger with a pending or approved membership asks again.</td></tr>
+          <tr><td>One request per passenger per service</td><td>A passenger with a pending or approved membership of a service asks to join it again; joining a different service at the same time is allowed.</td></tr>
           <tr><td>Vehicles follow their driver</td><td>A vehicle is approved before the driver who offered it (skipped with the reason).</td></tr>
           <tr><td>Vehicles only members</td><td>Joining with vehicles only and no vehicle, approving such a member with no vehicle left on offer, putting them behind the wheel of a shift, or taking their last vehicle out, they leave the service instead.</td></tr>
           <tr><td>Only approved can be removed</td><td>Removing a request that was never approved (skipped).</td></tr>
@@ -799,6 +799,7 @@
         <tbody>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop</td><td>Enable Pick &amp; Drop, optionally with vehicles</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop</td><td>The caller's service as owner, member or nobody, with counts</td></tr>
+          <tr><td><span class="verb">PATCH</span></td><td class="mono">/pickdrop</td><td>Owner renames the service</td></tr>
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop</td><td>Disable the service</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/search</td><td>Find services to join</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/vehicles</td><td>Owner adds own vehicles</td></tr>
@@ -858,9 +859,9 @@
         <thead><tr><th>Verb</th><th class="mono">Path</th><th>What</th></tr></thead>
         <tbody>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop/search</td><td>Find services to join</td></tr>
-          <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop</td><td>The caller's membership</td></tr>
-          <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/request</td><td>Ask to join a service</td></tr>
-          <tr><td><span class="verb">DELETE</span></td><td class="mono">/passenger/pickdrop/leave</td><td>Withdraw the request or leave</td></tr>
+          <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop</td><td>Every service the caller belongs to or is waiting on</td></tr>
+          <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/request</td><td>Ask to join a service, joining others already held is fine</td></tr>
+          <tr><td><span class="verb">DELETE</span></td><td class="mono">/passenger/pickdrop/leave</td><td>Withdraw the request or leave one service, named by <code>?service_id=</code></td></tr>
           <tr><td><span class="verb">PUT</span></td><td class="mono">/passenger/availability</td><td>Set weekly availability</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/availability</td><td>The whole week of availability</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/shifts</td><td>Shifts the caller is on</td></tr>

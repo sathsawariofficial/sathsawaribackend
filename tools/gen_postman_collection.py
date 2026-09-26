@@ -378,6 +378,13 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
         examples=["My service (owner)", "My service after adding a vehicle", "My service after disabling",
                   "Passenger token on a driver route (refused)"]),
 
+    req("Rename Pick & Drop", "PATCH", "/api/v1/pickdrop", "owner_session",
+        body={"name": "Islamabad School Run v2"},
+        desc=("Only the owner may rename their service, everything else about it stays the same and members are "
+              "not notified. Same length rule as enabling the service."),
+        examples=["Second owner renames their service", "Rename with an empty name (refused)",
+                  "A member, not the owner, renames (refused)"]),
+
     req("Add Own Vehicles", "POST", "/api/v1/pickdrop/vehicles", "owner_session",
         body={"vehicleIds": ["{{vehicle3_id}}"]},
         desc="The owner's own vehicles go straight in, approved.",
@@ -534,8 +541,12 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
 
     req("Request To Join", "POST", "/api/v1/passenger/pickdrop/request", "passenger_session",
         body={"serviceId": "{{service_id}}"},
-        desc="A passenger belongs to at most one service and holds one open request at a time.",
-        examples=["Passenger Ayesha join request", "Passenger duplicate join request (refused)"]),
+        desc=("A passenger may belong to several services at once now, only one open request per service is "
+              "refused as a duplicate. What still cannot overlap is which shift they are actually on: putting "
+              "them on a shift that clashes with one they already ride, in any service, is refused when the "
+              "shift is built."),
+        examples=["Passenger Ayesha join request", "Passenger duplicate join request (refused)",
+                  "Passenger already in S joins S2 too", "Passenger joins the same service twice (refused)"]),
 
     req("Passenger 2 · Request To Join", "POST", "/api/v1/passenger/pickdrop/request", "passenger2_session",
         body={"serviceId": "{{service_id}}"}, examples=["Passenger Bilal join request"]),
@@ -544,7 +555,10 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
         body={"serviceId": "{{service_id}}"}, examples=["Passenger Sana join request"]),
 
     req("My Membership", "GET", "/api/v1/passenger/pickdrop", "passenger_session",
-        examples=["Passenger membership (approved)", "Passenger membership (pending)"]),
+        desc=("Every service the caller belongs to or is waiting on, most recently requested first — a list "
+              "now that a passenger may hold more than one, empty rather than role none when there are none."),
+        examples=["Passenger membership (approved)", "Passenger membership (pending)",
+                  "Passenger membership now lists both services"]),
 
     req("Set Weekly Availability", "PUT", "/api/v1/passenger/availability", "passenger_session",
         body={"days": [
@@ -565,8 +579,12 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
         examples=["Passenger 2 weekly availability"]),
 
     req("Leave The Service", "DELETE", "/api/v1/passenger/pickdrop/leave", "passenger2_session",
-        desc="Withdraws a waiting request, or leaves: the passenger is taken off every active shift of the service and the owner is told.",
-        examples=["Passenger leaves the service"]),
+        query=[q("service_id", "{{service_id}}")],
+        desc=("Withdraws a waiting request, or leaves: the passenger is taken off every active shift of that "
+              "one service and the owner is told. service_id is required now that a passenger may belong to "
+              "several services, the others they hold are untouched."),
+        examples=["Passenger leaves the service", "Leave without a service id (refused)",
+                  "Passenger leaves S2 only, named by service_id"]),
 ]}
 
 # -------------------------------------------------------- 5 shifts owner ----

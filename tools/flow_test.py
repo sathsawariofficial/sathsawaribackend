@@ -292,7 +292,7 @@ call("Availability before approval (refused)", "PUT", "/api/v1/passenger/availab
 for name, token in (("Ayesha", P1), ("Bilal", P2), ("Sana", P3)):
     call(f"Passenger {name} join request", "POST", "/api/v1/passenger/pickdrop/request", token, {"serviceId": S})
 call("Passenger duplicate join request (refused)", "POST", "/api/v1/passenger/pickdrop/request", P1,
-     {"serviceId": S}, expect=400, note="a passenger belongs to one service")
+     {"serviceId": S}, expect=400, note="one open request per service, not one service overall — joining a different service at once is allowed, see PASSENGER · MULTIPLE SERVICES below")
 call("Passenger membership (pending)", "GET", "/api/v1/passenger/pickdrop", P1)
 
 r = call("Pending driver requests", "GET", "/api/v1/pickdrop/requests?type=driver&page=1", OWNER)
@@ -456,6 +456,76 @@ check("Passenger sees their stop and no mobile numbers",
       data(r, "myStop") is not None and all(not p.get("passengerMobile") for p in (data(r, "passengers") or [])))
 call("Passenger reads a shift they are not on (refused)", "GET", f"/api/v1/passenger/shift/detail?shift_id={A}", P3,
      expect=400, note="only the passengers of a shift can read it")
+
+section("PASSENGER · MULTIPLE SERVICES")
+# a passenger may now belong to several Pick & Drop services at once. P1 is already
+# an approved passenger of S, riding shift A every day from 07:00 to 08:00. A second,
+# unrelated service is enabled to prove joining it too is allowed, and that the one
+# thing still refused is being put on a shift that clashes with a shift they already
+# ride, in any service.
+OWNER2_M = "+92341" + SUF + "1"
+r = call("Register a second owner driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
+         {"deviceId": "flow4", "mobile": OWNER2_M, "name": "Second Owner",
+          "password": "Golang@12122", "gender": "male"})
+call("Verify second owner otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
+     {"mobile": OWNER2_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login second owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "flow4", "mobile": OWNER2_M, "password": "Golang@12122"})
+OWNER2, OWNER2_ID = data(r, "sessionId"), data(r, "user", "id")
+call("Second owner pin", "POST", "/api/v1/driver/pin?pin=151515", OWNER2)
+r = call("Register second service's vehicle", "POST", "/api/v1/vehicle/register", OWNER2,
+         {"vehicleNumber": f"PD2-{SUF}A", "vehicleInfo": "Civic", "numberOfSeats": 4,
+          "hasAC": True, "hasHeating": False, "pin": "151515"})
+V_S2 = data(r, "vehicleId")
+r = call("Enable a second, unrelated Pick & Drop service", "POST", "/api/v1/pickdrop", OWNER2,
+         {"name": f"Bahria Evening Run {SUF}", "description": "", "vehicleIds": [V_S2]})
+S2 = data(r, "serviceId")
+
+r = call("Passenger already in S joins S2 too", "POST", "/api/v1/passenger/pickdrop/request", P1, {"serviceId": S2},
+         note="the one service per passenger rule is gone, only one open request per service remains")
+call("Passenger joins the same service twice (refused)", "POST", "/api/v1/passenger/pickdrop/request", P1,
+     {"serviceId": S2}, expect=400, note="a request is already waiting for this exact service")
+r = call("Passenger membership now lists both services", "GET", "/api/v1/passenger/pickdrop", P1)
+check("Two memberships come back, not one", len(data(r, "memberships") or []) == 2,
+      json.dumps(data(r, "memberships")))
+
+r = call("Second owner's pending passenger requests", "GET", "/api/v1/pickdrop/requests?type=passenger&page=1", OWNER2)
+s2_passenger_request = {x["passengerId"]: x["requestId"] for x in (data(r, "requests") or [])}.get(P1_ID)
+call("Second owner approves the passenger", "PATCH", "/api/v1/pickdrop/requests", OWNER2,
+     {"decisions": [{"type": "passenger", "requestId": s2_passenger_request, "action": "approve"}]})
+
+r = call("Shift on S2 clashing with the passenger's shift on S (refused)", "POST", "/api/v1/shift", OWNER2,
+         {"driverId": OWNER2_ID, "vehicleId": V_S2, "daysOfWeek": ALL_DAYS, "startDate": D1, "endDate": D_END,
+          "locations": [at(BAHRIA, "07:30"), at(DHA, "08:15")],
+          "passengers": [{"passengerId": P1_ID, "locationSequence": 1}]},
+         expect=400, note="the passenger already rides shift A of S at an overlapping time")
+check("The refusal names the shift and tells the owner to ask the passenger to clear their schedule",
+      "already on the shift" in str(r.get("message")) and "clear their schedule" in str(r.get("message")),
+      str(r.get("message")))
+
+r = call("Shift on S2 outside the passenger's other schedule", "POST", "/api/v1/shift", OWNER2,
+         {"driverId": OWNER2_ID, "vehicleId": V_S2, "daysOfWeek": ALL_DAYS, "startDate": D1, "endDate": D_END,
+          "locations": [at(BAHRIA, "17:00"), at(DHA, "17:30")],
+          "passengers": [{"passengerId": P1_ID, "locationSequence": 1}]},
+         note="an evening trip does not overlap the morning one, the same passenger can ride both services")
+S2_SHIFT = data(r, "shiftId")
+
+section("RENAMING A SERVICE")
+call("Rename with an empty name (refused)", "PATCH", "/api/v1/pickdrop", OWNER2, {"name": "  "},
+     expect=400, note="the same length rule as enabling the service")
+call("A member, not the owner, renames (refused)", "PATCH", "/api/v1/pickdrop", DRV2, {"name": "Hijacked"},
+     expect=400, note="only the owner of a service can rename it")
+call("Second owner renames their service", "PATCH", "/api/v1/pickdrop", OWNER2, {"name": f"Bahria Evening Run {SUF} v2"})
+r = call("Renamed service shows the new name", "GET", "/api/v1/pickdrop", OWNER2)
+check("The name took", data(r, "service", "name") == f"Bahria Evening Run {SUF} v2", str(data(r, "service", "name")))
+
+call("Delete the second service's shift", "DELETE", f"/api/v1/shift?shift_id={S2_SHIFT}", OWNER2)
+call("Passenger leaves S2 only, named by service_id", "DELETE", f"/api/v1/passenger/pickdrop/leave?service_id={S2}", P1,
+     note="a passenger who belongs to several services leaves one at a time")
+r = call("Passenger membership is back to just S", "GET", "/api/v1/passenger/pickdrop", P1)
+check("One membership left, and it is S", [m["service"]["id"] for m in (data(r, "memberships") or [])] == [S],
+      json.dumps(data(r, "memberships")))
+call("Disable the now empty second service", "DELETE", "/api/v1/pickdrop", OWNER2)
 
 section("EDITING SHIFTS")
 call("Edit the route", "PATCH", "/api/v1/shift", OWNER,
@@ -948,8 +1018,10 @@ call("Driver leaves while on a shift (refused)", "DELETE", "/api/v1/pickdrop/lea
      expect=400, note="they still drive active shifts")
 call("Disable the service with active shifts (refused)", "DELETE", "/api/v1/pickdrop", OWNER,
      expect=400, note="delete the shifts first")
-call("Passenger leaves the service", "DELETE", "/api/v1/passenger/pickdrop/leave", P2,
+call("Passenger leaves the service", "DELETE", f"/api/v1/passenger/pickdrop/leave?service_id={S}", P2,
      note="they are taken off every shift of the service on the way out")
+call("Leave without a service id (refused)", "DELETE", "/api/v1/passenger/pickdrop/leave", P1,
+     expect=400, note="a passenger may hold more than one membership now, so which one is required")
 r = call("Shift after a passenger left", "GET", f"/api/v1/shift/detail?shift_id={A}", OWNER)
 check("The leaving passenger is off the shift", P2_ID not in ids_of(data(r, "passengers"), "passengerId"))
 r = call("Passenger history (owner)", "GET", f"/api/v1/shift/passengers/history?page=1&passenger_id={P2_ID}", OWNER)

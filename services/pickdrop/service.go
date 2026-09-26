@@ -30,6 +30,20 @@ func EnableService(ctx *gin.Context, sessionId, driverId string, request EnableS
 	return
 }
 
+// RenameService lets the owner change their Pick & Drop service's name.
+func RenameService(ctx *gin.Context, sessionId, driverId string, request RenameServiceRequest) (err error) {
+	logger.LogInfo("Request received in RenameService", sessionId)
+
+	if err = renameService(ctx, sessionId, driverId, request.Name); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "Pick & Drop service"))
+		return
+	}
+
+	logger.LogInfo("Response returned from RenameService", sessionId)
+
+	return
+}
+
 func GetMyService(ctx *gin.Context, sessionId, driverId string) (data myServiceData, err error) {
 	logger.LogInfo("Request received in GetMyService", sessionId)
 
@@ -189,25 +203,27 @@ func RequestJoinAsPassenger(ctx *gin.Context, sessionId, passengerId string, req
 	return
 }
 
-func GetPassengerMembership(ctx *gin.Context, sessionId, passengerId string) (data passengerMembershipData, err error) {
-	logger.LogInfo("Request received in GetPassengerMembership", sessionId)
+// GetPassengerMemberships reads every Pick & Drop service the caller currently
+// belongs to or is waiting on, now that a passenger may join more than one.
+func GetPassengerMemberships(ctx *gin.Context, sessionId, passengerId string) (data []passengerMembershipData, err error) {
+	logger.LogInfo("Request received in GetPassengerMemberships", sessionId)
 
-	data, err = getPassengerMembership(ctx, passengerId)
+	data, err = getPassengerMemberships(ctx, passengerId)
 	if err != nil {
-		logger.LogError(sessionId, "failed to get the membership error: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the membership")
+		logger.LogError(sessionId, "failed to get the memberships error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the memberships")
 		return
 	}
 
-	logger.LogInfo("Response returned from GetPassengerMembership", sessionId)
+	logger.LogInfo("Response returned from GetPassengerMemberships", sessionId)
 
 	return
 }
 
-func LeaveAsPassenger(ctx *gin.Context, sessionId, passengerId string) (err error) {
+func LeaveAsPassenger(ctx *gin.Context, sessionId, passengerId, serviceId string) (err error) {
 	logger.LogInfo("Request received in LeaveAsPassenger", sessionId)
 
-	service, notices, err := leaveAsPassenger(ctx, sessionId, passengerId)
+	service, notices, err := leaveAsPassenger(ctx, sessionId, passengerId, serviceId)
 	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "leave the Pick & Drop service"))
 		return

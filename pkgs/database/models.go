@@ -57,7 +57,12 @@ func (clash ShiftClash) Message() string {
 		name = "unnamed shift"
 	}
 
-	return fmt.Sprintf(constants.Resource_Shift_Clash, clash.Subject, name, clash.Date, clash.StartTime, clash.EndTime)
+	message := fmt.Sprintf(constants.Resource_Shift_Clash, clash.Subject, name, clash.Date, clash.StartTime, clash.EndTime)
+	if clash.Kind == Clash_Kind_Passenger {
+		message += constants.Resource_Shift_Clash_Passenger_Hint
+	}
+
+	return message
 }
 
 // RideMessage reads the clash from the side of a ride being put on the calendar.

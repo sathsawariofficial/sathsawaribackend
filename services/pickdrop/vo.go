@@ -103,25 +103,35 @@ func myServiceResp(data myServiceData) utils.APIResponse {
 	}
 }
 
-func passengerMembershipResp(data passengerMembershipData) utils.APIResponse {
-	resp := PassengerMembershipResponse{
-		Role:    data.Role,
-		Service: mapServiceSummary(data.Service),
-	}
+// passengerMembershipResp lists every service the caller belongs to or is waiting
+// on, now that a passenger may hold more than one at once.
+func passengerMembershipResp(data []passengerMembershipData) utils.APIResponse {
+	memberships := []PassengerMembershipResponse{}
 
-	if data.Membership != nil {
-		resp.Membership = &MembershipInfo{
-			RequestId:   data.Membership.ID,
-			Status:      data.Membership.Status,
-			RequestedAt: data.Membership.RequestedAt,
-			DecidedAt:   data.Membership.DecidedAt,
+	for _, row := range data {
+		item := PassengerMembershipResponse{
+			Role:    row.Role,
+			Service: mapServiceSummary(row.Service),
 		}
+
+		if row.Membership != nil {
+			item.Membership = &MembershipInfo{
+				RequestId:   row.Membership.ID,
+				Status:      row.Membership.Status,
+				RequestedAt: row.Membership.RequestedAt,
+				DecidedAt:   row.Membership.DecidedAt,
+			}
+		}
+
+		memberships = append(memberships, item)
 	}
 
 	return utils.APIResponse{
 		Code:    http.StatusOK,
 		Message: constants.Success,
-		Data:    resp,
+		Data: PassengerMembershipsResponse{
+			Memberships: memberships,
+		},
 	}
 }
 

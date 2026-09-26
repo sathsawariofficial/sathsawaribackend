@@ -36,26 +36,45 @@ func validateIdList(ids []string, key string) error {
 	return nil
 }
 
-func ValidateEnableService(request *EnableServiceRequest) error {
-	request.Name = strings.TrimSpace(request.Name)
-	request.Description = strings.TrimSpace(request.Description)
+// validateServiceName trims and checks a Pick & Drop service name against the same
+// rule wherever a name is set: at creation and again when it is renamed.
+func validateServiceName(name string) (string, error) {
+	name = strings.TrimSpace(name)
 
 	var errMessage string
-	if utils.IsStringEmptyWithKey(request.Name, "Name", &errMessage) {
-		return fmt.Errorf(constants.Missing_Data, errMessage)
+	if utils.IsStringEmptyWithKey(name, "Name", &errMessage) {
+		return name, fmt.Errorf(constants.Missing_Data, errMessage)
 	}
 
-	nameLen := len(request.Name)
+	nameLen := len(name)
 	if nameLen < constants.Service_Name_Min_Len || nameLen > constants.Service_Name_Max_Len {
-		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Service_Name_Min_Len, constants.Service_Name_Max_Len)
+		return name, fmt.Errorf("length of the name should be between %v and %v characters", constants.Service_Name_Min_Len, constants.Service_Name_Max_Len)
 	}
 
+	return name, nil
+}
+
+func ValidateEnableService(request *EnableServiceRequest) error {
+	var err error
+	if request.Name, err = validateServiceName(request.Name); err != nil {
+		return err
+	}
+
+	request.Description = strings.TrimSpace(request.Description)
 	if len(request.Description) > constants.Description_Max_Len {
 		return fmt.Errorf("length of the description should not be more than %v characters", constants.Description_Max_Len)
 	}
 
 	// adding a vehicle is optional, a service may start with none
 	return validateIdList(request.VehicleIds, "vehicle id")
+}
+
+// ValidateRenameService checks the new name an owner gives their service, the same
+// rule enforced when the service is first created.
+func ValidateRenameService(request *RenameServiceRequest) error {
+	var err error
+	request.Name, err = validateServiceName(request.Name)
+	return err
 }
 
 func ValidateVehicleIds(request *VehicleIdsRequest) error {

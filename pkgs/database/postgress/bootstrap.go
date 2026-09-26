@@ -339,17 +339,21 @@ func dropLegacyFleetTables(db *gorm.DB) error {
 
 // createPickDropConstraints puts the rules the business depends on into the database
 // itself, so they hold even if two requests race past the checks in the code:
-// one open membership per driver, passenger and vehicle, one active service per
-// owner, one active place per passenger per shift, and never more passengers than
-// seats. Everything here is idempotent.
+// one open membership per driver and vehicle, one open membership per passenger per
+// service (a passenger is free to belong to several services at once, just not to
+// the same one twice), one active service per owner, one active place per passenger
+// per shift, and never more passengers than seats. Everything here is idempotent.
 func createPickDropConstraints(db *gorm.DB) error {
 	statements := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_services_active_owner
 			ON pick_drop_services (owner_driver_id) WHERE status = 'active'`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_drivers_open
 			ON pick_drop_drivers (driver_id) WHERE status IN ('pending', 'approved')`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_passengers_open
-			ON pick_drop_passengers (passenger_id) WHERE status IN ('pending', 'approved')`,
+		// replaces idx_pick_drop_passengers_open (one open row per passenger, full
+		// stop), now that a passenger may hold one open row per service instead
+		`DROP INDEX IF EXISTS idx_pick_drop_passengers_open`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_passengers_open_per_service
+			ON pick_drop_passengers (passenger_id, service_id) WHERE status IN ('pending', 'approved')`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_vehicles_open
 			ON pick_drop_vehicles (vehicle_id) WHERE status IN ('pending', 'approved')`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_passengers_active

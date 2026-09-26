@@ -167,9 +167,18 @@ func checkDriverIsFree(tx *gorm.DB, driverId string) error {
 	return utils.Refuse(constants.Already_In_Service)
 }
 
-func checkPassengerIsFree(tx *gorm.DB, passengerId string) error {
+// checkPassengerFreeInService enforces one open membership per passenger per
+// service: a passenger cannot ask to join, or hold two waiting requests against,
+// the same service twice. Unlike a driver, a passenger is free to belong to several
+// services at once, the thing that cannot overlap is which shift they are on, and
+// that is checked separately when a shift is built, against the passenger's
+// schedule everywhere, not against any one service.
+func checkPassengerFreeInService(tx *gorm.DB, passengerId, serviceId string) error {
 	var open postgress.PickDropPassenger
-	err := tx.Where("passenger_id = ?", passengerId).Where("status IN ?", openStatuses).First(&open).Error
+	err := tx.Where("passenger_id = ?", passengerId).
+		Where("service_id = ?", serviceId).
+		Where("status IN ?", openStatuses).
+		First(&open).Error
 	if isNotFound(err) {
 		return nil
 	}
@@ -563,6 +572,30 @@ func disableService(orgCtx *gin.Context, sessionId, ownerId string) (service pos
 	})
 
 	logger.LogInfo("Response returned from disableService", sessionId)
+
+	return
+}
+
+// renameService gives the owner's active service a new name. Nothing else about it
+// changes, and members are not notified, a name is not something they are waiting on.
+func renameService(orgCtx *gin.Context, sessionId, ownerId, name string) (err error) {
+	logger.LogInfo("Request received in renameService", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		service, e := lockOwnedService(tx, ownerId)
+		if e != nil {
+			return e
+		}
+
+		return tx.Model(&postgress.PickDropService{}).
+			Where("id = ?", service.ID).
+			Update("name", name).Error
+	})
+
+	logger.LogInfo("Response returned from renameService", sessionId)
 
 	return
 }
@@ -1070,7 +1103,7 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 			return e
 		}
 
-		if e = checkPassengerIsFree(tx, passengerId); e != nil {
+		if e = checkPassengerFreeInService(tx, passengerId, request.ServiceId); e != nil {
 			return e
 		}
 
@@ -1098,39 +1131,57 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 	return
 }
 
-func getPassengerMembership(orgCtx *gin.Context, passengerId string) (data passengerMembershipData, err error) {
+// getPassengerMemberships reads every Pick & Drop service a passenger currently
+// belongs to or is waiting on. A passenger may hold several at once now, so unlike
+// a driver's membership this is a list, most recently requested first.
+func getPassengerMemberships(orgCtx *gin.Context, passengerId string) (data []passengerMembershipData, err error) {
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
-	data.Role = constants.Service_Role_None
 
-	var membership postgress.PickDropPassenger
-	err = db.Where("passenger_id = ?", passengerId).Where("status IN ?", openStatuses).First(&membership).Error
-	if isNotFound(err) {
-		err = nil
-		return
-	}
-	if err != nil {
+	var memberships []postgress.PickDropPassenger
+	if err = db.Where("passenger_id = ?", passengerId).
+		Where("status IN ?", openStatuses).
+		Order("requested_at DESC").
+		Find(&memberships).Error; err != nil {
 		return
 	}
 
-	var details postgress.PickDropServiceDetails
-	if details, err = getServiceDetails(db, membership.ServiceID); err != nil {
-		return
-	}
+	for _, membership := range memberships {
+		details, e := getServiceDetails(db, membership.ServiceID)
+		if e != nil {
+			err = e
+			return
+		}
 
-	data.Role = constants.Service_Role_Passenger
-	data.Service = &details
-	data.Membership = &membership
+		row := membership
+		data = append(data, passengerMembershipData{
+			Role:       constants.Service_Role_Passenger,
+			Service:    &details,
+			Membership: &row,
+		})
+	}
 
 	return
 }
 
-// leaveAsPassenger withdraws a waiting request or leaves a service. A passenger comes
+// endedPassengerStatus is the status a passenger's own membership row ends at: a
+// request still waiting is withdrawn, one already approved is left. The same split
+// EndOpenMemberships does for every open row of a person at once.
+func endedPassengerStatus(current string) string {
+	if current == constants.Membership_Status_Approved {
+		return constants.Membership_Status_Left
+	}
+
+	return constants.Membership_Status_Withdrawn
+}
+
+// leaveAsPassenger withdraws a waiting request or leaves one service, named by
+// serviceId now that a passenger may belong to several at once. A passenger comes
 // off their active shifts automatically and their seats go back to the owner, which
 // is how removing a passenger already worked, so leaving is never blocked.
-func leaveAsPassenger(orgCtx *gin.Context, sessionId, passengerId string) (service postgress.PickDropService, notices []notice, err error) {
+func leaveAsPassenger(orgCtx *gin.Context, sessionId, passengerId, serviceId string) (service postgress.PickDropService, notices []notice, err error) {
 	logger.LogInfo("Request received in leaveAsPassenger", sessionId)
 
 	ctx, cancel := withTimeout(orgCtx)
@@ -1143,7 +1194,11 @@ func leaveAsPassenger(orgCtx *gin.Context, sessionId, passengerId string) (servi
 		}
 
 		var membership postgress.PickDropPassenger
-		if e = forUpdate(tx).Where("passenger_id = ?", passengerId).Where("status IN ?", openStatuses).First(&membership).Error; e != nil {
+		if e = forUpdate(tx).
+			Where("passenger_id = ?", passengerId).
+			Where("service_id = ?", serviceId).
+			Where("status IN ?", openStatuses).
+			First(&membership).Error; e != nil {
 			if isNotFound(e) {
 				return utils.Refuse(constants.Not_Service_Member)
 			}
@@ -1164,7 +1219,16 @@ func leaveAsPassenger(orgCtx *gin.Context, sessionId, passengerId string) (servi
 			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_LEFT, passenger.Name, service.Name)
 		}
 
-		if e = database.EndOpenMemberships(tx, &postgress.PickDropPassenger{}, "passenger_id", passengerId, passengerId); e != nil {
+		// only the membership just located, this one service, is ended: a passenger
+		// may hold others open and leaving one must not touch the rest
+		now := time.Now()
+		if e = tx.Model(&postgress.PickDropPassenger{}).
+			Where("id = ?", membership.ID).
+			Updates(map[string]interface{}{
+				"status":   endedPassengerStatus(membership.Status),
+				"ended_by": passengerId,
+				"ended_at": &now,
+			}).Error; e != nil {
 			return e
 		}
 

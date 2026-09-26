@@ -18,6 +18,11 @@ type EnableServiceResponse struct {
 	ServiceId string `json:"serviceId"`
 }
 
+// RenameServiceRequest is an owner giving their Pick & Drop service a new name.
+type RenameServiceRequest struct {
+	Name string `json:"name"`
+}
+
 // VehicleIdsRequest carries the vehicles an owner adds or a member driver offers.
 type VehicleIdsRequest struct {
 	VehicleIds []string `json:"vehicleIds"`
@@ -127,6 +132,14 @@ type PassengerMembershipResponse struct {
 	Role       string          `json:"role"`
 	Service    *ServiceSummary `json:"service"`
 	Membership *MembershipInfo `json:"membership,omitempty"`
+}
+
+// PassengerMembershipsResponse is every Pick & Drop service the caller belongs to or
+// is waiting on. A passenger may hold several now, so this is a list where the
+// single membership object used to be, most recently requested first, and an empty
+// list rather than a "none" role when there are none.
+type PassengerMembershipsResponse struct {
+	Memberships []PassengerMembershipResponse `json:"memberships"`
 }
 
 // ServiceSearchItem is a service as it looks to somebody deciding whether to ask to
