@@ -229,8 +229,9 @@ func ParseAvailabilityFilter(days, startDate, endDate, startTime, endTime, exclu
 	return
 }
 
-// ValidateAdvertisement checks an advertisement and cleans it in place: trimmed text,
-// times as HH:MM and every location inside the advertised hours.
+// ValidateAdvertisement checks an advertisement and cleans it in place: trimmed text
+// and the overall hours as HH:MM. Its stops are a preview of the route for interested
+// passengers, not a schedule, so they carry no time of their own.
 func ValidateAdvertisement(request *AdvertisementRequest) (err error) {
 	request.Title = strings.TrimSpace(request.Title)
 	request.Description = strings.TrimSpace(request.Description)
@@ -269,14 +270,8 @@ func ValidateAdvertisement(request *AdvertisementRequest) (err error) {
 		return fmt.Errorf(constants.Invalid_Data, "end time, it has to be after the start time")
 	}
 
-	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Advertisement_Locations_Min_Len, constants.Advertisement_Locations_Max_Len); err != nil {
+	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Advertisement_Locations_Min_Len, constants.Advertisement_Locations_Max_Len, false); err != nil {
 		return
-	}
-
-	first := request.Locations[0].Time
-	last := request.Locations[len(request.Locations)-1].Time
-	if first < request.StartTime || last > request.EndTime {
-		return fmt.Errorf("every location has to be reached between the start time %s and the end time %s", request.StartTime, request.EndTime)
 	}
 
 	return nil

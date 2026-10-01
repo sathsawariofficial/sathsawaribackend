@@ -183,7 +183,7 @@ func ValidateAvailability(request *AvailabilityRequest) error {
 			continue
 		}
 
-		cleaned, err := utils.ValidateRouteLocations(day.Locations, 1, constants.Availability_Locations_Max_Len)
+		cleaned, err := utils.ValidateRouteLocations(day.Locations, 1, constants.Availability_Locations_Max_Len, true)
 		if err != nil {
 			return fmt.Errorf("day %d: %s", day.DayOfWeek, err.Error())
 		}

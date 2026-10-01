@@ -640,6 +640,22 @@ func migrateIdentityToUsers(db *gorm.DB) error {
 				continue
 			}
 
+			legacyExists, err := hasTable("legacy_" + table)
+			if err != nil {
+				return err
+			}
+
+			if legacyExists {
+				// a previous run already renamed this table away and folded its rows
+				// into users/roles/profiles; what's here now is a same-named table
+				// AutoMigrate recreated empty (e.g. another branch run against this
+				// database), so it's dropped rather than fought over for the rename
+				if err := tx.Exec(fmt.Sprintf(`DROP TABLE %s`, pq.QuoteIdentifier(table))).Error; err != nil {
+					return err
+				}
+				continue
+			}
+
 			if err := tx.Exec(fmt.Sprintf(`ALTER TABLE %s RENAME TO %s`,
 				pq.QuoteIdentifier(table), pq.QuoteIdentifier("legacy_"+table))).Error; err != nil {
 				return err

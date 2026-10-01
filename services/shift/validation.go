@@ -97,7 +97,7 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 		return
 	}
 
-	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len); err != nil {
+	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len, true); err != nil {
 		return
 	}
 
@@ -153,7 +153,7 @@ func ValidateUpdateShift(request *UpdateShiftRequest) (err error) {
 	}
 
 	if request.Locations != nil {
-		if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len); err != nil {
+		if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len, true); err != nil {
 			return
 		}
 	}
@@ -272,7 +272,7 @@ func ValidateShiftRequest(request *ShiftRequestInput) (err error) {
 		return fmt.Errorf("length of the note should not be more than %v characters", constants.Description_Max_Len)
 	}
 
-	request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Request_Locations_Min_Len, constants.Shift_Request_Locations_Max_Len)
+	request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Request_Locations_Min_Len, constants.Shift_Request_Locations_Max_Len, true)
 
 	return
 }

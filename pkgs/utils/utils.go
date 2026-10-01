@@ -565,9 +565,11 @@ func ParseDaysOfWeekQuery(value string) (days []int, err error) {
 }
 
 // ValidateRouteLocations checks an ordered route and hands it back cleaned: names
-// trimmed and every time as HH:MM. Each place has to be reached after the one before
-// it, a route is driven in order.
-func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int) ([]RouteLocation, error) {
+// trimmed. When requireTime asks for it, every time is checked as HH:MM and each
+// place has to be reached after the one before it, a route is driven in order.
+// A route that does not require time (an advertisement's stops, shown to passengers
+// only as a preview of the route) carries no time at all.
+func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int, requireTime bool) ([]RouteLocation, error) {
 	if len(locations) < minLen {
 		return nil, fmt.Errorf("at least %d location(s) are required", minLen)
 	}
@@ -593,15 +595,19 @@ func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int) ([]Ro
 			return nil, fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("coordinates of location %d", index+1))
 		}
 
-		clock, err := NormalizeClock(location.Time)
-		if err != nil {
-			return nil, fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("time of location %d, use HH:MM", index+1))
-		}
+		clock := ""
+		if requireTime {
+			var err error
+			clock, err = NormalizeClock(location.Time)
+			if err != nil {
+				return nil, fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("time of location %d, use HH:MM", index+1))
+			}
 
-		if previous != "" && clock <= previous {
-			return nil, fmt.Errorf("location %d has to be reached after location %d", index+1, index)
+			if previous != "" && clock <= previous {
+				return nil, fmt.Errorf("location %d has to be reached after location %d", index+1, index)
+			}
+			previous = clock
 		}
-		previous = clock
 
 		cleaned = append(cleaned, RouteLocation{
 			Location: name,

@@ -298,8 +298,9 @@ type AvailablePassengersResponse struct {
 	Passengers []AvailablePassengerItem `json:"passengers"`
 }
 
-// AdvertisementRequest is a route an owner puts out for passengers to find. Every
-// location has to be reached between the start and the end time.
+// AdvertisementRequest is a route an owner puts out for passengers to find. Its
+// locations are a preview of the route only, carrying no time of their own; the
+// start and end time describe the advertisement as a whole.
 type AdvertisementRequest struct {
 	Title       string                `json:"title"`
 	Description string                `json:"description"`
