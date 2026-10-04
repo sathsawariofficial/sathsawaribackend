@@ -160,6 +160,7 @@ func main() {
 				// the driving side of the account: the vehicle, the rating and the pin.
 				// The person themselves is read through /user/info.
 				driverProtected.GET("/info", driver.DriverProfileInfoHandler)
+				driverProtected.GET("/ratings", driver.GetDriverRatingsHandler)
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
 				driverProtected.POST("/pin/reset", driver.ChangePinHandler)
 				driverProtected.POST("/seat/book", driver.BookSeatHandler)
@@ -271,6 +272,10 @@ func main() {
 				passengerProtected.GET("/shift/attendance", shift.GetPassengerAttendanceHandler)
 				passengerProtected.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
 				passengerProtected.GET("/shift/history", shift.GetTravelHistoryHandler)
+
+				// rating the driver of a ride they booked, or of a shift trip they travelled
+				passengerProtected.POST("/ride/rating", passenger.RateRideHandler)
+				passengerProtected.POST("/shift/rating", shift.RateShiftTripHandler)
 
 				// the requirements they put out for owners to find
 				passengerProtected.POST("/shift/request", shift.CreateShiftRequestHandler)

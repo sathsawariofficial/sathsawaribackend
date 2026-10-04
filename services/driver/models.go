@@ -1,5 +1,7 @@
 package driver
 
+import "time"
+
 // VehicleRegistrationRequest carries the seating details a fleet needs. They stay
 // optional so a carpool only vehicle can still be registered without them, but a
 // vehicle cannot join a group until it says how many seats it has.
@@ -118,4 +120,23 @@ type NotificationSettingsRequest struct {
 type NotificationSettingsResponse struct {
 	Enabled bool     `json:"enabled"`
 	Places  []string `json:"places"`
+}
+
+// RatingItem is one review a driver received. It says what the trip was and what was
+// said, never who said it.
+type RatingItem struct {
+	Id        string    `json:"id"`
+	Source    string    `json:"source"`
+	Rating    int       `json:"rating"`
+	Comment   string    `json:"comment"`
+	TripName  string    `json:"tripName"`
+	TripDate  string    `json:"tripDate"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type DriverRatingsResponse struct {
+	Rating     string       `json:"rating"`
+	Votes      int          `json:"votes"`
+	TotalPages int          `json:"totalPages"`
+	Ratings    []RatingItem `json:"ratings"`
 }

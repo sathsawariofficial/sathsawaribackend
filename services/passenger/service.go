@@ -234,3 +234,43 @@ func GetAvailability(ctx *gin.Context, sessionId, passengerId string) (serviceId
 
 	return
 }
+
+// RateRide lets a passenger rate the driver of a ride they booked a seat on, once the
+// ride has started. Ride seats are booked by phone number, so the passenger is matched
+// to their booking by the number on their account.
+func RateRide(ctx *gin.Context, sessionId, passengerId string, request RateRideRequest) (resp RateRideResponse, err error) {
+	logger.LogInfo("Request received in RateRide", sessionId)
+
+	passenger, err := database.GetActivePassengerById(ctx, passengerId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get passenger error: "+err.Error())
+		err = errors.New(constants.Passenger_Not_Found)
+		return
+	}
+
+	driverId, err := checkRideRateable(ctx, request.RideId, passenger.Mobile)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "rate the driver"))
+		return
+	}
+
+	rating := postgress.DriverRating{
+		ID:          database.GenerateUUID(),
+		DriverID:    driverId,
+		PassengerID: passengerId,
+		Source:      constants.Rating_Source_Ride,
+		TripID:      request.RideId,
+		Rating:      request.Rating,
+		Comment:     request.Comment,
+	}
+	if err = database.SaveDriverRating(ctx, &rating); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "rate the driver"))
+		return
+	}
+
+	resp = RateRideResponse{RideId: request.RideId, Rating: request.Rating}
+
+	logger.LogInfo("Response returned from RateRide", sessionId)
+
+	return
+}

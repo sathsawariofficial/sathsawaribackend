@@ -66,6 +66,7 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&Vehicle{},
 		&Ride{},
 		&PassengerRating{},
+		&DriverRating{},
 		&ApprochInfo{},
 		&RideTemplate{},
 		&UserFCM{},

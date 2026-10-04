@@ -1996,12 +1996,49 @@ func getTravelHistory(orgCtx *gin.Context, passengerId string, page int) (trips 
 			shift_attendances.location_sequence,
 			shift_attendances.location,
 			shift_attendances.location_time,
-			shift_attendances.status
+			shift_attendances.status,
+			COALESCE(driver_ratings.rating, 0) AS my_rating
 		`).
+		Joins(`LEFT JOIN driver_ratings ON driver_ratings.trip_id = shift_occurrences.id
+			AND driver_ratings.source = ? AND driver_ratings.passenger_id = shift_attendances.passenger_id`, constants.Rating_Source_Shift).
 		Order("shift_occurrences.starts_at DESC").
 		Limit(limit).
 		Offset(offset).
 		Find(&trips).Error
+
+	return
+}
+
+// checkTripRateable returns the occurrence of the shift on that date when the passenger
+// was on it and travelled, and it has started, and refuses otherwise. The occurrence
+// is read rather than the shift, so a trip stays rateable after its shift is deleted.
+func checkTripRateable(orgCtx *gin.Context, passengerId, shiftId, date string) (occurrence postgress.ShiftOccurrence, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if err = db.Where("shift_id = ?", shiftId).Where("occurrence_date = ?", date).First(&occurrence).Error; err != nil {
+		if isNotFound(err) {
+			return occurrence, utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, date))
+		}
+		return
+	}
+
+	if occurrence.StartsAt > database.BusinessNowMinute() {
+		return occurrence, utils.Refuse(constants.Rating_Trip_Not_Started)
+	}
+
+	var attendance postgress.ShiftAttendance
+	if err = db.Where("occurrence_id = ?", occurrence.ID).Where("passenger_id = ?", passengerId).First(&attendance).Error; err != nil {
+		if isNotFound(err) {
+			return occurrence, utils.Refuse(constants.Not_Shift_Passenger)
+		}
+		return
+	}
+	if attendance.Status != constants.Attendance_Present {
+		return occurrence, utils.Refuse(constants.Rating_Not_Travelled)
+	}
 
 	return
 }

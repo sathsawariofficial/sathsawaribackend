@@ -8,6 +8,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1830,4 +1831,62 @@ func GetPlaceAlertRecipients(orgCtx context.Context, userType string, places []s
 
 	err = query.Scan(&recipients).Error
 	return
+}
+
+////////////////////////////// DRIVER RATING //////////////////////////////
+
+// SaveDriverRating records what a passenger said about one trip and folds it into the
+// driver's average, together, so the average is never out of step with the ratings.
+// The driver's profile row is locked first: two passengers rating the same driver at
+// once would otherwise both read the old average and one of them would be lost, and
+// the same lock is what makes the already-rated check safe against a double tap.
+//
+// The average carries on from whatever was there before this table existed, which is
+// why it is moved by one vote rather than recomputed from the ratings.
+func SaveDriverRating(orgCtx *gin.Context, rating *postgress.DriverRating) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	return DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var profile postgress.DriverProfile
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ?", rating.DriverID).
+			First(&profile).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return constants.Refuse(constants.Rating_Driver_Gone)
+			}
+			return err
+		}
+
+		var given int64
+		if err := tx.Model(&postgress.DriverRating{}).
+			Where("passenger_id = ?", rating.PassengerID).
+			Where("source = ?", rating.Source).
+			Where("trip_id = ?", rating.TripID).
+			Count(&given).Error; err != nil {
+			return err
+		}
+		if given > 0 {
+			return constants.Refuse(constants.Rating_Already_Given)
+		}
+
+		if err := tx.Create(rating).Error; err != nil {
+			return err
+		}
+
+		votes := 0
+		if parsed, err := strconv.Atoi(profile.NumberOfVotes); err == nil && parsed > 0 {
+			votes = parsed
+		}
+		average, _ := strconv.ParseFloat(profile.Rating, 64)
+		average = (average*float64(votes) + float64(rating.Rating)) / float64(votes+1)
+
+		return tx.Model(&postgress.DriverProfile{}).
+			Where("user_id = ?", rating.DriverID).
+			Updates(map[string]interface{}{
+				"rating":          fmt.Sprintf("%.2f", average),
+				"number_of_votes": strconv.Itoa(votes + 1),
+				"updated_at":      time.Now(),
+			}).Error
+	})
 }

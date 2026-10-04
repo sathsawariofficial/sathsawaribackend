@@ -223,6 +223,18 @@ func ValidateMarkAttendance(request *MarkAttendanceRequest) error {
 	return nil
 }
 
+func ValidateRateShiftTrip(request *RateShiftTripRequest) error {
+	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if err := validateDate(&request.Date, "Date"); err != nil {
+		return err
+	}
+
+	return utils.ValidateDriverRating(request.Rating, &request.Comment)
+}
+
 func ValidateDriverLocation(request *DriverLocationRequest) error {
 	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
 		return err

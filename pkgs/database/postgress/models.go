@@ -300,6 +300,34 @@ type PassengerRating struct {
 	CreatedAt             time.Time `json:"created_at"`
 }
 
+// DriverRating is what one passenger said about one driver after one trip. A trip is
+// a ride or one day of a shift (its occurrence), and a passenger rates it once, which
+// the unique index enforces. It is kept beside the average on DriverProfile so that
+// what the average was made of can still be read, and so a driver's reviews can be
+// shown. The comment is optional.
+type DriverRating struct {
+	ID          string    `json:"id" gorm:"primary_key"`
+	DriverID    string    `json:"driver_id" gorm:"index;not null"`
+	PassengerID string    `json:"passenger_id" gorm:"uniqueIndex:idx_driver_ratings_trip;not null"`
+	Source      string    `json:"source" gorm:"uniqueIndex:idx_driver_ratings_trip;not null"`
+	TripID      string    `json:"trip_id" gorm:"uniqueIndex:idx_driver_ratings_trip;not null"`
+	ShiftID     string    `json:"shift_id"`
+	Rating      int       `json:"rating" gorm:"not null"`
+	Comment     string    `json:"comment"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// DriverRatingDetails is one review as the driver reads it, without who wrote it.
+type DriverRatingDetails struct {
+	ID        string    `json:"id"`
+	Source    string    `json:"source"`
+	Rating    int       `json:"rating"`
+	Comment   string    `json:"comment"`
+	TripDate  string    `json:"trip_date"`
+	TripName  string    `json:"trip_name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type DriverDetails struct {
 	ID           string `json:"id"`
 	VehicleID    string `json:"vehicleId"`
@@ -1015,6 +1043,8 @@ type TravelHistoryDetails struct {
 	Location         string `json:"location"`
 	LocationTime     string `json:"location_time"`
 	Status           string `json:"status"`
+	// what the passenger rated the driver of this trip, 0 while they have not
+	MyRating int `json:"my_rating"`
 }
 
 type ShiftRequestDetails struct {

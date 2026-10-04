@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -776,4 +777,19 @@ func NotifyPlaceSubscribers(sessionId string, userType string, notificationType 
 	wg.Wait()
 
 	logger.LogInfo(fmt.Sprintf("place alert %s sent to %d device(s), %d failed", notificationType, len(notified), failed.Load()), sessionId)
+}
+
+// ValidateDriverRating checks the stars and tidies the comment a passenger gives a
+// driver, for rides and shift trips alike. The comment may be left empty.
+func ValidateDriverRating(rating int, comment *string) error {
+	if rating < constants.Rating_Min_Value || rating > constants.Rating_Max_Value {
+		return fmt.Errorf("rating should be between %v and %v", constants.Rating_Min_Value, constants.Rating_Max_Value)
+	}
+
+	*comment = strings.TrimSpace(*comment)
+	if utf8.RuneCountInString(*comment) > constants.Rating_Comment_Max_Len {
+		return fmt.Errorf("length of the comment should not exceed %v characters", constants.Rating_Comment_Max_Len)
+	}
+
+	return nil
 }

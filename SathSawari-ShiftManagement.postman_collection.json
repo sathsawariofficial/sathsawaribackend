@@ -6847,7 +6847,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441\n        }\n    ]\n}",
+              "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:45\"\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135,\n            \"time\": \"07:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"08:00\"\n        }\n    ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6876,7 +6876,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441\n        }\n    ]\n}",
+                  "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:45\"\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135,\n            \"time\": \"07:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"08:00\"\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -6915,7 +6915,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"DHA to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441\n        }\n    ]\n}",
+                  "raw": "{\n    \"title\": \"DHA to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135,\n            \"time\": \"07:00\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"08:00\"\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -6954,7 +6954,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"One too many\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441\n        }\n    ]\n}",
+                  "raw": "{\n    \"title\": \"One too many\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:45\"\n        },\n        {\n            \"location\": \"DHA Phase 2\",\n            \"lat\": 33.535,\n            \"lng\": 73.135,\n            \"time\": \"07:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"08:00\"\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -6993,7 +6993,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951\n        }\n    ]\n}",
+                  "raw": "{\n    \"title\": \"Bahria to F-8 school run\",\n    \"description\": \"Morning pick up in an AC van\",\n    \"fare\": 6000,\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startTime\": \"06:30\",\n    \"endTime\": \"08:30\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:31\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:32\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:33\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:34\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:35\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:36\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:37\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:38\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:39\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:40\"\n        },\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"06:41\"\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -7102,7 +7102,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"advertisementCount\": 2,\n        \"advertisementLimit\": 2,\n        \"advertisements\": [\n            {\n                \"id\": \"04eee208-dd54-48dc-8b98-117e03680622\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"DHA to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.033213+05:00\"\n            },\n            {\n                \"id\": \"948116f5-a459-4bd8-a142-acd95cfde940\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"Bahria to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"Bahria Town Phase 4\",\n                        \"lat\": 33.5121,\n                        \"lng\": 73.0951,\n                        \"time\": \"\"\n                    },\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.030028+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"advertisementCount\": 2,\n        \"advertisementLimit\": 2,\n        \"advertisements\": [\n            {\n                \"id\": \"04eee208-dd54-48dc-8b98-117e03680622\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"DHA to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"07:00\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"08:00\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.033213+05:00\"\n            },\n            {\n                \"id\": \"948116f5-a459-4bd8-a142-acd95cfde940\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"Bahria to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"Bahria Town Phase 4\",\n                        \"lat\": 33.5121,\n                        \"lng\": 73.0951,\n                        \"time\": \"06:45\"\n                    },\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"07:10\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"08:00\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.030028+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -8349,7 +8349,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"advertisements\": [\n            {\n                \"id\": \"948116f5-a459-4bd8-a142-acd95cfde940\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"Bahria to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"Bahria Town Phase 4\",\n                        \"lat\": 33.5121,\n                        \"lng\": 73.0951,\n                        \"time\": \"\"\n                    },\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.030028+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"advertisements\": [\n            {\n                \"id\": \"948116f5-a459-4bd8-a142-acd95cfde940\",\n                \"serviceId\": \"bbee98dc-d72d-4b0c-af64-b29b48b84ce6\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"ownerName\": \"Owner Driver\",\n                \"ownerMobile\": \"+923401818161\",\n                \"title\": \"Bahria to F-8 school run\",\n                \"description\": \"Morning pick up in an AC van\",\n                \"fare\": 6000,\n                \"daysOfWeek\": [\n                    1,\n                    2,\n                    3,\n                    4,\n                    5\n                ],\n                \"startTime\": \"06:30\",\n                \"endTime\": \"08:30\",\n                \"vehicleCount\": 1,\n                \"locations\": [\n                    {\n                        \"location\": \"Bahria Town Phase 4\",\n                        \"lat\": 33.5121,\n                        \"lng\": 73.0951,\n                        \"time\": \"06:45\"\n                    },\n                    {\n                        \"location\": \"DHA Phase 2\",\n                        \"lat\": 33.535,\n                        \"lng\": 73.135,\n                        \"time\": \"07:10\"\n                    },\n                    {\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"08:00\"\n                    }\n                ],\n                \"createdAt\": \"2026-09-26T18:18:18.030028+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -9958,7 +9958,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        2\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
+              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        1\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -12932,6 +12932,239 @@
               ],
               "cookie": [],
               "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"trips\": [\n            {\n                \"occurrenceId\": \"552a7981-bae9-4d26-8e40-072d10739318\",\n                \"shiftId\": \"1b833f9d-e7b4-49ec-ae33-8acbc3b34850\",\n                \"shiftName\": \"PD-181816B\",\n                \"serviceName\": \"Islamabad School Run 181816\",\n                \"date\": \"2026-09-26\",\n                \"startTime\": \"18:20\",\n                \"endTime\": \"18:21\",\n                \"driverName\": \"Second Driver\",\n                \"driverMobile\": \"+923401818162\",\n                \"vehicleNumber\": \"PD-181816B\",\n                \"route\": [\n                    {\n                        \"sequence\": 1,\n                        \"location\": \"Gulberg Greens\",\n                        \"lat\": 33.618,\n                        \"lng\": 73.156,\n                        \"time\": \"18:20\"\n                    },\n                    {\n                        \"sequence\": 2,\n                        \"location\": \"Roots School F-8\",\n                        \"lat\": 33.7101,\n                        \"lng\": 73.0441,\n                        \"time\": \"18:21\"\n                    }\n                ],\n                \"myStop\": {\n                    \"passengerId\": \"\",\n                    \"passengerName\": \"\",\n                    \"locationSequence\": 1,\n                    \"location\": \"Gulberg Greens\",\n                    \"time\": \"18:20\"\n                },\n                \"attendance\": \"present\"\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Travel history with myRating",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/shift/history",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "shift",
+                    "history"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"trips\": [\n            {\n                \"occurrenceId\": \"occ_past\",\n                \"shiftId\": \"shift1\",\n                \"shiftName\": \"PD-123A\",\n                \"serviceName\": \"\",\n                \"date\": \"2026-10-01\",\n                \"startTime\": \"08:00\",\n                \"endTime\": \"09:00\",\n                \"driverName\": \"\",\n                \"driverMobile\": \"\",\n                \"vehicleNumber\": \"\",\n                \"route\": [],\n                \"myStop\": {\n                    \"passengerId\": \"\",\n                    \"passengerName\": \"\",\n                    \"locationSequence\": 0,\n                    \"location\": \"\",\n                    \"time\": \"\"\n                },\n                \"attendance\": \"present\",\n                \"myRating\": 2\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Rate Shift Trip Driver",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/passenger/shift/rating",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "passenger",
+                "shift",
+                "rating"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"shiftId\": \"{{shift_id}}\",\n    \"date\": \"{{trip_date}}\",\n    \"rating\": 4,\n    \"comment\": \"Always on time\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Rates the driver who drove one day of a shift, 1 to 5 stars with an optional comment of up to 300 characters. The trip must have started and the caller must have travelled on it, a passenger who marked themselves absent cannot rate it. It is the driver of that day who is rated, whoever the shift's driver is now, and a trip is rated once. The rating moves the driver's average, the same one shown on their profile, and the driver reads it in My Ratings. Set the collection variable trip_date to a date the shift has already run.\n\nTravel History carries myRating for each trip, 0 while it is unrated, so the app knows which trips to offer a rating for."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Rate the driver of a shift trip",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/shift/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "shift",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"shiftId\": \"shift1\",\n    \"date\": \"2026-10-01\",\n    \"rating\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Rating added successfully\",\n    \"data\": {\n        \"shiftId\": \"shift1\",\n        \"date\": \"2026-10-01\",\n        \"rating\": 2\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate the same shift trip twice (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/shift/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "shift",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"shiftId\": \"shift1\",\n    \"date\": \"2026-10-01\",\n    \"rating\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"You have already rated the driver of this trip\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate a shift trip you were absent from (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/shift/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "shift",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"shiftId\": \"shift1\",\n    \"date\": \"2026-10-01\",\n    \"rating\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"Only a passenger who travelled on this trip can rate its driver\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate a shift trip that has not started (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/shift/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "shift",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"shiftId\": \"shift1\",\n    \"date\": \"2026-10-05\",\n    \"rating\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"A trip can only be rated once it has started\",\n    \"data\": null\n}"
             }
           ]
         },
@@ -13397,6 +13630,316 @@
     {
       "name": "8 \u00b7 Ride Share",
       "item": [
+        {
+          "name": "Rate Ride Driver",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "passenger",
+                "ride",
+                "rating"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"rideId\": \"{{ride_id}}\",\n    \"rating\": 4,\n    \"comment\": \"Smooth ride\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Rates the driver of a ride the caller booked a seat on, 1 to 5 stars with an optional comment of up to 300 characters. Seats are booked by phone number, so the booking is matched to the number on the caller's account. The ride must have started, and a ride is rated once. The rating moves the driver's average and is read in My Ratings. Shift trips are rated with Rate Shift Trip Driver.\n\nThe older public POST /driver/rate is still there for the apps that use it."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Rate the driver of a ride",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "ride",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"rideId\": \"ride_past\",\n    \"rating\": 4,\n    \"comment\": \"  Smooth ride  \"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Rating added successfully\",\n    \"data\": {\n        \"rideId\": \"ride_past\",\n        \"rating\": 4\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate the same ride twice (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "ride",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"rideId\": \"ride_past\",\n    \"rating\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"You have already rated the driver of this trip\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate a ride with 6 stars (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "ride",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"rideId\": \"ride_past\",\n    \"rating\": 6\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"rating should be between 1 and 5\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate a ride that has not started (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "ride",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"rideId\": \"ride_future\",\n    \"rating\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"A trip can only be rated once it has started\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Rate a ride you did not book (refused)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/passenger/ride/rating",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "passenger",
+                    "ride",
+                    "rating"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"rideId\": \"ride_past\",\n    \"rating\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"You did not book a seat on this ride\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "My Ratings",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/driver/ratings?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "driver",
+                "ratings"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "The driver's average and number of votes, and the reviews it is made of, newest first: rating, comment, and what the trip was, a ride's route or a shift's name, with its date and source ride or shift. Who rated is never shown. The average also counts votes from before reviews were kept, so votes can be higher than the reviews listed."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Driver reads their ratings",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/driver/ratings",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "driver",
+                    "ratings"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"rating\": \"3.00\",\n        \"votes\": 2,\n        \"totalPages\": 1,\n        \"ratings\": [\n            {\n                \"id\": \"87a536cc-8d99-4355-9479-1b51892a0184\",\n                \"source\": \"shift\",\n                \"rating\": 2,\n                \"comment\": \"\",\n                \"tripName\": \"PD-123A\",\n                \"tripDate\": \"2026-10-01\",\n                \"createdAt\": \"2026-10-02T14:12:50.154061+05:00\"\n            },\n            {\n                \"id\": \"50ef9aa0-9257-465b-8733-e92fa07e102c\",\n                \"source\": \"ride\",\n                \"rating\": 4,\n                \"comment\": \"Smooth ride\",\n                \"tripName\": \"Bahria to DHA\",\n                \"tripDate\": \"2026-10-02\",\n                \"createdAt\": \"2026-10-02T14:12:50.101434+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
         {
           "name": "Driver Follows Places",
           "request": {
@@ -18379,17 +18922,22 @@
     },
     {
       "key": "start_date",
-      "value": "2026-09-28",
+      "value": "2026-10-04",
       "type": "string"
     },
     {
       "key": "end_date",
-      "value": "2026-10-12",
+      "value": "2026-10-18",
       "type": "string"
     },
     {
       "key": "ride_date",
-      "value": "2026-10-06",
+      "value": "2026-10-12",
+      "type": "string"
+    },
+    {
+      "key": "trip_date",
+      "value": "2026-10-01",
       "type": "string"
     }
   ]

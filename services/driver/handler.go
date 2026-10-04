@@ -595,3 +595,39 @@ func GetNotificationSettingsHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, settingsResp)
 }
+
+// the reviews the calling driver received from passengers
+func GetDriverRatingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetDriverRatingsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetDriverRatings(ctx, sessionId, driverId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get ratings error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetDriverRatingsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data:    resp,
+	})
+}

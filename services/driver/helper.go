@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func mapVehicleData(request VehicleRegistrationRequest, driverId string) postgress.Vehicle {
@@ -714,4 +715,40 @@ func mapNotificationSetting(driverId string, request NotificationSettingsRequest
 		Enabled:  request.Enabled,
 		Places:   request.Places,
 	}
+}
+
+// getDriverRatings reads one page of the reviews a driver received, newest first, with
+// the ride's route or the shift's name to say what each was for.
+func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings []postgress.DriverRatingDetails, totalRows int64, err error) {
+	limit := configuration.ConfigurationData.PageSize
+	offset := (page - 1) * limit
+
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).
+		Table("driver_ratings").
+		Joins("LEFT JOIN rides ON driver_ratings.source = ? AND rides.id = driver_ratings.trip_id", constants.Rating_Source_Ride).
+		Joins("LEFT JOIN shift_occurrences ON driver_ratings.source = ? AND shift_occurrences.id = driver_ratings.trip_id", constants.Rating_Source_Shift).
+		Where("driver_ratings.driver_id = ?", driverId)
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Select(`
+			driver_ratings.id,
+			driver_ratings.source,
+			driver_ratings.rating,
+			driver_ratings.comment,
+			driver_ratings.created_at,
+			COALESCE(shift_occurrences.shift_name, rides.start_location || ' to ' || rides.end_location, '') AS trip_name,
+			COALESCE(shift_occurrences.occurrence_date, SUBSTRING(rides.start_datetime FROM 1 FOR 10), '') AS trip_date
+		`).
+		Order("driver_ratings.created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&ratings).Error
+
+	return
 }

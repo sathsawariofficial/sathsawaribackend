@@ -287,3 +287,39 @@ func getAvailability(orgCtx *gin.Context, passengerId string) (days []postgress.
 
 	return
 }
+
+// checkRideRateable returns the driver of the ride when this passenger booked a seat
+// on it and it has started, and refuses otherwise.
+func checkRideRateable(orgCtx *gin.Context, rideId, mobile string) (driverId string, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	var ride postgress.Ride
+	if err = database.DatabaseConn.Postgres.WithContext(ctx).Where("id = ?", rideId).First(&ride).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", constants.Refuse(fmt.Sprintf(constants.Not_Found, "ride"))
+		}
+		return
+	}
+
+	var booked int64
+	if err = database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.RideBooking{}).
+		Where("ride_id = ?", rideId).
+		Where("mobile_number = ?", mobile).
+		Count(&booked).Error; err != nil {
+		return
+	}
+	if booked == 0 {
+		return "", constants.Refuse(constants.Rating_Not_On_Ride)
+	}
+
+	start, err := time.ParseInLocation(constants.DateTimeLayout, ride.StartDatetime, constants.Business_Location)
+	if err != nil {
+		return
+	}
+	if start.After(time.Now()) {
+		return "", constants.Refuse(constants.Rating_Trip_Not_Started)
+	}
+
+	return ride.DriverID, nil
+}

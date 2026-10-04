@@ -838,3 +838,44 @@ func GetTravelHistoryHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
+
+// a passenger rates the driver of one day of a shift they travelled on
+func RateShiftTripHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RateShiftTripHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+
+	var request RateShiftTripRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: constants.General_Error,
+		})
+		return
+	}
+
+	if err := ValidateRateShiftTrip(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := RateShiftTrip(ctx, sessionId, passengerId, request)
+	if err != nil {
+		logger.LogError(sessionId, "rate shift trip error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RateShiftTripHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Added_Successfully, "Rating"), resp))
+}

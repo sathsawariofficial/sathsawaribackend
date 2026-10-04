@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
+	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 
@@ -368,6 +369,40 @@ func MarkAttendance(ctx *gin.Context, sessionId, passengerId string, request Mar
 	}
 
 	logger.LogInfo("Response returned from MarkAttendance", sessionId)
+
+	return
+}
+
+// RateShiftTrip lets a passenger rate the driver who drove them on one day of a shift.
+// The driver is the one frozen on that day's occurrence, so a trip is rated for who
+// actually drove it even if the shift has changed hands since.
+func RateShiftTrip(ctx *gin.Context, sessionId, passengerId string, request RateShiftTripRequest) (resp RateShiftTripResponse, err error) {
+	logger.LogInfo("Request received in RateShiftTrip", sessionId)
+
+	occurrence, err := checkTripRateable(ctx, passengerId, request.ShiftId, request.Date)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "rate the driver"))
+		return
+	}
+
+	rating := postgress.DriverRating{
+		ID:          database.GenerateUUID(),
+		DriverID:    occurrence.DriverID,
+		PassengerID: passengerId,
+		Source:      constants.Rating_Source_Shift,
+		TripID:      occurrence.ID,
+		ShiftID:     occurrence.ShiftID,
+		Rating:      request.Rating,
+		Comment:     request.Comment,
+	}
+	if err = database.SaveDriverRating(ctx, &rating); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "rate the driver"))
+		return
+	}
+
+	resp = RateShiftTripResponse{ShiftId: request.ShiftId, Date: request.Date, Rating: request.Rating}
+
+	logger.LogInfo("Response returned from RateShiftTrip", sessionId)
 
 	return
 }

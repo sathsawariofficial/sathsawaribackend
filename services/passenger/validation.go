@@ -221,3 +221,11 @@ func ValidateDeviceId(deviceId string) error {
 
 	return nil
 }
+
+func ValidateRateRide(request *RateRideRequest) error {
+	if !utils.PKValidation(request.RideId) {
+		return fmt.Errorf(constants.Invalid_Data, "ride id")
+	}
+
+	return utils.ValidateDriverRating(request.Rating, &request.Comment)
+}

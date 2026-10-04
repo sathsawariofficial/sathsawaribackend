@@ -231,6 +231,21 @@ type MarkAttendanceResponse struct {
 	Changed bool   `json:"changed"`
 }
 
+// RateShiftTripRequest is what a passenger who travelled on one day of a shift says
+// about the driver of that day.
+type RateShiftTripRequest struct {
+	ShiftId string `json:"shiftId"`
+	Date    string `json:"date"`
+	Rating  int    `json:"rating"`
+	Comment string `json:"comment"`
+}
+
+type RateShiftTripResponse struct {
+	ShiftId string `json:"shiftId"`
+	Date    string `json:"date"`
+	Rating  int    `json:"rating"`
+}
+
 // DriverLocationRequest is what a driver tells the passengers of today's trip, a
 // message, a place, or both.
 type DriverLocationRequest struct {
@@ -261,6 +276,8 @@ type TravelHistoryItem struct {
 	Route         []ShiftLocationDetail `json:"route"`
 	MyStop        ShiftPassengerDetail  `json:"myStop"`
 	Attendance    string                `json:"attendance"`
+	// what the passenger rated the driver of this trip, 0 while they have not
+	MyRating int `json:"myRating"`
 }
 
 type TravelHistoryResponse struct {

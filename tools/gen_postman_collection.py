@@ -767,7 +767,20 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
     req("Travel History", "GET", "/api/v1/passenger/shift/history", "passenger_session",
         query=[q("page", "1")],
         desc="Every trip that started, with the driver, vehicle and route of that day. It outlives leaving and deleted shifts.",
-        examples=["Travel history", "Travel history after the shift was deleted"]),
+        examples=["Travel history", "Travel history after the shift was deleted", "Travel history with myRating"]),
+
+    req("Rate Shift Trip Driver", "POST", "/api/v1/passenger/shift/rating", "passenger_session",
+        body={"shiftId": "{{shift_id}}", "date": "{{trip_date}}", "rating": 4, "comment": "Always on time"},
+        desc=("Rates the driver who drove one day of a shift, 1 to 5 stars with an optional comment of up to 300 "
+              "characters. The trip must have started and the caller must have travelled on it, a passenger who "
+              "marked themselves absent cannot rate it. It is the driver of that day who is rated, whoever the "
+              "shift's driver is now, and a trip is rated once. The rating moves the driver's average, the same "
+              "one shown on their profile, and the driver reads it in My Ratings. Set the collection variable "
+              "trip_date to a date the shift has already run.\n\n"
+              "Travel History carries myRating for each trip, 0 while it is unrated, so the app knows which "
+              "trips to offer a rating for."),
+        examples=["Rate the driver of a shift trip", "Rate the same shift trip twice (refused)",
+                  "Rate a shift trip you were absent from (refused)", "Rate a shift trip that has not started (refused)"]),
 
     req("Create Shift Request", "POST", "/api/v1/passenger/shift/request", "passenger3_session",
         body={"serviceId": "", "daysOfWeek": [1, 2, 3, 4, 5], "contactNumber": "+923001234567",
@@ -800,6 +813,23 @@ ride_body = {
 }
 
 rideshare = {"name": "8 · Ride Share", "item": [
+    req("Rate Ride Driver", "POST", "/api/v1/passenger/ride/rating", "passenger_session",
+        body={"rideId": "{{ride_id}}", "rating": 4, "comment": "Smooth ride"},
+        desc=("Rates the driver of a ride the caller booked a seat on, 1 to 5 stars with an optional comment of up "
+              "to 300 characters. Seats are booked by phone number, so the booking is matched to the number on the "
+              "caller's account. The ride must have started, and a ride is rated once. The rating moves the "
+              "driver's average and is read in My Ratings. Shift trips are rated with Rate Shift Trip Driver.\n\n"
+              "The older public POST /driver/rate is still there for the apps that use it."),
+        examples=["Rate the driver of a ride", "Rate the same ride twice (refused)", "Rate a ride with 6 stars (refused)",
+                  "Rate a ride that has not started (refused)", "Rate a ride you did not book (refused)"]),
+
+    req("My Ratings", "GET", "/api/v1/driver/ratings", "owner_session", query=[q("page", "1")],
+        desc=("The driver's average and number of votes, and the reviews it is made of, newest first: rating, "
+              "comment, and what the trip was, a ride's route or a shift's name, with its date and source ride or "
+              "shift. Who rated is never shown. The average also counts votes from before reviews were kept, so "
+              "votes can be higher than the reviews listed."),
+        examples=["Driver reads their ratings"]),
+
     req("Driver Follows Places", "PUT", "/api/v1/driver/notification/settings", "owner_session",
         body={"enabled": True, "places": ["Location A", "Location B"]},
         desc=("The places this driver follows. While enabled, every passenger ride request that starts or ends at "
@@ -1078,6 +1108,7 @@ collection = {
         {"key": "start_date", "value": START_DATE, "type": "string"},
         {"key": "end_date", "value": END_DATE, "type": "string"},
         {"key": "ride_date", "value": RIDE_DATE, "type": "string"},
+        {"key": "trip_date", "value": (PKT_TODAY - timedelta(days=1)).isoformat(), "type": "string"},
     ],
 }
 

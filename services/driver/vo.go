@@ -155,3 +155,25 @@ func notificationSettingsResp(setting postgress.PlaceNotificationSetting) utils.
 		},
 	}
 }
+
+func ratingsResp(driver postgress.UserAccount, rows []postgress.DriverRatingDetails, totalRows int64) DriverRatingsResponse {
+	items := []RatingItem{}
+	for _, row := range rows {
+		items = append(items, RatingItem{
+			Id:        row.ID,
+			Source:    row.Source,
+			Rating:    row.Rating,
+			Comment:   row.Comment,
+			TripName:  row.TripName,
+			TripDate:  row.TripDate,
+			CreatedAt: row.CreatedAt,
+		})
+	}
+
+	return DriverRatingsResponse{
+		Rating:     driver.Rating,
+		Votes:      utils.ToInt(driver.NumberOfVotes),
+		TotalPages: utils.CalculatePagesize(totalRows),
+		Ratings:    items,
+	}
+}

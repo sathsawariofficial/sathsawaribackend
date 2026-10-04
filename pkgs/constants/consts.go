@@ -93,13 +93,20 @@ const (
 	Not_Shift_Passenger                 = "You are not a passenger of this shift"
 	Not_An_Occurrence                   = "This shift does not run on %s"
 	Occurrence_Started                  = "This trip has already started"
-	Shift_In_The_Past                   = "A shift cannot start in the past"
-	Passenger_Stop_Missing              = "%d passenger(s) are waiting at stop %d, move them before shortening the route"
-	Shift_Not_Active                    = "This shift is %s and can no longer be changed"
-	Passenger_Not_On_Shift              = "Passenger %s is not on this shift"
-	Passenger_Already_On                = "%s is already on this shift"
-	End_Date_In_The_Past                = "The end date of a shift cannot be in the past"
-	Driver_Cannot_Ride_Own_Shift        = "%s is driving this shift, so they cannot also take one of its passenger seats"
+
+	// driver rating errors
+	Rating_Already_Given         = "You have already rated the driver of this trip"
+	Rating_Trip_Not_Started      = "A trip can only be rated once it has started"
+	Rating_Not_On_Ride           = "You did not book a seat on this ride"
+	Rating_Not_Travelled         = "Only a passenger who travelled on this trip can rate its driver"
+	Rating_Driver_Gone           = "The driver of this trip is no longer available to be rated"
+	Shift_In_The_Past            = "A shift cannot start in the past"
+	Passenger_Stop_Missing       = "%d passenger(s) are waiting at stop %d, move them before shortening the route"
+	Shift_Not_Active             = "This shift is %s and can no longer be changed"
+	Passenger_Not_On_Shift       = "Passenger %s is not on this shift"
+	Passenger_Already_On         = "%s is already on this shift"
+	End_Date_In_The_Past         = "The end date of a shift cannot be in the past"
+	Driver_Cannot_Ride_Own_Shift = "%s is driving this shift, so they cannot also take one of its passenger seats"
 )
 
 // keys
@@ -258,6 +265,7 @@ const (
 	Fare_Max_Len              = 100000
 	Rating_Min_Value          = 1
 	Rating_Max_Value          = 5
+	Rating_Comment_Max_Len    = 300
 	General_Min_Len           = 1
 	General_Max_Len           = 50
 	Email_Min_Len             = 6
@@ -407,6 +415,10 @@ const (
 
 	Attendance_Present = "present"
 	Attendance_Absent  = "absent"
+
+	// what a driver rating was given for
+	Rating_Source_Ride  = "ride"
+	Rating_Source_Shift = "shift"
 )
 
 // OTP Operations

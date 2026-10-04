@@ -288,6 +288,7 @@ func travelHistoryPage(rows []postgress.TravelHistoryDetails, totalRows int64) T
 				Time:             row.LocationTime,
 			},
 			Attendance: row.Status,
+			MyRating:   row.MyRating,
 		})
 	}
 

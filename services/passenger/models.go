@@ -89,3 +89,15 @@ type NotificationSettingsResponse struct {
 	Enabled  bool     `json:"enabled"`
 	Places   []string `json:"places"`
 }
+
+// RateRideRequest is what a passenger who booked a seat on a ride says about its driver.
+type RateRideRequest struct {
+	RideId  string `json:"rideId"`
+	Rating  int    `json:"rating"`
+	Comment string `json:"comment"`
+}
+
+type RateRideResponse struct {
+	RideId string `json:"rideId"`
+	Rating int    `json:"rating"`
+}

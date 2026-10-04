@@ -364,3 +364,48 @@ func GetNotificationSettingsHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, settingsResp)
 }
+
+// a passenger rates the driver of a ride they booked
+func RateRideHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RateRideHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+
+	var request RateRideRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: constants.General_Error,
+		})
+		return
+	}
+
+	if err := ValidateRateRide(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := RateRide(ctx, sessionId, passengerId, request)
+	if err != nil {
+		logger.LogError(sessionId, "rate ride error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RateRideHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: fmt.Sprintf(constants.Added_Successfully, "Rating"),
+		Data:    resp,
+	})
+}

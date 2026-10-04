@@ -381,3 +381,30 @@ func GetNotificationSettings(ctx *gin.Context, sessionId, driverId string) (sett
 
 	return
 }
+
+// GetDriverRatings is the driver's average and the reviews it is made of, one page at a
+// time. The average also counts votes from before reviews were kept, so it can be
+// drawn from more votes than there are reviews listed.
+func GetDriverRatings(ctx *gin.Context, sessionId, driverId string, page int) (resp DriverRatingsResponse, err error) {
+	logger.LogInfo("Request received in GetDriverRatings", sessionId)
+
+	driver, err := database.GetDriverById(ctx, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "get driver error: "+err.Error())
+		err = errors.New(constants.Driver_Not_Found)
+		return
+	}
+
+	rows, totalRows, err := getDriverRatings(ctx, driverId, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the ratings error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the ratings")
+		return
+	}
+
+	resp = ratingsResp(driver, rows, totalRows)
+
+	logger.LogInfo("Response returned from GetDriverRatings", sessionId)
+
+	return
+}
