@@ -43,6 +43,33 @@ type Auth struct {
 	Secrect        string `json:"secret"`
 	ExpirationTime int    `json:"expTime"`
 	IV16           string `json:"iv16"`
+
+	// EncryptionKey is the master secret the user id inside a token is encrypted
+	// with. Left empty, iv16 is used so an existing configuration keeps working, but
+	// a dedicated long random value is what a deployment should set.
+	EncryptionKey string `json:"encryptionKey"`
+
+	// ReturnOTPInResponse puts the one time code in the API response so a developer
+	// without an sms gateway can finish a flow. It only takes effect when the
+	// environment is not production.
+	ReturnOTPInResponse bool `json:"returnOtpInResponse"`
+
+	OTP   OTPLimits   `json:"otp"`
+	Login LoginLimits `json:"login"`
+}
+
+// OTPLimits bounds how often a one time code can be asked for and how often it can
+// be guessed. A zero value falls back to the default in constants.go.
+type OTPLimits struct {
+	MaxVerifyAttempts int `json:"maxVerifyAttempts"`
+	MaxSendsPerWindow int `json:"maxSendsPerWindow"`
+	SendWindowSeconds int `json:"sendWindowSeconds"`
+}
+
+// LoginLimits locks a number out for a while after too many wrong passwords.
+type LoginLimits struct {
+	MaxFailedAttempts int `json:"maxFailedAttempts"`
+	LockoutSeconds    int `json:"lockoutSeconds"`
 }
 
 type Tracing struct {

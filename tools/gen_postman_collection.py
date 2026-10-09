@@ -1082,7 +1082,7 @@ collection = {
             "SETUP\n"
             "1. Use the same environment as your existing Rideshare collection, it needs base-url and open_token.\n"
             "2. Run the folders top to bottom. Ids are captured into environment variables by test scripts.\n"
-            "3. OTPs come back as tempOTP while you are not on production, so verification chains too.\n"
+            "3. OTPs come back as tempOTP only when the server is not on production AND auth.returnOtpInResponse is true in its configuration, so verification chains too. In production the code is sent by SMS alone and tempOTP is empty. Asking for a code more than auth.otp.maxSendsPerWindow times, guessing it wrong auth.otp.maxVerifyAttempts times, or failing login auth.login.maxFailedAttempts times answers 429.\n"
             "4. The dates come from the collection variables start_date, end_date and ride_date, change them "
             "if they have passed. Dates are YYYY-MM-DD, times HH:MM, days of week 1 (Monday) to 7 (Sunday), "
             "all in Pakistan time.\n\n"

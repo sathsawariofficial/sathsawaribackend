@@ -2,14 +2,16 @@ package utils
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"math/rand"
+	"math/big"
 	"net/http"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
@@ -146,9 +148,35 @@ func IsValidEmail(email string) bool {
 }
 
 // GenerateOTP returns a 6-digit random number as a string
+// GenerateOTP draws a six digit code from the operating system's random source, so
+// a code cannot be predicted from the ones before it.
 func GenerateOTP() string {
-	otp := rand.Intn(900000) + 100000 // 100000-999999
-	return fmt.Sprintf("%06d", otp)
+	n, err := cryptorand.Int(cryptorand.Reader, big.NewInt(900000))
+	if err != nil {
+		// the system source failing is not something to guess past
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+
+	return fmt.Sprintf("%06d", n.Int64()+100000) // 100000-999999
+}
+
+// ExposeOTP is the only way a one time code may reach an API response. It hands the
+// code back only when the configuration asks for it and the environment is not
+// production, and an empty string otherwise, so the code travels by sms alone.
+func ExposeOTP(otp string) string {
+	if configuration.ConfigurationData.Auth.ReturnOTPInResponse &&
+		!strings.EqualFold(configuration.ConfigurationData.Envirnment, constants.Production) {
+		return otp
+	}
+
+	return ""
+}
+
+// PendingKey is where something waits for an otp to confirm it, such as a new
+// password. It belongs to one number and one operation, never to the code alone,
+// which two people could share.
+func PendingKey(mobileNumber, operation string) string {
+	return fmt.Sprintf("%s:%s:pending", mobileNumber, operation)
 }
 
 func ConvertStrToTime(dateTime string) (time.Time, error) {
@@ -420,6 +448,22 @@ func GetOTP(ctx *gin.Context, sessionId, mobileNumber string) (otp string, err e
 func SendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp string, err error) {
 	logger.LogInfo("Request received in SendOTP", sessionId)
 
+	// a number can only be sent so many codes in a window, whatever the operation, so
+	// the endpoints that send them cannot be used to flood a phone or to buy guesses
+	limits := configuration.ConfigurationData.Auth.OTP
+	sent, err := redis.IncrementWithTTL(database.DatabaseConn.RedisConn, "otp:send:"+mobileNumber,
+		time.Duration(limits.SendWindowSeconds)*time.Second)
+	if err != nil {
+		logger.LogError(sessionId, "otp send counter error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+	if sent > int64(limits.MaxSendsPerWindow) {
+		logger.LogError(sessionId, "too many otp requests for "+mobileNumber)
+		err = ErrTooManyAttempts
+		return
+	}
+
 	otp = GenerateOTP()
 
 	message := otp
@@ -440,6 +484,9 @@ func SendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp s
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
 	}
+
+	// a fresh code starts its guesses from zero
+	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, otpAttemptsKey(key))
 
 	logger.LogInfo("Response returned from SendOTP", sessionId)
 	logger.LogDebug2("Response returned from SendOTP", sessionId, otp)
@@ -792,4 +839,107 @@ func ValidateDriverRating(rating int, comment *string) error {
 	}
 
 	return nil
+}
+
+// ErrTooManyAttempts is what a rate limit answers with, kept as one value so a caller
+// can let it through instead of replacing it with a generic failure.
+var ErrTooManyAttempts = errors.New(constants.Too_Many_Attempts)
+
+func otpAttemptsKey(otpKey string) string {
+	return "otp:attempts:" + otpKey
+}
+
+// CheckOTP compares a code with the one that was sent and counts a wrong guess. Once
+// the guesses for a code reach the configured maximum the code is destroyed, so it
+// cannot be found by trying every number, and a new one has to be asked for. A right
+// code is used up, so it cannot be replayed.
+func CheckOTP(ctx *gin.Context, sessionId, otpKey, given string) (sentOTP string, err error) {
+	rdb := database.DatabaseConn.RedisConn
+	limits := configuration.ConfigurationData.Auth.OTP
+	attemptsKey := otpAttemptsKey(otpKey)
+
+	used, err := redis.GetCounter(rdb, attemptsKey)
+	if err != nil {
+		logger.LogError(sessionId, "otp attempts error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+	if used >= int64(limits.MaxVerifyAttempts) {
+		_ = redis.DeleteRedisValue(rdb, otpKey)
+		logger.LogError(sessionId, "otp attempts exhausted for "+otpKey)
+		err = ErrTooManyAttempts
+		return
+	}
+
+	sentOTP, err = GetOTP(ctx, sessionId, otpKey)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get otp: "+err.Error())
+		err = fmt.Errorf(constants.Invalid_Data, "OTP")
+		return
+	}
+
+	if subtle.ConstantTimeCompare([]byte(sentOTP), []byte(given)) != 1 {
+		count, countErr := redis.IncrementWithTTL(rdb, attemptsKey,
+			time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second)
+		if countErr != nil {
+			logger.LogError(sessionId, "otp attempts error: "+countErr.Error())
+		}
+		if count >= int64(limits.MaxVerifyAttempts) {
+			_ = redis.DeleteRedisValue(rdb, otpKey)
+		}
+
+		err = fmt.Errorf(constants.Invalid_Data, "OTP")
+		return
+	}
+
+	return
+}
+
+// ConsumeOTP uses a verified code up.
+func ConsumeOTP(otpKey string) {
+	rdb := database.DatabaseConn.RedisConn
+	_ = redis.DeleteRedisValue(rdb, otpKey)
+	_ = redis.DeleteRedisValue(rdb, otpAttemptsKey(otpKey))
+}
+
+func loginFailuresKey(identity string) string {
+	return "login:failures:" + strings.ToLower(identity)
+}
+
+// LoginLocked says whether this number or username has used up its wrong passwords
+// and has to wait out the lockout.
+func LoginLocked(sessionId, identity string) bool {
+	failures, err := redis.GetCounter(database.DatabaseConn.RedisConn, loginFailuresKey(identity))
+	if err != nil {
+		// failing to read the counter must not lock everybody out
+		logger.LogError(sessionId, "login failures read error: "+err.Error())
+		return false
+	}
+
+	return failures >= int64(configuration.ConfigurationData.Auth.Login.MaxFailedAttempts)
+}
+
+// RecordLoginFailure counts a failed sign in. The lockout runs from the first failure
+// of the window, so it ends on its own without anybody having to clear it.
+func RecordLoginFailure(sessionId, identity string) {
+	_, err := redis.IncrementWithTTL(database.DatabaseConn.RedisConn, loginFailuresKey(identity),
+		time.Duration(configuration.ConfigurationData.Auth.Login.LockoutSeconds)*time.Second)
+	if err != nil {
+		logger.LogError(sessionId, "login failures write error: "+err.Error())
+	}
+}
+
+// ClearLoginFailures forgets the failures of someone who has just signed in.
+func ClearLoginFailures(identity string) {
+	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, loginFailuresKey(identity))
+}
+
+// ErrorStatus picks the http status for a failed request: 429 where a rate limit is
+// what stopped it, the status the caller would have used otherwise.
+func ErrorStatus(err error, fallback int) int {
+	if errors.Is(err, ErrTooManyAttempts) {
+		return http.StatusTooManyRequests
+	}
+
+	return fallback
 }

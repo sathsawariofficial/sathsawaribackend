@@ -119,6 +119,14 @@ IDENTITY — one account per person, however many things they do here:
   /api/v1/passenger and /api/v1/admin hold only what is true of that role alone.
 - Suspending or deleting a role never destroys the person. The account goes only
   when the role given up was the last one they held.
+- A one time code reaches an API response only through utils.ExposeOTP, which
+  returns it only when auth.returnOtpInResponse is true and the environment is not
+  production. Never put an otp in a response, a log line or a notification any
+  other way. Sending goes through utils.SendOTP (rate limited per number) and
+  checking through utils.CheckOTP / ConsumeOTP (attempt limited, single use); a
+  value waiting on an otp is stored under utils.PendingKey, never under the code.
+  Login failures are counted with utils.LoginLocked / RecordLoginFailure, and a
+  rate limit answers 429 through utils.ErrorStatus.
 - Activating a role by otp is one operation per role, ACTIVATE_ROLE_<ROLE>. The
   password is the account'"'"'s, so there is one UPDATE_PASSWORD and one
   FORGOT_PASSWORD; the pin is the driver'"'"'s, so it keeps its own.

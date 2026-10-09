@@ -16,24 +16,31 @@ import (
 func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (token string, admin postgress.UserAccount, err error) {
 	logger.LogInfo("Request returned from LoginAdmin", sessionId)
 
-	admin, err = getAdmin(ctx, request.Username)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = errors.New(constants.Login_Failed)
+	if utils.LoginLocked(sessionId, request.Username) {
+		logger.LogError(sessionId, "admin login locked for "+request.Username)
+		err = utils.ErrTooManyAttempts
 		return
 	}
-	if utils.IsStringEmpty(admin.ID) {
-		logger.LogError(sessionId, "admin not found error")
-		err = fmt.Errorf(constants.General_Unknown, "admin")
+
+	admin, err = getAdmin(ctx, request.Username)
+	if err != nil || utils.IsStringEmpty(admin.ID) {
+		if err != nil {
+			logger.LogError(sessionId, err)
+		}
+		utils.RecordLoginFailure(sessionId, request.Username)
+		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
 
 	token, err = loginTokenCreation(sessionId, request, admin)
 	if err != nil {
 		logger.LogError(sessionId, err)
-		err = errors.New(constants.Login_Failed)
+		utils.RecordLoginFailure(sessionId, request.Username)
+		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
+
+	utils.ClearLoginFailures(request.Username)
 
 	logger.LogInfo("Response returned from LoginAdmin", sessionId)
 

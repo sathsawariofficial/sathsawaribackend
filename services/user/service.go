@@ -49,7 +49,9 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 		}
 
 		response.Roles = []string{request.Role}
-		response.OTP = sendActivationOTP(ctx, sessionId, request)
+		if response.OTP, err = sendActivationOTP(ctx, sessionId, request); err != nil {
+			return
+		}
 
 		logger.LogInfo("Response returned from Register", sessionId)
 
@@ -80,7 +82,9 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 		}
 
 		response.Roles = roleNames(roles)
-		response.OTP = sendActivationOTP(ctx, sessionId, request)
+		if response.OTP, err = sendActivationOTP(ctx, sessionId, request); err != nil {
+			return
+		}
 
 		return
 	}
@@ -114,11 +118,20 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 func Login(ctx *gin.Context, sessionId string, request LoginRequest) (response LoginResponse, err error) {
 	logger.LogInfo("Request received in Login", sessionId)
 
+	if utils.LoginLocked(sessionId, request.MobileNumber) {
+		logger.LogError(sessionId, "login locked for "+request.MobileNumber)
+		err = utils.ErrTooManyAttempts
+		return
+	}
+
 	user, err := database.GetUserByMobile(ctx, request.MobileNumber)
 	if err != nil {
 		logger.LogError(sessionId, err)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			err = errors.New(constants.User_Not_Found)
+			// the same answer and the same counting as a wrong password, so the
+			// response does not say whether a number has an account
+			utils.RecordLoginFailure(sessionId, request.MobileNumber)
+			err = errors.New(constants.Invalid_Credentials)
 			return
 		}
 
@@ -135,28 +148,33 @@ func Login(ctx *gin.Context, sessionId string, request LoginRequest) (response L
 
 	if len(roles) == 0 {
 		logger.LogError(sessionId, "account holds no roles")
-		err = errors.New(constants.User_Not_Found)
+		utils.RecordLoginFailure(sessionId, request.MobileNumber)
+		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
 
 	// an account still waiting on the otp of its first role is sent it again rather
 	// than being told its password is wrong
 	if user.Status == constants.Status_PendingApproval {
-		response.OTP = resendActivationOTP(ctx, sessionId, request.MobileNumber, pendingRole(roles))
+		response.OTP, err = resendActivationOTP(ctx, sessionId, request.MobileNumber, pendingRole(roles))
 		return
 	}
 
 	if user.Status != constants.Status_Active {
 		logger.LogError(sessionId, "account is "+user.Status)
-		err = errors.New(constants.User_Not_Found)
+		utils.RecordLoginFailure(sessionId, request.MobileNumber)
+		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
 
 	if err = utils.ComparePassword(user.Password, request.Password); err != nil {
 		logger.LogError(sessionId, "invalid password error")
-		err = errors.New(constants.Invalid_Password)
+		utils.RecordLoginFailure(sessionId, request.MobileNumber)
+		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
+
+	utils.ClearLoginFailures(request.MobileNumber)
 
 	active := activeRoleNames(roles)
 	if len(active) == 0 {
@@ -169,7 +187,7 @@ func Login(ctx *gin.Context, sessionId string, request LoginRequest) (response L
 	// should do. Leaving it out hands back a token good for everything they hold.
 	if request.Role != "" && !contains(active, request.Role) {
 		if held := findRole(roles, request.Role); held != nil && held.Status == constants.Status_PendingApproval {
-			response.OTP = resendActivationOTP(ctx, sessionId, request.MobileNumber, request.Role)
+			response.OTP, err = resendActivationOTP(ctx, sessionId, request.MobileNumber, request.Role)
 			return
 		}
 
@@ -384,13 +402,15 @@ func ChangePassword(ctx *gin.Context, sessionId, userId string, request ChangePa
 	otp, err = utils.SendOTP(ctx, sessionId, mobileOf(user), constants.UPDATE_PASSWORD_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		}
 		return
 	}
 
 	// the new password waits under the otp until the number confirms it, so a change
 	// nobody confirms never takes effect
-	if err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, otp, hashed,
+	if err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, utils.PendingKey(mobileOf(user), constants.UPDATE_PASSWORD_OPERATION), hashed,
 		time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second); err != nil {
 		logger.LogError(sessionId, "pasword not found in cache error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -421,7 +441,9 @@ func ForgotPassword(ctx *gin.Context, sessionId, mobileNumber string) (otp strin
 	otp, err = utils.SendOTP(ctx, sessionId, mobileNumber, constants.FORGOT_PASSWORD_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		}
 	}
 
 	logger.LogInfo("Response returned from ForgotPassword", sessionId)
@@ -458,18 +480,22 @@ func mobileOf(user postgress.User) string {
 	return *user.Mobile
 }
 
-func sendActivationOTP(ctx *gin.Context, sessionId string, request RegistrationRequest) string {
+// sendActivationOTP and resendActivationOTP fail the request only when the rate limit
+// stopped the send, so the person is told to wait instead of being told a code is on
+// its way. Any other failure to send is logged and the account is left waiting on its
+// code, which a resend can retry.
+func sendActivationOTP(ctx *gin.Context, sessionId string, request RegistrationRequest) (string, error) {
 	otp, err := utils.SendOTP(ctx, sessionId, request.MobileNumber, activationOperation(request.Role))
 	if err != nil {
 		logger.LogError(sessionId, err)
 	}
 
-	return otp
+	return utils.ExposeOTP(otp), limitError(err)
 }
 
-func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) string {
+func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) (string, error) {
 	if role == "" {
-		return ""
+		return "", nil
 	}
 
 	otp, err := utils.SendOTP(ctx, sessionId, mobile, activationOperation(role))
@@ -477,7 +503,15 @@ func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) strin
 		logger.LogError(sessionId, err)
 	}
 
-	return otp
+	return utils.ExposeOTP(otp), limitError(err)
+}
+
+func limitError(err error) error {
+	if errors.Is(err, utils.ErrTooManyAttempts) {
+		return err
+	}
+
+	return nil
 }
 
 // activationOperation keeps one otp operation per role, so that confirming a number

@@ -80,7 +80,7 @@ func sendOTPResp(otp string) utils.APIResponse {
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: ForgotPasswordResponse{
-			OTP: otp,
+			OTP: utils.ExposeOTP(otp),
 		},
 	}
 }

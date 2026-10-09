@@ -250,11 +250,13 @@ func ChangePin(ctx *gin.Context, sessionId, driverId string, request ChangePinRe
 	otp, err = utils.SendOTP(ctx, sessionId, driver.Mobile, constants.UPDATE_PIN_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		}
 		return
 	}
 
-	err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, otp, excryptedNewPin, time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second)
+	err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, utils.PendingKey(driver.Mobile, constants.UPDATE_PIN_OPERATION), excryptedNewPin, time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second)
 	if err != nil {
 		logger.LogError(sessionId, "pasword not found in cache error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -288,7 +290,9 @@ func ForgotPin(ctx *gin.Context, sessionId, mobileNumber string) (otp string, er
 	otp, err = utils.SendOTP(ctx, sessionId, driver.Mobile, constants.FORGOT_PIN_OPERATION)
 	if err != nil {
 		logger.LogError(sessionId, "failed to send otp: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		}
 		return
 	}
 

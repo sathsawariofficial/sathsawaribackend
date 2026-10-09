@@ -54,8 +54,9 @@ func RegisterHandler(ctx *gin.Context) {
 	response, err := Register(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "registration error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return
@@ -99,8 +100,9 @@ func LoginHandler(ctx *gin.Context) {
 	response, err := Login(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "login error: "+err.Error())
-		ctx.JSON(http.StatusUnauthorized, utils.APIResponse{
-			Code:    http.StatusUnauthorized,
+		status := utils.ErrorStatus(err, http.StatusUnauthorized)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return
@@ -287,8 +289,9 @@ func ChangePasswordHandler(ctx *gin.Context) {
 	otp, err := ChangePassword(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
 	if err != nil {
 		logger.LogError(sessionId, "change password error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return
@@ -316,8 +319,9 @@ func ForgotPasswordHandler(ctx *gin.Context) {
 	otp, err := ForgotPassword(ctx, sessionId, mobileNumber)
 	if err != nil {
 		logger.LogError(sessionId, "forgot password error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return

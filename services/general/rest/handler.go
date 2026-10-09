@@ -292,8 +292,9 @@ func ResendOTPHandler(ctx *gin.Context) {
 	otp, err := ResendOTP(ctx, sessionId, mobileNumber, operation)
 	if err != nil {
 		logger.LogError(sessionId, "send otp error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return
@@ -337,8 +338,9 @@ func VerifyOTPHandler(ctx *gin.Context) {
 	replyMessage, err := VerifyOTP(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "verify otp error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return

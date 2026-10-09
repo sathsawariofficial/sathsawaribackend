@@ -109,7 +109,9 @@ func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp
 		otp, err = utils.SendOTP(ctx, sessionId, *user.Mobile, operation)
 		if err != nil {
 			logger.LogError(sessionId, "failed to send otp: "+err.Error())
-			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+			if !errors.Is(err, utils.ErrTooManyAttempts) {
+				err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+			}
 			return
 		}
 	}
@@ -136,16 +138,10 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 	logger.LogInfo("Request received in VerifyOTP", sessionId)
 
 	key := fmt.Sprintf("%s:%s", request.MobileNumber, request.Operation)
-	sentOTP, err := utils.GetOTP(ctx, sessionId, key)
-	if err != nil {
-		logger.LogError(sessionId, "failed to get otp: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "OTP")
-		return
-	}
-
-	if sentOTP != request.OTP {
-		err = fmt.Errorf(constants.Invalid_Data, "OTP")
-		logger.LogError(sessionId, err)
+	// a wrong guess is counted, and a code that has been guessed at too often is
+	// destroyed, so it cannot be found by trying every number
+	if _, err = utils.CheckOTP(ctx, sessionId, key, request.OTP); err != nil {
+		logger.LogError(sessionId, "otp check error: "+err.Error())
 		return
 	}
 
@@ -158,12 +154,14 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 			return
 		}
 
+		utils.ConsumeOTP(key)
+
 		return fmt.Sprintf(constants.Success_Info, "The "+role+" account was activated"), nil
 	}
 
 	switch request.Operation {
 	case constants.FORGOT_PASSWORD_OPERATION:
-		err = updateForgottonPassword(ctx, sessionId, request.MobileNumber, request.Password, sentOTP)
+		err = updateForgottonPassword(ctx, sessionId, request.MobileNumber, request.Password)
 		if err != nil {
 			logger.LogError(sessionId, "update forgotton password error: "+err.Error())
 			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -171,7 +169,7 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 		}
 		replyMessage = "Your password was resetted successfully"
 	case constants.UPDATE_PASSWORD_OPERATION:
-		err = updatePassword(ctx, sessionId, request.MobileNumber, sentOTP)
+		err = updatePassword(ctx, sessionId, request.MobileNumber)
 		if err != nil {
 			logger.LogError(sessionId, "update password error: "+err.Error())
 			err = fmt.Errorf(constants.Update_Failed, "password")
@@ -179,7 +177,7 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 		}
 		replyMessage = "Your password was updated successfully"
 	case constants.FORGOT_PIN_OPERATION:
-		err = updateForgottonPin(ctx, sessionId, request.MobileNumber, request.Pin, sentOTP)
+		err = updateForgottonPin(ctx, sessionId, request.MobileNumber, request.Pin)
 		if err != nil {
 			logger.LogError(sessionId, "update forgotton pin error: "+err.Error())
 			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -187,7 +185,7 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 		}
 		replyMessage = "Your pin was resetted successfully"
 	case constants.UPDATE_PIN_OPERATION:
-		err = updatePin(ctx, sessionId, request.MobileNumber, sentOTP)
+		err = updatePin(ctx, sessionId, request.MobileNumber)
 		if err != nil {
 			logger.LogError(sessionId, "update pin error: "+err.Error())
 			err = fmt.Errorf(constants.Update_Failed, "pin")
@@ -211,10 +209,12 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 		}
 		replyMessage = "Vehicle activated successfully"
 	default:
-		logger.LogError(sessionId, "invalid operation error: "+err.Error())
+		logger.LogError(sessionId, "invalid operation error: "+request.Operation)
 		err = fmt.Errorf(constants.Invalid_Data, "operation")
 		return
 	}
+
+	utils.ConsumeOTP(key)
 
 	logger.LogInfo("Response returned from VerifyOTP", sessionId)
 

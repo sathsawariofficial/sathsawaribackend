@@ -49,5 +49,27 @@ func LoadConfiguration(confFile string) error {
 		ConfigurationData.Timeout = DEFAULT_TIMEOUT
 	}
 
+	applyAuthDefaults(&ConfigurationData.Auth)
+
 	return nil
+}
+
+// applyAuthDefaults fills in any limit the configuration left out, so the limits are
+// always on and a deployment only sets them to change them.
+func applyAuthDefaults(auth *Auth) {
+	if auth.OTP.MaxVerifyAttempts <= 0 {
+		auth.OTP.MaxVerifyAttempts = DEFAULT_OTP_MAX_VERIFY_ATTEMPTS
+	}
+	if auth.OTP.MaxSendsPerWindow <= 0 {
+		auth.OTP.MaxSendsPerWindow = DEFAULT_OTP_MAX_SENDS_PER_WINDOW
+	}
+	if auth.OTP.SendWindowSeconds <= 0 {
+		auth.OTP.SendWindowSeconds = DEFAULT_OTP_SEND_WINDOW_SECONDS
+	}
+	if auth.Login.MaxFailedAttempts <= 0 {
+		auth.Login.MaxFailedAttempts = DEFAULT_LOGIN_MAX_FAILED_ATTEMPTS
+	}
+	if auth.Login.LockoutSeconds <= 0 {
+		auth.Login.LockoutSeconds = DEFAULT_LOGIN_LOCKOUT_SECONDS
+	}
 }

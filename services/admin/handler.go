@@ -41,8 +41,9 @@ func LoginAdminHandler(ctx *gin.Context) {
 	adminSessionId, admin, err := LoginAdmin(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "login error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return

@@ -74,7 +74,7 @@ func otpResponse(msg, otp string) utils.APIResponse {
 	return utils.APIResponse{
 		Code:    http.StatusOK,
 		Message: msg,
-		Data:    OTPResponse{OTP: otp},
+		Data:    OTPResponse{OTP: utils.ExposeOTP(otp)},
 	}
 }
 

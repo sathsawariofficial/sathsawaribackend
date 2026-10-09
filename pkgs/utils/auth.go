@@ -3,9 +3,12 @@ package utils
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v4"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/crypto/hkdf"
 )
 
 var secret []byte
@@ -180,91 +184,120 @@ func ComparePassword(hashedPassword, plainPassword string) error {
 	)
 }
 
-// Encrypt encrypts the plaintext using AES with the provided key
+// The user id inside a token is encrypted so a token holder cannot read or alter it.
+// It uses AES-256-GCM, which also authenticates, so a changed or forged value is
+// refused instead of decrypting to something.
+//
+// The same id has to give the same value every time, because that value is the key
+// of the person's one session in redis and a new login finds and replaces the old
+// session by it. So the nonce is not random but derived from the id with a keyed
+// hash: the same id repeats the same nonce and the same ciphertext, and different
+// ids never share a nonce, which is the property GCM needs. All it reveals is
+// whether two values are for the same id.
+//
+// The encryption key and the nonce key are both derived from one master secret with
+// HKDF, so the master is never used directly and neither key is the other.
+const (
+	aesNonceSize   = 12
+	aesKeyInfo     = "sathsawari/user-id/aes-256-gcm/v1"
+	aesNonceKeyInf = "sathsawari/user-id/nonce/v1"
+)
+
+func masterSecret() []byte {
+	auth := configuration.ConfigurationData.Auth
+	if auth.EncryptionKey != "" {
+		return []byte(auth.EncryptionKey)
+	}
+
+	return []byte(auth.IV16)
+}
+
+func deriveKey(master []byte, info string) ([]byte, error) {
+	key := make([]byte, 32)
+	if _, err := io.ReadFull(hkdf.New(sha256.New, master, nil, []byte(info)), key); err != nil {
+		return nil, err
+	}
+
+	return key, nil
+}
+
+func newUserIdAEAD() (aead cipher.AEAD, nonceKey []byte, err error) {
+	master := masterSecret()
+	if len(master) < 16 {
+		return nil, nil, errors.New("encryption key must be at least 16 bytes long")
+	}
+
+	encKey, err := deriveKey(master, aesKeyInfo)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	nonceKey, err = deriveKey(master, aesNonceKeyInf)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	block, err := aes.NewCipher(encKey)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	aead, err = cipher.NewGCM(block)
+
+	return aead, nonceKey, err
+}
+
+// EncryptAES encrypts the plaintext and returns it base64 encoded, nonce first.
 func EncryptAES(sessionId, plaintext string) (string, error) {
 	logger.LogInfo("Request received in EncryptAES", sessionId)
 
-	// Convert key and plaintext to byte slices
-	keyBytes := []byte(configuration.ConfigurationData.Auth.IV16)
-	plaintextBytes := []byte(plaintext)
-
-	// Ensure key is 16, 24, or 32 bytes for AES-128, AES-192, or AES-256
-	if len(keyBytes) != 16 && len(keyBytes) != 24 && len(keyBytes) != 32 {
-		err := fmt.Errorf("key must be 16, 24, or 32 bytes long")
-		logger.LogError(sessionId, err)
-		return "", err
-	}
-
-	// Create AES block cipher
-	block, err := aes.NewCipher(keyBytes)
+	aead, nonceKey, err := newUserIdAEAD()
 	if err != nil {
 		logger.LogError(sessionId, err)
 		return "", fmt.Errorf("error creating cipher: %w", err)
 	}
 
-	// Generate a random initialization vector (IV)
-	ciphertext := make([]byte, aes.BlockSize+len(plaintextBytes))
-	// Use a fixed IV (insecure but deterministic)
-	iv := []byte(configuration.ConfigurationData.Auth.IV16) // 16 bytes
-	if len(iv) != aes.BlockSize {
-		err = errors.New("IV must be 16 bytes long")
-		logger.LogError(sessionId, err)
-		return "", err
-	}
+	mac := hmac.New(sha256.New, nonceKey)
+	mac.Write([]byte(plaintext))
+	nonce := mac.Sum(nil)[:aesNonceSize]
 
-	// Encrypt the plaintext
-	stream := cipher.NewCFBEncrypter(block, iv)
-	stream.XORKeyStream(ciphertext[aes.BlockSize:], plaintextBytes)
+	sealed := aead.Seal(nonce, nonce, []byte(plaintext), nil)
 
 	logger.LogInfo("Response returned from EncryptAES", sessionId)
 
-	// Return the base64-encoded ciphertext
-	return base64.StdEncoding.EncodeToString(ciphertext), nil
+	return base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-// Decrypt decrypts the base64-encoded ciphertext using AES with the provided key
+// DecryptAES reverses EncryptAES and fails on anything that was not produced by it
+// with this key, whether it was changed, cut short or made up.
 func DecryptAES(sessionId, encrypted string) (string, error) {
 	logger.LogInfo("Request received in DecryptAES", sessionId)
 
-	// Convert key to byte slice
-	keyBytes := []byte(configuration.ConfigurationData.Auth.IV16)
-
-	// Ensure key is 16, 24, or 32 bytes for AES-128, AES-192, or AES-256
-	if len(keyBytes) != 16 && len(keyBytes) != 24 && len(keyBytes) != 32 {
-		err := fmt.Errorf("key must be 16, 24, or 32 bytes long")
+	aead, _, err := newUserIdAEAD()
+	if err != nil {
 		logger.LogError(sessionId, err)
-		return "", err
+		return "", fmt.Errorf("error creating cipher: %w", err)
 	}
 
-	// Decode the base64-encoded ciphertext
-	ciphertext, err := base64.StdEncoding.DecodeString(encrypted)
+	sealed, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil {
 		logger.LogError(sessionId, err)
 		return "", fmt.Errorf("error decoding ciphertext: %w", err)
 	}
 
-	// Create AES block cipher
-	block, err := aes.NewCipher(keyBytes)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		return "", fmt.Errorf("error creating cipher: %w", err)
-	}
-
-	// Extract the IV
-	iv := []byte(configuration.ConfigurationData.Auth.IV16) // 16 bytes
-	if len(iv) != aes.BlockSize {
-		err = errors.New("IV must be 16 bytes long")
+	if len(sealed) < aesNonceSize+aead.Overhead() {
+		err = errors.New("ciphertext is too short")
 		logger.LogError(sessionId, err)
 		return "", err
 	}
-	ciphertext = ciphertext[aes.BlockSize:]
 
-	// Decrypt the ciphertext
-	stream := cipher.NewCFBDecrypter(block, iv)
-	stream.XORKeyStream(ciphertext, ciphertext)
+	plaintext, err := aead.Open(nil, sealed[:aesNonceSize], sealed[aesNonceSize:], nil)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return "", errors.New("ciphertext failed authentication")
+	}
 
 	logger.LogInfo("Response returned from DecryptAES", sessionId)
 
-	// Return the decrypted plaintext as a string
-	return string(ciphertext), nil
+	return string(plaintext), nil
 }

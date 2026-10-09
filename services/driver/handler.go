@@ -299,8 +299,9 @@ func ChangePinHandler(ctx *gin.Context) {
 	otp, err := ChangePin(ctx, sessionId, driverId, request)
 	if err != nil {
 		logger.LogError(sessionId, "reset pin error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return
@@ -336,8 +337,9 @@ func ForgotPinHandler(ctx *gin.Context) {
 	otp, err := ForgotPin(ctx, sessionId, mobileNumber)
 	if err != nil {
 		logger.LogError(sessionId, "forgot pin error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return

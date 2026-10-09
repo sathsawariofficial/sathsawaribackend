@@ -32,3 +32,29 @@ func GetRedisValue(rdb *redis.Client, key string) (value string, err error) {
 	}
 	return
 }
+
+// IncrementWithTTL adds one to a counter and starts its expiry the first time it is
+// touched, so the count covers a fixed window from the first hit rather than sliding
+// forever. It returns the new count.
+func IncrementWithTTL(rdb *redis.Client, key string, ttl time.Duration) (count int64, err error) {
+	count, err = rdb.Incr(key).Result()
+	if err != nil {
+		return
+	}
+
+	if count == 1 {
+		err = rdb.Expire(key, ttl).Err()
+	}
+
+	return
+}
+
+// GetCounter reads a counter, treating a missing one as zero.
+func GetCounter(rdb *redis.Client, key string) (count int64, err error) {
+	count, err = rdb.Get(key).Int64()
+	if err == redis.Nil {
+		return 0, nil
+	}
+
+	return
+}

@@ -61,7 +61,7 @@ func activateVehicleByDriverId(orgCtx *gin.Context, driverId string) (err error)
 // separate passenger password on one number, so there is one pair of functions here
 // where there used to be two.
 
-func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password, otp string) (err error) {
+func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password string) (err error) {
 	logger.LogInfo("Request recevied in updateForgottonPassword", sessionId)
 
 	excryptedPassword, err := utils.HashPassword(sessionId, password)
@@ -82,10 +82,10 @@ func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password
 	return nil
 }
 
-func updatePassword(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error) {
+func updatePassword(ctx *gin.Context, sessionId, mobileNumber string) (err error) {
 	logger.LogInfo("Request recevied in updatePassword", sessionId)
 
-	excryptedPassword, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, otp)
+	excryptedPassword, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, utils.PendingKey(mobileNumber, constants.UPDATE_PASSWORD_OPERATION))
 	if err != nil {
 		logger.LogError(sessionId, "otp not found error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
@@ -103,7 +103,7 @@ func updatePassword(ctx *gin.Context, sessionId, mobileNumber, otp string) (err 
 	return nil
 }
 
-func updateForgottonPin(ctx *gin.Context, sessionId, mobileNumber, pin, otp string) (err error) {
+func updateForgottonPin(ctx *gin.Context, sessionId, mobileNumber, pin string) (err error) {
 	logger.LogInfo("Request recevied in updateForgottonPin", sessionId)
 
 	excryptedPin, err := utils.HashPassword(sessionId, pin)
@@ -145,10 +145,10 @@ func updatePinByMobile(orgCtx *gin.Context, sessionId, mobileNumber, encryptedPI
 	return
 }
 
-func updatePin(ctx *gin.Context, sessionId, mobileNumber, otp string) (err error) {
+func updatePin(ctx *gin.Context, sessionId, mobileNumber string) (err error) {
 	logger.LogInfo("Request recevied in updatePin", sessionId)
 
-	excryptedPin, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, otp)
+	excryptedPin, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, utils.PendingKey(mobileNumber, constants.UPDATE_PIN_OPERATION))
 	if err != nil {
 		logger.LogError(sessionId, "otp not found error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)

@@ -14,7 +14,7 @@ func registerVehicleResp(vehicleId, otp string) utils.APIResponse {
 		Message: fmt.Sprintf(constants.Registered_Successfully, "Vehicle"),
 		Data: VehicleRegistrationResponse{
 			VehicleId: vehicleId,
-			OTP:       otp,
+			OTP:       utils.ExposeOTP(otp),
 		},
 	}
 }
@@ -87,7 +87,7 @@ func changePinResp(otp string) utils.APIResponse {
 		Code:    http.StatusOK,
 		Message: constants.SENT_OTP_Successfully,
 		Data: ChangePinResponse{
-			OTP: otp,
+			OTP: utils.ExposeOTP(otp),
 		},
 	}
 }
@@ -97,7 +97,7 @@ func forgotPinResp(otp string) utils.APIResponse {
 		Code:    http.StatusOK,
 		Message: constants.SENT_OTP_Successfully,
 		Data: ForgotPinResponse{
-			OTP: otp,
+			OTP: utils.ExposeOTP(otp),
 		},
 	}
 }

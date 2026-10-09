@@ -30,6 +30,8 @@ const (
 	Ride_Not_Found          = "There are no rides available"
 	Invalid_Password        = "Invalid password"
 	Invalid_Session         = "Invalid session"
+	Invalid_Credentials     = "Invalid mobile number or password"
+	Too_Many_Attempts       = "Too many attempts, please try again later"
 	General_Error           = "Error occured please, try again later"
 	Unknown_Error           = "Unknown error"
 	Operation_Not_Permitted = "Operation is not permitted"
