@@ -25,13 +25,15 @@ FAILS = []
 CHECKS = []
 
 
-def call(label, method, path, token=None, body=None, expect=200, note=""):
+def call(label, method, path, token=None, body=None, expect=200, note="", headers=None):
     url = BASE + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
             status, raw = r.status, r.read().decode()
@@ -49,7 +51,7 @@ def call(label, method, path, token=None, body=None, expect=200, note=""):
     RESULTS.append({
         "label": label, "method": method, "path": path,
         "request": body, "status": status, "response": parsed,
-        "expected": expect, "ok": ok, "note": note,
+        "expected": expect, "ok": ok, "note": note, "headers": headers or {},
     })
     mark = "OK " if ok else "!! "
     print(f"{mark}{status:3} {method:6} {path[:58]:58} {label}")
@@ -526,6 +528,160 @@ r = call("Passenger membership is back to just S", "GET", "/api/v1/passenger/pic
 check("One membership left, and it is S", [m["service"]["id"] for m in (data(r, "memberships") or [])] == [S],
       json.dumps(data(r, "memberships")))
 call("Disable the now empty second service", "DELETE", "/api/v1/pickdrop", OWNER2)
+
+section("PARENT ACCOUNT AND SUB ACCOUNTS")
+# A parent is a passenger who can make managed sub accounts for the people they travel
+# for. A sub account has no number or password and is never signed into: the parent
+# names it in the X-Sub-Account header and the request is carried out as that sub
+# account, so each one joins Pick & Drop services and shifts like a passenger of its own.
+SUB = "X-Sub-Account"
+
+
+def register_passenger(name, mobile, device):
+    r = call(f"Register passenger {name}", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
+             {"deviceId": device, "mobile": mobile, "name": name, "gender": "female", "password": "Golang@12122"})
+    call(f"Verify passenger {name} otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
+         {"mobile": mobile, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_PASSENGER"})
+    r = call(f"Login passenger {name}", "POST", "/api/v1/user/login", OPEN_TOKEN,
+             {"deviceId": device, "mobile": mobile, "password": "Golang@12122"})
+    return data(r, "sessionId"), data(r, "user", "id")
+
+
+PARENT_M = "+92342" + SUF + "1"
+PARENT2_M = "+92342" + SUF + "2"
+PARENT, PARENT_ID = register_passenger("Pari Parent", PARENT_M, "flow-parent")
+PARENT2, PARENT2_ID = register_passenger("Qadir Parent", PARENT2_M, "flow-parent2")
+
+call("Make a sub account on a standard account (refused)", "POST", "/api/v1/passenger/sub-account", PARENT,
+     {"name": "Waqar", "gender": "male"}, expect=400, note="turn the parent account type on first")
+call("Unknown account type (refused)", "PUT", "/api/v1/passenger/account-type", PARENT,
+     {"accountType": "guardian"}, expect=400, note="parent is the only type that can have sub accounts for now")
+call("A sub account type cannot be chosen (refused)", "PUT", "/api/v1/passenger/account-type", PARENT,
+     {"accountType": "child"}, expect=400, note="sub accounts are given their type, never chosen")
+r = call("Sub accounts of a standard account", "GET", "/api/v1/passenger/sub-accounts", PARENT)
+check("A standard account has no sub accounts and a limit of zero",
+      data(r, "accountType") == "standard" and data(r, "maxSubAccounts") == 0 and data(r, "count") == 0, json.dumps(data(r)))
+r = call("Turn the parent account type on", "PUT", "/api/v1/passenger/account-type", PARENT, {"accountType": "parent"})
+check("Parent allows ten sub accounts", data(r, "accountType") == "parent" and data(r, "maxSubAccounts") == 10, json.dumps(data(r)))
+call("Turn the parent account type on for the second parent", "PUT", "/api/v1/passenger/account-type", PARENT2,
+     {"accountType": "parent"})
+r = call("Profile shows the account type", "GET", "/api/v1/user/info", PARENT)
+check("The profile says parent", data(r, "user", "accountType") == "parent", str(data(r, "user", "accountType")))
+
+r = call("Create sub account Waqar", "POST", "/api/v1/passenger/sub-account", PARENT, {"name": "Waqar", "gender": "male"})
+WAQAR = data(r, "id")
+check("A sub account is a child with its own id", data(r, "accountType") == "child" and WAQAR not in (None, PARENT_ID),
+      json.dumps(data(r)))
+r = call("Create sub account Zainab", "POST", "/api/v1/passenger/sub-account", PARENT, {"name": "Zainab", "gender": "female"})
+ZAINAB = data(r, "id")
+call("Same name again (refused)", "POST", "/api/v1/passenger/sub-account", PARENT,
+     {"name": "  waqar ", "gender": "male"}, expect=400, note="names are compared ignoring case and extra spaces")
+call("Invalid gender (refused)", "POST", "/api/v1/passenger/sub-account", PARENT,
+     {"name": "Hamza", "gender": "other"}, expect=400)
+call("Name too short (refused)", "POST", "/api/v1/passenger/sub-account", PARENT,
+     {"name": "Al", "gender": "male"}, expect=400)
+r = call("Rename a sub account", "PATCH", "/api/v1/passenger/sub-account", PARENT,
+         {"subAccountId": WAQAR, "name": "Waqar Ahmed", "gender": "male"})
+check("The new name took", data(r, "name") == "Waqar Ahmed", str(data(r, "name")))
+call("Rename to a sibling's name (refused)", "PATCH", "/api/v1/passenger/sub-account", PARENT,
+     {"subAccountId": WAQAR, "name": "zainab", "gender": "male"}, expect=400)
+r = call("Another parent's sub account is not found", "PATCH", "/api/v1/passenger/sub-account", PARENT2,
+         {"subAccountId": WAQAR, "name": "Stolen Child", "gender": "male"}, expect=400,
+         note="a parent only ever sees their own sub accounts")
+r = call("List the sub accounts", "GET", "/api/v1/passenger/sub-accounts", PARENT)
+check("Two sub accounts, oldest first", [x["name"] for x in (data(r, "subAccounts") or [])] == ["Waqar Ahmed", "Zainab"],
+      json.dumps(data(r, "subAccounts")))
+r = call("The second parent has none of them", "GET", "/api/v1/passenger/sub-accounts", PARENT2)
+check("Sub accounts are private to their parent", data(r, "count") == 0)
+
+r = call("Second parent makes a sub account", "POST", "/api/v1/passenger/sub-account", PARENT2,
+         {"name": "Imran", "gender": "male"})
+IMRAN = data(r, "id")
+
+# joining a service as each one, and as the parent herself
+call("Sub account Waqar asks to join the service", "POST", "/api/v1/passenger/pickdrop/request", PARENT,
+     {"serviceId": S}, headers={SUB: WAQAR}, note="the same request a passenger sends, made as the sub account")
+call("Sub account Zainab asks to join the same service", "POST", "/api/v1/passenger/pickdrop/request", PARENT,
+     {"serviceId": S}, headers={SUB: ZAINAB}, note="one parent, several people in the same service")
+call("The parent asks to join as herself", "POST", "/api/v1/passenger/pickdrop/request", PARENT, {"serviceId": S})
+call("Waqar asks again (refused)", "POST", "/api/v1/passenger/pickdrop/request", PARENT,
+     {"serviceId": S}, headers={SUB: WAQAR}, expect=400, note="a request is already waiting for that sub account")
+call("Naming somebody else's sub account (refused)", "POST", "/api/v1/passenger/pickdrop/request", PARENT,
+     {"serviceId": S}, headers={SUB: IMRAN}, expect=403, note="Imran belongs to the other parent")
+call("Naming an id that does not exist (refused)", "POST", "/api/v1/passenger/pickdrop/request", PARENT,
+     {"serviceId": S}, headers={SUB: "00000000-0000-0000-0000-000000000000"}, expect=403)
+call("A standard passenger names a sub account (refused)", "POST", "/api/v1/passenger/pickdrop/request", P3,
+     {"serviceId": S}, headers={SUB: WAQAR}, expect=403, note="only a parent account can act as sub accounts")
+
+r = call("The owner sees each of them as a passenger of their own", "GET",
+         "/api/v1/pickdrop/requests?type=passenger&page=1", OWNER)
+rows = {x["passengerName"]: x for x in (data(r, "requests") or [])}
+check("The owner sees all three requests, by their own names",
+      {"Pari Parent", "Waqar Ahmed", "Zainab"} <= set(rows), json.dumps(sorted(rows)))
+check("A sub account is reachable on its parent's number",
+      rows.get("Waqar Ahmed", {}).get("passengerMobile") == PARENT_M, str(rows.get("Waqar Ahmed", {}).get("passengerMobile")))
+decisions = [{"type": "passenger", "requestId": rows[n]["requestId"], "action": "approve"}
+             for n in ("Pari Parent", "Waqar Ahmed", "Zainab") if n in rows]
+call("The owner approves all three", "PATCH", "/api/v1/pickdrop/requests", OWNER, {"decisions": decisions})
+
+r = call("Waqar's memberships", "GET", "/api/v1/passenger/pickdrop", PARENT, headers={SUB: WAQAR})
+check("Waqar belongs to the service", [m["service"]["id"] for m in (data(r, "memberships") or [])] == [S],
+      json.dumps(data(r, "memberships")))
+r = call("Waqar's notifications", "GET", "/api/v1/user/notifications?page=1", PARENT, headers={SUB: WAQAR},
+         note="what is sent to a sub account is stored under it, the push goes to the parent's phone")
+call("Naming somebody else's sub account on notifications (refused)", "GET", "/api/v1/user/notifications?page=1",
+     PARENT, headers={SUB: IMRAN}, expect=403)
+r = call("The parent's own memberships", "GET", "/api/v1/passenger/pickdrop", PARENT)
+check("Without the header the parent sees only her own membership", len(data(r, "memberships") or []) == 1)
+
+r = call("Put Zainab on a shift", "PUT", "/api/v1/shift/passengers", OWNER,
+         {"shiftId": A, "add": [{"passengerId": ZAINAB, "locationSequence": 1}]})
+check("A sub account takes a seat like any passenger", data(r, "seats", "occupiedSeats") == 3,
+      json.dumps(data(r, "seats")))
+r = call("Zainab's shifts", "GET", "/api/v1/passenger/shifts?page=1", PARENT, headers={SUB: ZAINAB})
+check("Zainab sees the shift", A in json.dumps(data(r)), json.dumps(data(r))[:120])
+r = call("The parent's own shifts", "GET", "/api/v1/passenger/shifts?page=1", PARENT)
+check("The parent is not on it, Zainab is", A not in json.dumps(data(r)), json.dumps(data(r))[:120])
+r = call("Zainab marks herself absent", "PATCH", "/api/v1/passenger/shift/attendance", PARENT,
+         {"shiftId": A, "date": D1, "status": "absent"}, headers={SUB: ZAINAB},
+         note="attendance belongs to the sub account, not to its parent")
+check("Her absence is recorded", data(r, "changed") is True)
+r = call("The parent has nothing to mark on that shift", "PATCH", "/api/v1/passenger/shift/attendance", PARENT,
+         {"shiftId": A, "date": D1, "status": "absent"}, expect=400)
+r = call("Admin sees the sub account and its parent", "GET", "/api/v1/admin/passengers?page=1&search=Zainab", adm)
+zrow = next((x for x in (data(r, "passengers") or []) if x.get("id") == ZAINAB), {})
+check("The console lists it as a child of the parent",
+      zrow.get("accountType") == "child" and zrow.get("parentId") == PARENT_ID, json.dumps(zrow))
+
+# the limit
+made = 2
+for i in range(8):
+    r = call(f"Create sub account number {made + 1}", "POST", "/api/v1/passenger/sub-account", PARENT,
+             {"name": f"Cousin {i + 1}", "gender": "male"})
+    made += 1
+r = call("An eleventh sub account (refused)", "POST", "/api/v1/passenger/sub-account", PARENT,
+         {"name": "One too many", "gender": "male"}, expect=400, note="a parent account allows ten")
+check("The refusal names the limit", "at most 10" in str(r.get("message")), str(r.get("message")))
+call("Turn the parent type off with sub accounts (refused)", "PUT", "/api/v1/passenger/account-type", PARENT,
+     {"accountType": "standard"}, expect=400, note="remove the sub accounts first")
+
+r = call("Delete Zainab", "DELETE", f"/api/v1/passenger/sub-account?sub_account_id={ZAINAB}", PARENT)
+r = call("Zainab's seat is given back", "GET", f"/api/v1/shift/detail?shift_id={A}", OWNER)
+check("The shift is back to two passengers", data(r, "shift", "seats", "occupiedSeats") == 2, json.dumps(data(r, "shift", "seats")))
+call("A deleted sub account can no longer be named", "GET", "/api/v1/passenger/pickdrop", PARENT,
+     headers={SUB: ZAINAB}, expect=403)
+call("Delete somebody else's sub account (refused)", "DELETE", f"/api/v1/passenger/sub-account?sub_account_id={IMRAN}",
+     PARENT, expect=400)
+r = call("Admin no longer finds the deleted sub account", "GET", "/api/v1/admin/passengers?page=1&search=Zainab", adm)
+check("Zainab is gone from the console", not any(x.get("id") == ZAINAB for x in (data(r, "passengers") or [])))
+
+# deleting the parent takes the rest of her sub accounts with her
+call("The parent gives up riding", "DELETE", "/api/v1/passenger/delete", PARENT)
+r = call("Admin finds none of her sub accounts", "GET", "/api/v1/admin/passengers?page=1&search=Cousin", adm)
+check("Her sub accounts went with her", not any(x.get("parentId") == PARENT_ID for x in (data(r, "passengers") or [])),
+      json.dumps(data(r, "passengers"))[:200])
+r = call("Admin finds Waqar gone too", "GET", "/api/v1/admin/passengers?page=1&search=Waqar", adm)
+check("Waqar is gone", not any(x.get("id") == WAQAR for x in (data(r, "passengers") or [])))
 
 section("EDITING SHIFTS")
 call("Edit the route", "PATCH", "/api/v1/shift", OWNER,

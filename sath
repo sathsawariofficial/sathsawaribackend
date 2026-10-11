@@ -127,6 +127,14 @@ IDENTITY — one account per person, however many things they do here:
   value waiting on an otp is stored under utils.PendingKey, never under the code.
   Login failures are counted with utils.LoginLocked / RecordLoginFailure, and a
   rate limit answers 429 through utils.ErrorStatus.
+- Sub accounts (a parent's managed children) are users with account_type child and
+  a parent_id, never signed into. A parent acts as one through the X-Sub-Account
+  header, handled by middleware.ActingAs, which swaps the user id for the sub
+  account's so no passenger handler needs to know. Put a new passenger route inside
+  the ActingAs group in main.go unless it must always be the parent's own. What an
+  account type that can have sub accounts allows lives in
+  constants.subAccountPolicies. A query that shows a passenger's number to someone
+  else falls back to the parent's (passenger_parents join).
 - Activating a role by otp is one operation per role, ACTIVATE_ROLE_<ROLE>. The
   password is the account'"'"'s, so there is one UPDATE_PASSWORD and one
   FORGOT_PASSWORD; the pin is the driver'"'"'s, so it keeps its own.

@@ -36,7 +36,7 @@ func main() {
 	config := cors.Config{
 		AllowOrigins:     []string{"*"},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", constants.Sub_Account_Header},
 		ExposeHeaders:    []string{"Content-Length"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
@@ -256,31 +256,49 @@ func main() {
 			passengerProtected.Use(middleware.RequireRole(constants.Role_Passenger))
 			{
 				// giving up riding, which leaves the account alone if the same person
-				// also drives
+				// also drives. It is the signed in passenger's own and never a sub
+				// account's, so a sub account is removed through its parent below.
 				passengerProtected.DELETE("/delete", passenger.DeletePassengerProfileHandler)
-				// a passenger joins one Pick & Drop service and tells it when they travel
-				passengerProtected.GET("/pickdrop/search", pickdrop.SearchServicesHandler)
-				passengerProtected.GET("/pickdrop", pickdrop.GetPassengerMembershipHandler)
-				passengerProtected.POST("/pickdrop/request", pickdrop.RequestJoinAsPassengerHandler)
-				passengerProtected.DELETE("/pickdrop/leave", pickdrop.LeaveServiceAsPassengerHandler)
-				passengerProtected.PUT("/availability", passenger.SetAvailabilityHandler)
-				passengerProtected.GET("/availability", passenger.GetAvailabilityHandler)
+
+				// a parent account and its sub accounts. These are always the signed in
+				// passenger's own, so they sit outside the group a parent acts as a sub
+				// account in, and a sub account can never make sub accounts of its own.
+				passengerProtected.PUT("/account-type", passenger.SetAccountTypeHandler)
+				passengerProtected.GET("/sub-accounts", passenger.GetSubAccountsHandler)
+				passengerProtected.POST("/sub-account", passenger.CreateSubAccountHandler)
+				passengerProtected.PATCH("/sub-account", passenger.UpdateSubAccountHandler)
+				passengerProtected.DELETE("/sub-account", passenger.DeleteSubAccountHandler)
+			}
+
+			// What a passenger does in the product. A parent can do every one of these as
+			// one of their sub accounts by naming it in the X-Sub-Account header, and the
+			// request is then carried out as that sub account.
+			passengerActing := protected.Group("/passenger")
+			passengerActing.Use(middleware.RequireRole(constants.Role_Passenger), middleware.ActingAs())
+			{
+				// a passenger joins Pick & Drop services and tells each when they travel
+				passengerActing.GET("/pickdrop/search", pickdrop.SearchServicesHandler)
+				passengerActing.GET("/pickdrop", pickdrop.GetPassengerMembershipHandler)
+				passengerActing.POST("/pickdrop/request", pickdrop.RequestJoinAsPassengerHandler)
+				passengerActing.DELETE("/pickdrop/leave", pickdrop.LeaveServiceAsPassengerHandler)
+				passengerActing.PUT("/availability", passenger.SetAvailabilityHandler)
+				passengerActing.GET("/availability", passenger.GetAvailabilityHandler)
 
 				// the shifts they are on, their attendance and their travel history
-				passengerProtected.GET("/shifts", shift.GetPassengerShiftsHandler)
-				passengerProtected.GET("/shift/detail", shift.GetPassengerShiftHandler)
-				passengerProtected.GET("/shift/attendance", shift.GetPassengerAttendanceHandler)
-				passengerProtected.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
-				passengerProtected.GET("/shift/history", shift.GetTravelHistoryHandler)
+				passengerActing.GET("/shifts", shift.GetPassengerShiftsHandler)
+				passengerActing.GET("/shift/detail", shift.GetPassengerShiftHandler)
+				passengerActing.GET("/shift/attendance", shift.GetPassengerAttendanceHandler)
+				passengerActing.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
+				passengerActing.GET("/shift/history", shift.GetTravelHistoryHandler)
 
 				// rating the driver of a ride they booked, or of a shift trip they travelled
-				passengerProtected.POST("/ride/rating", passenger.RateRideHandler)
-				passengerProtected.POST("/shift/rating", shift.RateShiftTripHandler)
+				passengerActing.POST("/ride/rating", passenger.RateRideHandler)
+				passengerActing.POST("/shift/rating", shift.RateShiftTripHandler)
 
 				// the requirements they put out for owners to find
-				passengerProtected.POST("/shift/request", shift.CreateShiftRequestHandler)
-				passengerProtected.GET("/shift/requests", shift.GetMyShiftRequestsHandler)
-				passengerProtected.DELETE("/shift/request", shift.DeleteShiftRequestHandler)
+				passengerActing.POST("/shift/request", shift.CreateShiftRequestHandler)
+				passengerActing.GET("/shift/requests", shift.GetMyShiftRequestsHandler)
+				passengerActing.DELETE("/shift/request", shift.DeleteShiftRequestHandler)
 			}
 
 			// everything that is about the person rather than about one of the things
@@ -292,7 +310,7 @@ func main() {
 				userProtected.GET("/info", user.ProfileHandler)
 				userProtected.GET("/logout", user.LogoutHandler)
 				userProtected.POST("/password/reset", user.ChangePasswordHandler)
-				userProtected.GET("/notifications", general_rest.GetNotificationsHandler)
+				userProtected.GET("/notifications", middleware.ActingAs(), general_rest.GetNotificationsHandler)
 
 				// picking up another role, and switching one off without giving it up
 				userProtected.GET("/roles", user.GetRolesHandler)

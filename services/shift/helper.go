@@ -1212,12 +1212,13 @@ func getActiveShiftPassengers(db *gorm.DB, shiftId string) (passengers []postgre
 			shift_passengers.shift_id,
 			shift_passengers.passenger_id,
 			COALESCE(passengers.name, '') AS passenger_name,
-			COALESCE(passengers.mobile, '') AS passenger_mobile,
+			COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
 			shift_passengers.location_sequence,
 			shift_passengers.status,
 			shift_passengers.added_at
 		`).
 		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_passengers.passenger_id").
+		Joins("LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id").
 		Where("shift_passengers.shift_id = ?", shiftId).
 		Where("shift_passengers.status = ?", constants.Shift_Passenger_Active).
 		Order("shift_passengers.location_sequence ASC, passenger_name ASC").
@@ -1395,7 +1396,7 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 			CASE WHEN shifts.id IS NOT NULL THEN shifts.status WHEN del_shifts.id IS NOT NULL THEN @deleted ELSE '' END AS shift_status,
 			shift_passengers.passenger_id,
 			COALESCE(passengers.name, del_passengers.name, '') AS passenger_name,
-			COALESCE(passengers.mobile, '') AS passenger_mobile,
+			COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
 			shift_passengers.location_sequence,
 			shift_passengers.status,
 			shift_passengers.removal_reason,
@@ -1428,6 +1429,7 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 		LEFT JOIN shifts ON shifts.id = shift_passengers.shift_id
 		LEFT JOIN del_shifts ON del_shifts.id = shift_passengers.shift_id
 		LEFT JOIN users AS passengers ON passengers.id = shift_passengers.passenger_id
+		LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id
 		LEFT JOIN del_users AS del_passengers ON del_passengers.id = shift_passengers.passenger_id
 		`+where+`
 		ORDER BY shift_passengers.added_at DESC
@@ -1492,7 +1494,7 @@ func getOccurrenceAttendance(db *gorm.DB, occurrenceId string) (attendance []pos
 		Select(`
 			shift_attendances.passenger_id,
 			COALESCE(passengers.name, del_passengers.name, '') AS passenger_name,
-			COALESCE(passengers.mobile, '') AS passenger_mobile,
+			COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
 			shift_attendances.location_sequence,
 			shift_attendances.location,
 			shift_attendances.location_time,
@@ -1500,6 +1502,7 @@ func getOccurrenceAttendance(db *gorm.DB, occurrenceId string) (attendance []pos
 			shift_attendances.marked_at
 		`).
 		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_attendances.passenger_id").
+		Joins("LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id").
 		Joins("LEFT JOIN del_users AS del_passengers ON del_passengers.id = shift_attendances.passenger_id").
 		Where("shift_attendances.occurrence_id = ?", occurrenceId).
 		Order("shift_attendances.location_sequence ASC, passenger_name ASC").

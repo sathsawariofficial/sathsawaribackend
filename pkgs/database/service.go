@@ -38,7 +38,9 @@ func UserAccountQuery(db *gorm.DB, role string) *gorm.DB {
 			COALESCE(driver_profiles.rating, '') AS rating,
 			COALESCE(driver_profiles.number_of_votes, '') AS number_of_votes,
 			COALESCE(admin_profiles.username, '') AS username,
-			users.created_at AS created_at`).
+			users.created_at AS created_at,
+			users.account_type AS account_type,
+			COALESCE(users.parent_id, '') AS parent_id`).
 		Joins("JOIN user_roles ON user_roles.user_id = users.id AND user_roles.role = ?", role).
 		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = users.id").
 		Joins("LEFT JOIN admin_profiles ON admin_profiles.user_id = users.id")
@@ -279,12 +281,73 @@ func SetDriverPin(orgCtx context.Context, mobile, hashedPin string) error {
 	return nil
 }
 
+// GetUserFCM reads the device a user hears on. A sub account has no device of its own,
+// so what is meant for it reaches the phone of the parent that manages it.
 func GetUserFCM(orgCtx context.Context, id string) (userFCM postgress.UserFCM, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	err = DatabaseConn.Postgres.WithContext(ctx).Where(`user_id = ?`, id).Find(&userFCM).Error
+	err = DatabaseConn.Postgres.WithContext(ctx).
+		Where(`user_id = COALESCE((SELECT parent_id FROM users WHERE id = ?), ?)`, id, id).
+		Find(&userFCM).Error
+	return
+}
+
+// GetSubAccountLabel returns the name of a user when they are a sub account, and an
+// empty string for everybody else. A notification for a sub account lands on its
+// parent's phone, so it is labelled with whose it is.
+func GetSubAccountLabel(orgCtx context.Context, id string) (label string) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.User{}).
+		Where("id = ? AND parent_id IS NOT NULL", id).
+		Pluck("name", &label)
+
+	return
+}
+
+func parentIdOf(user postgress.User) string {
+	if user.ParentID == nil {
+		return ""
+	}
+
+	return *user.ParentID
+}
+
+// GetManagedSubAccount reads one sub account of a parent who is allowed to act as it
+// right now: it has to be theirs, and both the account and its role have to be active.
+// It returns gorm.ErrRecordNotFound for anybody else's, which is how a parent naming
+// somebody else's child is turned away.
+func GetManagedSubAccount(orgCtx context.Context, parentId, subAccountId string) (account postgress.UserAccount, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = UserAccountQuery(DatabaseConn.Postgres.WithContext(ctx), constants.Role_Passenger).
+		Where("users.id = ?", subAccountId).
+		Where("users.parent_id = ?", parentId).
+		Where("users.status = ?", constants.Status_Active).
+		Where("user_roles.status = ?", constants.Status_Active).
+		Take(&account).Error
+
+	return
+}
+
+// GetSubAccounts lists every sub account a parent has, oldest first.
+func GetSubAccounts(orgCtx context.Context, parentId string) (accounts []postgress.UserAccount, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = UserAccountQuery(DatabaseConn.Postgres.WithContext(ctx), constants.Role_Passenger).
+		Where("users.parent_id = ?", parentId).
+		Order("users.created_at ASC").
+		Scan(&accounts).Error
+
 	return
 }
 
@@ -600,16 +663,18 @@ func dropUserIfRoleless(tx *gorm.DB, userId, updateById string, heldRoles []stri
 	}
 
 	deleted := postgress.DELUser{
-		ID:        user.ID,
-		Mobile:    fmt.Sprintf("DEL_%s_%s", mobile, time.Now().String()),
-		Name:      user.Name,
-		Gender:    user.Gender,
-		Password:  user.Password,
-		Status:    constants.Status_InActive,
-		Roles:     strings.Join(heldRoles, ","),
-		DeletedBy: updateById,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: time.Now(),
+		ID:          user.ID,
+		Mobile:      fmt.Sprintf("DEL_%s_%s", mobile, time.Now().String()),
+		Name:        user.Name,
+		Gender:      user.Gender,
+		Password:    user.Password,
+		Status:      constants.Status_InActive,
+		Roles:       strings.Join(heldRoles, ","),
+		AccountType: user.AccountType,
+		ParentID:    parentIdOf(user),
+		DeletedBy:   updateById,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   time.Now(),
 	}
 
 	if err := tx.Create(&deleted).Error; err != nil {
@@ -632,6 +697,9 @@ func dropUserIfRoleless(tx *gorm.DB, userId, updateById string, heldRoles []stri
 // Drop membership ends, and its weekly availability and shift requests are archived.
 // Like DeleteDriver it leaves the person behind it alone unless this was the last
 // role they held, so somebody who also drives keeps their account and their vehicles.
+//
+// A passenger's sub accounts exist only through them, so they go first, each one
+// unpicked the same way, and the account goes back to being a standard one.
 func DeletePassenger(orgCtx *gin.Context, passenger postgress.UserAccount, updateById string) (accountRemoved bool, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(
@@ -651,31 +719,29 @@ func DeletePassenger(orgCtx *gin.Context, passenger postgress.UserAccount, updat
 		}
 	}()
 
-	////////// COME OFF EVERY ACTIVE SHIFT //////////
-	if _, err := RemovePassengerFromActiveShifts(tx, passenger.ID, "", constants.Removal_Reason_Account_Deleted, updateById); err != nil {
+	var subAccountIds []string
+	if err := tx.Model(&postgress.User{}).Where("parent_id = ?", passenger.ID).Pluck("id", &subAccountIds).Error; err != nil {
 		tx.Rollback()
 		return false, err
 	}
 
-	////////// LEAVE PICK & DROP //////////
-	if err := EndOpenMemberships(tx, &postgress.PickDropPassenger{}, "passenger_id", passenger.ID, updateById); err != nil {
-		tx.Rollback()
-		return false, err
+	for _, subAccountId := range subAccountIds {
+		if _, err := deletePassengerRole(tx, subAccountId, updateById); err != nil {
+			tx.Rollback()
+			return false, err
+		}
 	}
 
-	////////// ARCHIVE THE WEEKLY AVAILABILITY //////////
-	if err := archivePassengerAvailability(tx, passenger.ID, updateById); err != nil {
-		tx.Rollback()
-		return false, err
+	if len(subAccountIds) > 0 || passenger.AccountType != constants.AccountType_Standard {
+		if err := tx.Model(&postgress.User{}).
+			Where("id = ?", passenger.ID).
+			Updates(map[string]interface{}{"account_type": constants.AccountType_Standard, "updated_at": time.Now()}).Error; err != nil {
+			tx.Rollback()
+			return false, err
+		}
 	}
 
-	////////// ARCHIVE THE SHIFT REQUESTS //////////
-	if err := archivePassengerShiftRequests(tx, passenger.ID, updateById); err != nil {
-		tx.Rollback()
-		return false, err
-	}
-
-	accountRemoved, err = dropUserRole(tx, passenger.ID, constants.Role_Passenger, updateById)
+	accountRemoved, err = deletePassengerRole(tx, passenger.ID, updateById)
 	if err != nil {
 		tx.Rollback()
 		return false, err
@@ -686,6 +752,32 @@ func DeletePassenger(orgCtx *gin.Context, passenger postgress.UserAccount, updat
 	}
 
 	return accountRemoved, nil
+}
+
+// deletePassengerRole is the unpicking of one passenger inside a transaction the
+// caller owns, shared by a passenger giving up riding and by each of their sub accounts.
+func deletePassengerRole(tx *gorm.DB, passengerId, updateById string) (accountRemoved bool, err error) {
+	////////// COME OFF EVERY ACTIVE SHIFT //////////
+	if _, err = RemovePassengerFromActiveShifts(tx, passengerId, "", constants.Removal_Reason_Account_Deleted, updateById); err != nil {
+		return false, err
+	}
+
+	////////// LEAVE PICK & DROP //////////
+	if err = EndOpenMemberships(tx, &postgress.PickDropPassenger{}, "passenger_id", passengerId, updateById); err != nil {
+		return false, err
+	}
+
+	////////// ARCHIVE THE WEEKLY AVAILABILITY //////////
+	if err = archivePassengerAvailability(tx, passengerId, updateById); err != nil {
+		return false, err
+	}
+
+	////////// ARCHIVE THE SHIFT REQUESTS //////////
+	if err = archivePassengerShiftRequests(tx, passengerId, updateById); err != nil {
+		return false, err
+	}
+
+	return dropUserRole(tx, passengerId, constants.Role_Passenger, updateById)
 }
 
 func archivePassengerAvailability(tx *gorm.DB, passengerId, deletedBy string) error {

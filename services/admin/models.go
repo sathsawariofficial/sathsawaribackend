@@ -133,12 +133,16 @@ type AdminStatusRequest struct {
 }
 
 type AdminPassengerDetail struct {
-	ID              string    `json:"id"`
-	PassengerName   string    `json:"passengerName"`
-	PassengerMobile string    `json:"passengerMobile"`
-	Gender          string    `json:"gender"`
-	Status          string    `json:"status"`
-	CreatedAt       time.Time `json:"createdAt"`
+	ID              string `json:"id"`
+	PassengerName   string `json:"passengerName"`
+	PassengerMobile string `json:"passengerMobile"`
+	Gender          string `json:"gender"`
+	Status          string `json:"status"`
+	// standard, parent, or child for a sub account, whose parentId is the passenger
+	// that manages it
+	AccountType string    `json:"accountType"`
+	ParentID    string    `json:"parentId"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 type AdminPassengerListResponse struct {

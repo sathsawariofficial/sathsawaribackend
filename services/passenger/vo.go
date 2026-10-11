@@ -5,6 +5,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/utils"
+	"time"
 )
 
 func bookSeatResponse(msg, uuid string) utils.APIResponse {
@@ -135,6 +136,59 @@ func notificationSettingsResp(setting postgress.PlaceNotificationSetting) utils.
 			DeviceId: setting.UserId,
 			Enabled:  setting.Enabled,
 			Places:   places,
+		},
+	}
+}
+
+func accountTypeResp(msg, accountType string) utils.APIResponse {
+	maxSubAccounts := 0
+	if policy, ok := constants.SubAccountPolicyFor(accountType); ok {
+		maxSubAccounts = policy.Max
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: msg,
+		Data: AccountTypeResponse{
+			AccountType:    accountType,
+			MaxSubAccounts: maxSubAccounts,
+		},
+	}
+}
+
+func mapSubAccountInfo(id, name, gender, status, accountType string, createdAt time.Time) SubAccountInfo {
+	return SubAccountInfo{
+		ID:          id,
+		Name:        name,
+		Gender:      gender,
+		Status:      status,
+		AccountType: accountType,
+		CreatedAt:   createdAt.Format(time.RFC3339),
+	}
+}
+
+func subAccountResp(msg string, account postgress.User) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: msg,
+		Data:    mapSubAccountInfo(account.ID, account.Name, account.Gender, account.Status, account.AccountType, account.CreatedAt),
+	}
+}
+
+func subAccountsResp(accountType string, maxSubAccounts int, accounts []postgress.UserAccount) utils.APIResponse {
+	list := make([]SubAccountInfo, 0, len(accounts))
+	for _, account := range accounts {
+		list = append(list, mapSubAccountInfo(account.ID, account.Name, account.Gender, account.Status, account.AccountType, account.CreatedAt))
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data: SubAccountsResponse{
+			AccountType:    accountType,
+			MaxSubAccounts: maxSubAccounts,
+			Count:          len(list),
+			SubAccounts:    list,
 		},
 	}
 }

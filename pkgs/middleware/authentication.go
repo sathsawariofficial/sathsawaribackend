@@ -161,6 +161,66 @@ func actingRole(claims utils.TokenClaims, requiredRole string) string {
 	return claims.ActiveRole
 }
 
+// ActingAs lets a parent do what a passenger does on behalf of one of their sub
+// accounts. The parent signs in as themselves, and a request that names a sub account
+// in the X-Sub-Account header is carried out as that sub account: from here down the
+// handlers see the sub account's id as the user, so joining a Pick & Drop service, a
+// seat on a shift, attendance and history all belong to the sub account without any of
+// them knowing the difference.
+//
+// It has to come after Public, Authenticated or RequireRole, because it relies on them
+// having put the signed in parent on the context. A request that names no sub account
+// is left alone. One that names a sub account that is not the parent's, or that is
+// switched off, is refused rather than quietly served as the parent.
+func ActingAs() gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		subAccountId := strings.TrimSpace(ctx.GetHeader(constants.Sub_Account_Header))
+		if subAccountId == "" {
+			ctx.Next()
+			return
+		}
+
+		sessionId := Middleware_Session
+		parentId := ctx.GetString(constants.User_KEY)
+
+		deny := func(reason string) {
+			logger.LogError(sessionId, reason)
+			ctx.AbortWithStatusJSON(http.StatusForbidden, utils.APIResponse{
+				Code:    http.StatusForbidden,
+				Message: constants.Sub_Account_Not_Found,
+			})
+		}
+
+		if parentId == "" {
+			deny("a sub account was named without a signed in parent")
+			return
+		}
+
+		parent, err := database.GetActiveUserAccount(ctx, parentId, constants.Role_Passenger)
+		if err != nil {
+			deny("parent cannot act as a passenger: " + err.Error())
+			return
+		}
+
+		if _, canHaveSubAccounts := constants.SubAccountPolicyFor(parent.AccountType); !canHaveSubAccounts {
+			deny("account type " + parent.AccountType + " has no sub accounts")
+			return
+		}
+
+		subAccount, err := database.GetManagedSubAccount(ctx, parentId, subAccountId)
+		if err != nil {
+			deny("sub account " + subAccountId + " is not an active sub account of " + parentId)
+			return
+		}
+
+		ctx.Set(constants.Parent_User_KEY, parentId)
+		ctx.Set(constants.User_KEY, subAccount.ID)
+		ctx.Set(constants.Acting_Role_KEY, constants.Role_Passenger)
+
+		ctx.Next()
+	}
+}
+
 func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
 	logger.LogInfo("Request received in SocketAuth", sessionId)
 

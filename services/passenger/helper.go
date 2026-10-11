@@ -2,6 +2,8 @@ package passenger
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -10,6 +12,7 @@ import (
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
+	"rideshare/pkgs/utils"
 	"strings"
 	"time"
 
@@ -322,4 +325,198 @@ func checkRideRateable(orgCtx *gin.Context, rideId, mobile string) (driverId str
 	}
 
 	return ride.DriverID, nil
+}
+
+////////////////////////////// SUB ACCOUNTS //////////////////////////////
+
+// lockedAccount reads an account and holds its row until the transaction ends, so two
+// requests changing the same parent's sub accounts at once take turns and the limit
+// cannot be passed by racing them.
+func lockedAccount(tx *gorm.DB, userId string) (user postgress.User, err error) {
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userId).Take(&user).Error
+
+	return
+}
+
+// setAccountType switches the account type of a passenger. A type that can have sub
+// accounts is open to anybody holding the passenger role, which the route already
+// guarantees, and going back to standard is refused while any sub account is left,
+// because they would be left managed by nobody.
+func setAccountType(orgCtx context.Context, passengerId, accountType string) (err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		user, err := lockedAccount(tx, passengerId)
+		if err != nil {
+			return err
+		}
+
+		if user.AccountType == accountType {
+			return nil
+		}
+
+		if user.ParentID != nil {
+			return utils.Refuse(constants.Sub_Account_Cannot_Do)
+		}
+
+		var subAccounts int64
+		if err = tx.Model(&postgress.User{}).Where("parent_id = ?", passengerId).Count(&subAccounts).Error; err != nil {
+			return err
+		}
+
+		if subAccounts > 0 {
+			return utils.Refuse(constants.Has_Sub_Accounts)
+		}
+
+		return tx.Model(&postgress.User{}).
+			Where("id = ?", passengerId).
+			Updates(map[string]interface{}{"account_type": accountType, "updated_at": time.Now()}).Error
+	})
+}
+
+// unusablePassword is what a sub account holds in place of a password. It is the hash
+// of random bytes nobody ever sees, so even if a number were later attached to the
+// account there is no password that signs it in.
+func unusablePassword(sessionId string) (string, error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return "", err
+	}
+
+	return utils.HashPassword(sessionId, hex.EncodeToString(secret))
+}
+
+// createSubAccount makes a managed account under a parent, as one passenger user row
+// of its own. It checks, with the parent's row held, that the parent's account type
+// allows sub accounts, that the limit has not been reached and that the name is not
+// already one of their sub accounts.
+func createSubAccount(orgCtx context.Context, sessionId, parentId string, request CreateSubAccountRequest) (account postgress.User, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	password, err := unusablePassword(sessionId)
+	if err != nil {
+		return
+	}
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		parent, err := lockedAccount(tx, parentId)
+		if err != nil {
+			return err
+		}
+
+		policy, ok := constants.SubAccountPolicyFor(parent.AccountType)
+		if !ok || parent.ParentID != nil {
+			return utils.Refuse(constants.Not_Parent_Account)
+		}
+
+		var existing []postgress.User
+		if err = tx.Where("parent_id = ?", parentId).Find(&existing).Error; err != nil {
+			return err
+		}
+
+		if len(existing) >= policy.Max {
+			return utils.Refuse(fmt.Sprintf(constants.Sub_Account_Limit, parent.AccountType, policy.Max))
+		}
+
+		for _, other := range existing {
+			if strings.EqualFold(other.Name, request.Name) {
+				return utils.Refuse(fmt.Sprintf(constants.Sub_Account_Name_Taken, other.Name))
+			}
+		}
+
+		account = postgress.User{
+			ID:          database.GenerateUUID(),
+			Name:        request.Name,
+			Gender:      request.Gender.String(),
+			Password:    password,
+			Status:      constants.Status_Active,
+			AccountType: policy.SubAccountType,
+			ParentID:    &parentId,
+			UpdateBy:    parentId,
+		}
+		if err = tx.Create(&account).Error; err != nil {
+			return err
+		}
+
+		role := postgress.UserRole{
+			ID:       database.GenerateUUID(),
+			UserID:   account.ID,
+			Role:     policy.Role,
+			Status:   constants.Status_Active,
+			UpdateBy: parentId,
+		}
+		if err = tx.Create(&role).Error; err != nil {
+			return err
+		}
+
+		return database.SetRoleProfile(tx, account.ID, policy.Role)
+	})
+
+	return
+}
+
+// updateSubAccount renames a sub account or changes its gender. Only its parent can,
+// and the new name has to be different from their other sub accounts.
+func updateSubAccount(orgCtx context.Context, parentId string, request UpdateSubAccountRequest) (account postgress.User, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := lockedAccount(tx, parentId); err != nil {
+			return err
+		}
+
+		var siblings []postgress.User
+		if err := tx.Where("parent_id = ?", parentId).Find(&siblings).Error; err != nil {
+			return err
+		}
+
+		found := false
+		for _, sibling := range siblings {
+			if sibling.ID == request.SubAccountId {
+				found = true
+				account = sibling
+				continue
+			}
+
+			if strings.EqualFold(sibling.Name, request.Name) {
+				return utils.Refuse(fmt.Sprintf(constants.Sub_Account_Name_Taken, sibling.Name))
+			}
+		}
+
+		if !found {
+			return utils.Refuse(constants.Sub_Account_Not_Found)
+		}
+
+		account.Name = request.Name
+		account.Gender = request.Gender.String()
+		account.UpdateBy = parentId
+
+		return tx.Model(&postgress.User{}).
+			Where("id = ?", account.ID).
+			Updates(map[string]interface{}{
+				"name":       account.Name,
+				"gender":     account.Gender,
+				"update_by":  parentId,
+				"updated_at": time.Now(),
+			}).Error
+	})
+
+	return
+}
+
+// getOwnSubAccount reads a sub account that belongs to this parent, switched on or not.
+func getOwnSubAccount(orgCtx *gin.Context, parentId, subAccountId string) (account postgress.UserAccount, err error) {
+	account, err = database.GetPassengerById(orgCtx, subAccountId)
+	if err != nil {
+		return
+	}
+
+	if account.ParentID != parentId {
+		err = gorm.ErrRecordNotFound
+	}
+
+	return
 }

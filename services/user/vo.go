@@ -18,12 +18,13 @@ func mapUserInfo(user postgress.User, roles []postgress.UserRole) UserInfo {
 	}
 
 	info := UserInfo{
-		ID:         user.ID,
-		Mobile:     mobile,
-		Name:       user.Name,
-		Gender:     user.Gender,
-		Status:     user.Status,
-		IsVerified: user.Status == constants.Status_Active,
+		ID:          user.ID,
+		Mobile:      mobile,
+		Name:        user.Name,
+		Gender:      user.Gender,
+		Status:      user.Status,
+		IsVerified:  user.Status == constants.Status_Active,
+		AccountType: user.AccountType,
 	}
 
 	for _, role := range roles {

@@ -274,3 +274,98 @@ func RateRide(ctx *gin.Context, sessionId, passengerId string, request RateRideR
 
 	return
 }
+
+////////////////////////////// SUB ACCOUNTS //////////////////////////////
+
+// SetAccountType switches the caller between a standard account and an account type
+// that can have sub accounts.
+func SetAccountType(ctx *gin.Context, sessionId, passengerId string, request AccountTypeRequest) (err error) {
+	logger.LogInfo("Request received in SetAccountType", sessionId)
+
+	if err = setAccountType(ctx, passengerId, request.AccountType); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "account type"))
+		return
+	}
+
+	logger.LogInfo("Response returned from SetAccountType", sessionId)
+
+	return
+}
+
+// GetSubAccounts lists the caller's sub accounts together with the limit their account
+// type puts on them. It is open to a standard account too, which simply has none and a
+// limit of zero, so the app can tell the two apart without a second call.
+func GetSubAccounts(ctx *gin.Context, sessionId, passengerId string) (accountType string, maxSubAccounts int, accounts []postgress.UserAccount, err error) {
+	logger.LogInfo("Request received in GetSubAccounts", sessionId)
+
+	user, err := database.GetUserById(ctx, passengerId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the account error: "+err.Error())
+		err = errors.New(constants.Passenger_Not_Found)
+		return
+	}
+
+	accountType = user.AccountType
+	if policy, ok := constants.SubAccountPolicyFor(accountType); ok {
+		maxSubAccounts = policy.Max
+	}
+
+	if accounts, err = database.GetSubAccounts(ctx, passengerId); err != nil {
+		logger.LogError(sessionId, "failed to get the sub accounts error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the sub accounts")
+		return
+	}
+
+	logger.LogInfo("Response returned from GetSubAccounts", sessionId)
+
+	return
+}
+
+func CreateSubAccount(ctx *gin.Context, sessionId, passengerId string, request CreateSubAccountRequest) (account postgress.User, err error) {
+	logger.LogInfo("Request received in CreateSubAccount", sessionId)
+
+	if account, err = createSubAccount(ctx, sessionId, passengerId, request); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "sub account"))
+		return
+	}
+
+	logger.LogInfo("Response returned from CreateSubAccount", sessionId)
+
+	return
+}
+
+func UpdateSubAccount(ctx *gin.Context, sessionId, passengerId string, request UpdateSubAccountRequest) (account postgress.User, err error) {
+	logger.LogInfo("Request received in UpdateSubAccount", sessionId)
+
+	if account, err = updateSubAccount(ctx, passengerId, request); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "sub account"))
+		return
+	}
+
+	logger.LogInfo("Response returned from UpdateSubAccount", sessionId)
+
+	return
+}
+
+// DeleteSubAccount removes a sub account for good. It comes off every active shift
+// with its seats given back, its Pick & Drop memberships end, and its availability and
+// shift requests are archived, exactly as for a passenger deleting their account.
+func DeleteSubAccount(ctx *gin.Context, sessionId, passengerId, subAccountId string) (err error) {
+	logger.LogInfo("Request received in DeleteSubAccount", sessionId)
+
+	subAccount, err := getOwnSubAccount(ctx, passengerId, subAccountId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the sub account error: "+err.Error())
+		err = errors.New(constants.Sub_Account_Not_Found)
+		return
+	}
+
+	if _, err = database.DeletePassenger(ctx, subAccount, passengerId); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.DELETE_Failed, "sub account"))
+		return
+	}
+
+	logger.LogInfo("Response returned from DeleteSubAccount", sessionId)
+
+	return
+}

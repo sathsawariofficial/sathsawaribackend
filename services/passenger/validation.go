@@ -1,11 +1,14 @@
 package passenger
 
 import (
+	"errors"
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func ValidateBookSeat(sessionId string, request BookSeatRequest) error {
@@ -228,4 +231,54 @@ func ValidateRateRide(request *RateRideRequest) error {
 	}
 
 	return utils.ValidateDriverRating(request.Rating, &request.Comment)
+}
+
+func ValidateAccountType(request *AccountTypeRequest) error {
+	request.AccountType = strings.ToLower(strings.TrimSpace(request.AccountType))
+	if !constants.SelfSelectableAccountType(request.AccountType) {
+		return errors.New(constants.Account_Type_Invalid)
+	}
+
+	return nil
+}
+
+// cleanSubAccountName trims the name and collapses runs of spaces, so that the same
+// name typed twice is recognised as the same name.
+func cleanSubAccountName(name string) string {
+	return strings.Join(strings.Fields(name), " ")
+}
+
+func validateSubAccountDetails(name *string, gender *utils.Gender) error {
+	*name = cleanSubAccountName(*name)
+
+	nameLen := utf8.RuneCountInString(*name)
+	if nameLen < constants.Name_Min_Len || nameLen > constants.Name_Max_Len {
+		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
+	}
+
+	if !gender.IsValid() {
+		return fmt.Errorf(constants.Invalid_Data, "gender")
+	}
+
+	return nil
+}
+
+func ValidateCreateSubAccount(request *CreateSubAccountRequest) error {
+	return validateSubAccountDetails(&request.Name, &request.Gender)
+}
+
+func ValidateUpdateSubAccount(request *UpdateSubAccountRequest) error {
+	if !utils.PKValidation(request.SubAccountId) {
+		return fmt.Errorf(constants.Invalid_Data, "sub account id")
+	}
+
+	return validateSubAccountDetails(&request.Name, &request.Gender)
+}
+
+func ValidateSubAccountId(subAccountId string) error {
+	if !utils.PKValidation(subAccountId) {
+		return fmt.Errorf(constants.Invalid_Data, "sub account id")
+	}
+
+	return nil
 }

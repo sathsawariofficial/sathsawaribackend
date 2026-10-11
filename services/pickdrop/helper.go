@@ -1276,7 +1276,8 @@ const driverRequestColumns = `
 
 func passengerRequestJoins(db *gorm.DB) *gorm.DB {
 	return db.Table("pick_drop_passengers").
-		Joins("LEFT JOIN users AS passengers ON passengers.id = pick_drop_passengers.passenger_id")
+		Joins("LEFT JOIN users AS passengers ON passengers.id = pick_drop_passengers.passenger_id").
+		Joins("LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id")
 }
 
 const passengerRequestColumns = `
@@ -1284,7 +1285,7 @@ const passengerRequestColumns = `
 	pick_drop_passengers.service_id,
 	pick_drop_passengers.passenger_id,
 	COALESCE(passengers.name, '') AS passenger_name,
-	COALESCE(passengers.mobile, '') AS passenger_mobile,
+	COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
 	COALESCE(passengers.gender, '') AS gender,
 	pick_drop_passengers.status,
 	pick_drop_passengers.requested_at,

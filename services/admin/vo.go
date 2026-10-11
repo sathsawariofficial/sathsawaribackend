@@ -177,6 +177,8 @@ func mapPassengerDetail(passenger postgress.UserAccount) AdminPassengerDetail {
 		PassengerMobile: passenger.Mobile,
 		Gender:          passenger.Gender,
 		Status:          passenger.Status,
+		AccountType:     passenger.AccountType,
+		ParentID:        passenger.ParentID,
 		CreatedAt:       passenger.CreatedAt,
 	}
 }

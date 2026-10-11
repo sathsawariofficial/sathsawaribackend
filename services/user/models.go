@@ -51,13 +51,15 @@ type LoginResponse struct {
 // hang off Roles, so a reader never has to guess whether a rating means anything for
 // this person, and a role added later shows up here without changing the shape.
 type UserInfo struct {
-	ID         string     `json:"id"`
-	Mobile     string     `json:"mobile"`
-	Name       string     `json:"name"`
-	Gender     string     `json:"gender"`
-	Status     string     `json:"status"`
-	IsVerified bool       `json:"isVerified"`
-	Roles      []RoleInfo `json:"roles"`
+	ID         string `json:"id"`
+	Mobile     string `json:"mobile"`
+	Name       string `json:"name"`
+	Gender     string `json:"gender"`
+	Status     string `json:"status"`
+	IsVerified bool   `json:"isVerified"`
+	// AccountType is standard, or parent for an account that can have sub accounts
+	AccountType string     `json:"accountType"`
+	Roles       []RoleInfo `json:"roles"`
 	// Driver is present only while the person holds the driver role
 	Driver *DriverInfo `json:"driver,omitempty"`
 }

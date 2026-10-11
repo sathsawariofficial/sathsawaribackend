@@ -64,7 +64,7 @@ def example(label):
 
     original = {
         "method": rec["method"],
-        "header": [],
+        "header": [{"key": k, "value": v} for k, v in (rec.get("headers") or {}).items()],
         "url": url(rec["path"].split("?")[0],
                    [q(k, v) for k, v in (
                        [kv.split("=", 1) for kv in rec["path"].split("?", 1)[1].split("&")]
@@ -89,13 +89,13 @@ def example(label):
     }
 
 
-def req(name, method, path, token, body=None, query=None, tests=None, desc=None, examples=None):
+def req(name, method, path, token, body=None, query=None, tests=None, desc=None, examples=None, headers=None):
     """One request. examples are the flow_test labels whose recorded responses it
     carries, typically the success plus the refusals that prove its rules."""
     r = {
         "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{" + token + "}}", "type": "string"}]},
         "method": method,
-        "header": [],
+        "header": [{"key": k, "value": v, "type": "text"} for k, v in (headers or {}).items()],
         "url": url(path, query),
     }
     if body is not None:
@@ -1070,6 +1070,87 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         examples=["Get in touch"]),
 ]}
 
+# ----------------------------------------------- 10 parent and sub accounts ----
+SUB = "X-Sub-Account"
+sub_accounts = {"name": "10 · Parent & Sub Accounts", "description": (
+    "A passenger can turn on the parent account type and make up to ten managed sub accounts, for a child "
+    "for instance. A sub account has no number and no password and is never signed into. The parent signs "
+    "in as themselves and names the sub account in the X-Sub-Account header, and every passenger request "
+    "sent with it (Pick & Drop, availability, shifts, attendance, history, ratings, shift requests and "
+    "notifications) is carried out as that sub account. The owner of a service sees the sub account by its "
+    "own name, reachable on its parent's number. The sub account management calls below ignore the header, "
+    "they are always the parent's own."), "item": [
+    *passenger_account("Parent", "Pari Parent", "female", "+923421000001", "parent-app",
+                       "parent_session", "parent_id", "parent_otp"),
+
+    req("Turn The Parent Account Type On", "PUT", "/api/v1/passenger/account-type", "parent_session",
+        body={"accountType": "parent"},
+        desc=("accountType is standard or parent. parent allows maxSubAccounts (10) sub accounts, and more types "
+              "that can have sub accounts can be added later without changing this call. Turning it back to "
+              "standard is refused while any sub account is left."),
+        examples=["Turn the parent account type on", "Unknown account type (refused)",
+                  "A sub account type cannot be chosen (refused)",
+                  "Turn the parent type off with sub accounts (refused)"]),
+
+    req("Create A Sub Account", "POST", "/api/v1/passenger/sub-account", "parent_session",
+        body={"name": "Waqar", "gender": "male"},
+        desc=("Names must be 3 to 128 characters and different from the parent's other sub accounts, ignoring "
+              "case and extra spaces. A standard account is refused, and so is an eleventh sub account."),
+        tests=save("waqar_id", "r.data.id"),
+        examples=["Create sub account Waqar", "Make a sub account on a standard account (refused)",
+                  "Same name again (refused)", "Invalid gender (refused)", "Name too short (refused)",
+                  "An eleventh sub account (refused)"]),
+
+    req("Create Another Sub Account", "POST", "/api/v1/passenger/sub-account", "parent_session",
+        body={"name": "Zainab", "gender": "female"},
+        tests=save("zainab_id", "r.data.id"), examples=["Create sub account Zainab"]),
+
+    req("List Sub Accounts", "GET", "/api/v1/passenger/sub-accounts", "parent_session",
+        desc="The caller's sub accounts, oldest first, with the account type and the limit it allows.",
+        examples=["List the sub accounts", "Sub accounts of a standard account"]),
+
+    req("Rename A Sub Account", "PATCH", "/api/v1/passenger/sub-account", "parent_session",
+        body={"subAccountId": "{{waqar_id}}", "name": "Waqar Ahmed", "gender": "male"},
+        examples=["Rename a sub account", "Rename to a sibling's name (refused)",
+                  "Another parent's sub account is not found"]),
+
+    req("Request To Join As A Sub Account", "POST", "/api/v1/passenger/pickdrop/request", "parent_session",
+        body={"serviceId": "{{service_id}}"}, headers={SUB: "{{waqar_id}}"},
+        desc=("The same call a passenger makes, sent with the X-Sub-Account header so the request is made by "
+              "the sub account. Another sub account of the same parent can join the very same service, each "
+              "with its own name. Naming a sub account that is not the caller's, or a caller that is not a "
+              "parent, is refused with 403."),
+        examples=["Sub account Waqar asks to join the service", "Sub account Zainab asks to join the same service",
+                  "Waqar asks again (refused)", "Naming somebody else's sub account (refused)",
+                  "Naming an id that does not exist (refused)", "A standard passenger names a sub account (refused)"]),
+
+    req("Sub Account Memberships", "GET", "/api/v1/passenger/pickdrop", "parent_session",
+        headers={SUB: "{{waqar_id}}"}, examples=["Waqar's memberships"]),
+
+    req("Sub Account Shifts", "GET", "/api/v1/passenger/shifts", "parent_session",
+        query=[q("page", "1")], headers={SUB: "{{zainab_id}}"}, examples=["Zainab's shifts"]),
+
+    req("Sub Account Marks Absent", "PATCH", "/api/v1/passenger/shift/attendance", "parent_session",
+        body={"shiftId": "{{shift_id}}", "date": "{{start_date}}", "status": "absent"},
+        headers={SUB: "{{zainab_id}}"},
+        desc="Attendance belongs to the sub account, the parent has nothing to mark on a shift only a sub account rides.",
+        examples=["Zainab marks herself absent", "The parent has nothing to mark on that shift"]),
+
+    req("Sub Account Notifications", "GET", "/api/v1/user/notifications", "parent_session",
+        query=[q("page", "1")], headers={SUB: "{{waqar_id}}"},
+        desc=("What is sent to a sub account is stored under it, so naming it lists its notifications. The push "
+              "itself reaches the parent's phone, with the sub account's name in front of the title."),
+        examples=["Waqar's notifications", "Naming somebody else's sub account on notifications (refused)"]),
+
+    req("Delete A Sub Account", "DELETE", "/api/v1/passenger/sub-account", "parent_session",
+        query=[q("sub_account_id", "{{zainab_id}}")],
+        desc=("Takes the sub account off every active shift with its seat given back, ends its Pick & Drop "
+              "memberships and archives its availability and shift requests. Giving up riding as the parent "
+              "does the same for all of them."),
+        examples=["Delete Zainab", "Delete somebody else's sub account (refused)",
+                  "A deleted sub account can no longer be named"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -1094,7 +1175,8 @@ collection = {
             "  driver3_session     a driver who joins with vehicles only\n"
             "  passenger_session   Ayesha, a passenger\n"
             "  passenger2_session  Bilal, a passenger\n"
-            "  passenger3_session  Sana, a passenger who is turned away\n\n"
+            "  passenger3_session  Sana, a passenger who is turned away\n"
+            "  parent_session      Pari, a passenger with the parent account type and her sub accounts\n\n"
             "Every request carries the real responses recorded by tools/flow_test.py, the success and every "
             "refusal that proves one of its rules. Requests whose description starts MEANT TO FAIL are there "
             "to show a rule refusing."
@@ -1102,7 +1184,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle],
+             lifecycle, sub_accounts],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},
@@ -1115,6 +1197,39 @@ collection = {
 out = os.path.join(ROOT, "SathSawari-ShiftManagement.postman_collection.json")
 with open(out, "w") as f:
     json.dump(collection, f, indent=2)
+
+# The parent and sub account folder on its own, for whoever builds only that feature. It needs
+# a service and a shift to join, so service_id and shift_id are collection variables to fill
+# in from the full collection (or from any real ids).
+standalone = {
+    "info": {
+        "_postman_id": "c52e8a17-3b9d-4f60-8a24-6d1e9f07b3a8",
+        "name": "SathSawari · Parent & Sub Accounts",
+        "description": (
+            "A passenger turns on the parent account type and makes up to ten managed sub accounts. A sub "
+            "account is never signed into: the parent signs in as themselves and adds X-Sub-Account: <id> to "
+            "any passenger request to carry it out as that sub account.\n\n"
+            "SETUP\n"
+            "1. Set base-url and open_token (a public token, as for the main collection).\n"
+            "2. Run the requests top to bottom: the parent registers, verifies and signs in, turns the parent "
+            "type on, and makes sub accounts. The ids are saved into parent_session, waqar_id and zainab_id.\n"
+            "3. OTPs come back as tempOTP only on a non-production server with auth.returnOtpInResponse on. "
+            "Otherwise read the code from the SMS.\n"
+            "4. service_id and shift_id are collection variables for the joining and shift requests. Fill them "
+            "with a service the owner has approved the sub accounts into, and a shift they are on.\n"
+        ),
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    },
+    "item": sub_accounts["item"],
+    "variable": [
+        {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
+        {"key": "service_id", "value": "", "type": "string"},
+        {"key": "shift_id", "value": "", "type": "string"},
+        {"key": "start_date", "value": START_DATE, "type": "string"},
+    ],
+}
+with open(os.path.join(ROOT, "SathSawari-ParentSubAccounts.postman_collection.json"), "w") as f:
+    json.dump(standalone, f, indent=2)
 
 n = sum(len(folder["item"]) for folder in collection["item"])
 print(f"wrote {out}")

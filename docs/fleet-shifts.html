@@ -395,7 +395,8 @@
     <a href="#trips"><span>06</span>Trips and attendance</a>
     <a href="#notifications"><span>07</span>Notifications</a>
     <a href="#archive"><span>08</span>Records kept</a>
-    <a href="#reference"><span>09</span>Endpoints</a>
+    <a href="#subaccounts"><span>09</span>Parent accounts</a>
+    <a href="#reference"><span>10</span>Endpoints</a>
   </nav>
 
   <!-- ================================================== 1 -->
@@ -691,6 +692,7 @@
           <tr><td>Leaving</td><td>An owner leaves, a driver leaves while they or a vehicle they brought are on an active shift. A passenger leaving is taken off the shifts instead.</td></tr>
           <tr><td>Disabling</td><td>The service still has active shifts.</td></tr>
           <tr><td>Deleting accounts</td><td>A driver who owns a service or drives an active shift.</td></tr>
+          <tr><td>Sub accounts</td><td>A standard account makes one, a parent makes an eleventh, a name repeats one the parent already has (ignoring case and spaces), a parent turns the type off while any is left, or a request names a sub account that is not the caller's, is deleted, or is sent by a caller that is not a parent (403).</td></tr>
         </tbody>
       </table>
     </div>
@@ -764,6 +766,7 @@
           <tr><td>A passenger marks absent or present again</td><td>The driver of that trip and the owner</td></tr>
           <tr><td>A trip starts in 15 minutes</td><td>Its driver and every passenger travelling</td></tr>
           <tr><td>A driver sends a location update</td><td>Only the passengers travelling on that shift today</td></tr>
+          <tr><td>Anything meant for a sub account</td><td>Its parent's phone, with the sub account's name in front of the title and its id in the push data as <code>subAccountId</code>; the notification itself is stored under the sub account</td></tr>
         </tbody>
       </table>
     </div>
@@ -786,9 +789,24 @@
   </section>
 
   <!-- ================================================== 9 -->
+  <section id="subaccounts">
+    <div class="col">
+      <h2><span class="num">09 / parent accounts</span>One passenger, many people they travel for</h2>
+      <p class="lede">A passenger can turn on the <strong>parent</strong> account type and make up to ten managed sub accounts, for their children for instance. Each sub account joins Pick &amp; Drop services and sits on shifts like a passenger of its own, under its own name, but nobody can sign into it.</p>
+      <ul class="plain">
+        <li><strong>A sub account is a user row of its own</strong> (<code>users.account_type = child</code>, <code>users.parent_id</code> = the parent) holding the passenger role. It has no number and a password nobody knows, so there is nothing to sign in with. Because it is a user, memberships, shift seats, attendance, ratings and history all key to it unchanged.</li>
+        <li><strong>The parent acts as it</strong> by naming it in the <code>X-Sub-Account</code> header on any passenger request. The <code>ActingAs</code> middleware checks the sub account is theirs and active and the parent is a parent account, then carries the request out as the sub account. Management calls (<code>/passenger/sub-account*</code>, <code>/passenger/account-type</code>, <code>/passenger/delete</code>) ignore the header and are always the parent's own.</li>
+        <li><strong>The same service from several sub accounts</strong> is allowed: each one is a separate member, so one parent can put Waqar and Zainab on the same service, or on different ones. The owner sees each by its own name and reaches it on its parent's number.</li>
+        <li><strong>Account types are a table, not a rule.</strong> <code>parent</code> allows <code>child</code> accounts, in the passenger role, ten of them. Another type that can have sub accounts is one constant and one entry in <code>subAccountPolicies</code>.</li>
+        <li><strong>Deleting</strong> a sub account takes it off every active shift (seat given back), ends its memberships and archives its availability and shift requests. A parent giving up riding does the same for every sub account first, and goes back to a standard account.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ================================================== 10 -->
   <section id="reference">
     <div class="col">
-      <h2><span class="num">09 / reference</span>Every new endpoint</h2>
+      <h2><span class="num">10 / reference</span>Every new endpoint</h2>
       <p class="lede">All under <code>/api/v1</code>. Lists take <code>page</code>. Dates are <code>YYYY-MM-DD</code>, times <code>HH:MM</code>, all in Pakistan time.</p>
     </div>
 
@@ -854,10 +872,16 @@
     </div>
 
     <h3>Passenger token</h3>
+    <p>Every call below except the account type and sub account calls can be made as a sub account by adding <code>X-Sub-Account: &lt;sub account id&gt;</code>. <code>/user/notifications</code> honours it too.</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Verb</th><th class="mono">Path</th><th>What</th></tr></thead>
         <tbody>
+          <tr><td><span class="verb">PUT</span></td><td class="mono">/passenger/account-type</td><td>Turn the parent account type on or back to standard</td></tr>
+          <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/sub-accounts</td><td>The caller's sub accounts and the limit their type allows</td></tr>
+          <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/sub-account</td><td>Make a sub account (name, gender)</td></tr>
+          <tr><td><span class="verb">PATCH</span></td><td class="mono">/passenger/sub-account</td><td>Rename a sub account or change its gender</td></tr>
+          <tr><td><span class="verb">DELETE</span></td><td class="mono">/passenger/sub-account</td><td>Remove a sub account, named by <code>?sub_account_id=</code></td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop/search</td><td>Find services to join</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop</td><td>Every service the caller belongs to or is waiting on</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/request</td><td>Ask to join a service, joining others already held is fine</td></tr>

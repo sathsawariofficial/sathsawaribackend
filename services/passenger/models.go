@@ -101,3 +101,47 @@ type RateRideResponse struct {
 	RideId string `json:"rideId"`
 	Rating int    `json:"rating"`
 }
+
+// AccountTypeRequest switches the caller's own account type. Standard is the ordinary
+// account, and every type that can have sub accounts (parent, for now) is the other
+// choice. Going back to standard needs the sub accounts to be removed first.
+type AccountTypeRequest struct {
+	AccountType string `json:"accountType"`
+}
+
+type AccountTypeResponse struct {
+	AccountType string `json:"accountType"`
+	// MaxSubAccounts is how many sub accounts this type allows, zero for one that
+	// cannot have any
+	MaxSubAccounts int `json:"maxSubAccounts"`
+}
+
+// CreateSubAccountRequest makes a managed account for somebody the parent travels
+// for, a child for instance. It has no number and no password of its own, because it
+// is never signed into: the parent names it in the X-Sub-Account header.
+type CreateSubAccountRequest struct {
+	Name   string       `json:"name"`
+	Gender utils.Gender `json:"gender"`
+}
+
+type UpdateSubAccountRequest struct {
+	SubAccountId string       `json:"subAccountId"`
+	Name         string       `json:"name"`
+	Gender       utils.Gender `json:"gender"`
+}
+
+type SubAccountInfo struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Gender      string `json:"gender"`
+	Status      string `json:"status"`
+	AccountType string `json:"accountType"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+type SubAccountsResponse struct {
+	AccountType    string           `json:"accountType"`
+	MaxSubAccounts int              `json:"maxSubAccounts"`
+	Count          int              `json:"count"`
+	SubAccounts    []SubAccountInfo `json:"subAccounts"`
+}

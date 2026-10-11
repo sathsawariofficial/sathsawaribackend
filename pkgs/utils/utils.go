@@ -248,6 +248,21 @@ func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, user
 			return false
 		}
 		fcm = userFCM.FCM
+
+		// a sub account has no phone, what is meant for it is heard on its parent's,
+		// so the parent is told which child it is about, in the title and in the data
+		// the app reads to open the right sub account
+		if label := database.GetSubAccountLabel(orgCtx, userId); label != "" {
+			title = label + ": " + title
+
+			labelled := make(map[string]string, len(data)+1)
+			for key, value := range data {
+				labelled[key] = value
+			}
+			labelled[constants.SUB_ACCOUNT_DATA_KEY] = userId
+			data = labelled
+		}
+
 		return true
 	}
 

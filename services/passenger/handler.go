@@ -409,3 +409,170 @@ func RateRideHandler(ctx *gin.Context) {
 		Data:    resp,
 	})
 }
+
+// a passenger turns the parent account type on, or back off
+func SetAccountTypeHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in SetAccountTypeHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+
+	var request AccountTypeRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Update_Failed, "account type"),
+		})
+		return
+	}
+
+	if err := ValidateAccountType(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := SetAccountType(ctx, sessionId, passengerId, request); err != nil {
+		logger.LogError(sessionId, "account type error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from SetAccountTypeHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, accountTypeResp(fmt.Sprintf(constants.Updated_Successfully, "Account type"), request.AccountType))
+}
+
+// a parent lists their sub accounts and the limit their account type allows
+func GetSubAccountsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetSubAccountsHandler", sessionId)
+
+	accountType, maxSubAccounts, accounts, err := GetSubAccounts(ctx, sessionId, ctx.GetString(constants.User_KEY))
+	if err != nil {
+		logger.LogError(sessionId, "get sub accounts error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetSubAccountsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, subAccountsResp(accountType, maxSubAccounts, accounts))
+}
+
+// a parent makes a sub account for somebody they travel for
+func CreateSubAccountHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in CreateSubAccountHandler", sessionId)
+
+	var request CreateSubAccountRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Creation_Failed, "sub account"),
+		})
+		return
+	}
+
+	if err := ValidateCreateSubAccount(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	account, err := CreateSubAccount(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		logger.LogError(sessionId, "create sub account error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from CreateSubAccountHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, subAccountResp(fmt.Sprintf(constants.Created_Successfully, "Sub account"), account))
+}
+
+// a parent renames a sub account or changes its gender
+func UpdateSubAccountHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in UpdateSubAccountHandler", sessionId)
+
+	var request UpdateSubAccountRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Update_Failed, "sub account"),
+		})
+		return
+	}
+
+	if err := ValidateUpdateSubAccount(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	account, err := UpdateSubAccount(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		logger.LogError(sessionId, "update sub account error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from UpdateSubAccountHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, subAccountResp(fmt.Sprintf(constants.Updated_Successfully, "Sub account"), account))
+}
+
+// a parent removes a sub account, which also takes it off its shifts and services
+func DeleteSubAccountHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in DeleteSubAccountHandler", sessionId)
+
+	subAccountId := ctx.Query("sub_account_id")
+	if err := ValidateSubAccountId(subAccountId); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := DeleteSubAccount(ctx, sessionId, ctx.GetString(constants.User_KEY), subAccountId); err != nil {
+		logger.LogError(sessionId, "delete sub account error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from DeleteSubAccountHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Sub account")))
+}

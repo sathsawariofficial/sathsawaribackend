@@ -22,15 +22,20 @@ import (
 // Mobile is unique but nullable, because an admin signs in with a username and may
 // have no number at all. Postgres lets any number of rows hold a null there.
 type User struct {
-	ID        string    `json:"id" gorm:"primary_key"`
-	Mobile    *string   `json:"mobile" gorm:"uniqueIndex"`
-	Name      string    `json:"name" gorm:"not null"`
-	Gender    string    `json:"gender"`
-	Password  string    `json:"password" gorm:"not null"`
-	Status    string    `json:"status" gorm:"index;not null"`
-	UpdateBy  string    `json:"update_by"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID       string  `json:"id" gorm:"primary_key"`
+	Mobile   *string `json:"mobile" gorm:"uniqueIndex"`
+	Name     string  `json:"name" gorm:"not null"`
+	Gender   string  `json:"gender"`
+	Password string  `json:"password" gorm:"not null"`
+	Status   string  `json:"status" gorm:"index;not null"`
+	// AccountType says what kind of account this is, standard unless they turned on a
+	// type that can have sub accounts. A sub account carries the type its parent's
+	// type gives it, and ParentID points at the account that manages it.
+	AccountType string    `json:"account_type" gorm:"index;not null;default:'standard'"`
+	ParentID    *string   `json:"parent_id" gorm:"index"`
+	UpdateBy    string    `json:"update_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // UserRole is one hat a user wears, and the only place that says they wear it. It
@@ -80,16 +85,19 @@ type AdminProfile struct {
 }
 
 type DELUser struct {
-	ID        string    `json:"id" gorm:"primary_key"`
-	Mobile    string    `json:"mobile"`
-	Name      string    `json:"name"`
-	Gender    string    `json:"gender"`
-	Password  string    `json:"password"`
-	Status    string    `json:"status"`
-	Roles     string    `json:"roles"`
-	DeletedBy string    `json:"deleted_by"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID       string `json:"id" gorm:"primary_key"`
+	Mobile   string `json:"mobile"`
+	Name     string `json:"name"`
+	Gender   string `json:"gender"`
+	Password string `json:"password"`
+	Status   string `json:"status"`
+	Roles    string `json:"roles"`
+	// the account type and the parent a deleted account had
+	AccountType string    `json:"account_type"`
+	ParentID    string    `json:"parent_id"`
+	DeletedBy   string    `json:"deleted_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // UserAccount is a user read together with one role they hold, and with that role's
@@ -114,6 +122,9 @@ type UserAccount struct {
 	Username string `json:"username"`
 	// when the account was opened, which the console lists people by
 	CreatedAt time.Time `json:"created_at"`
+	// standard, parent or child, and for a sub account the parent that manages it
+	AccountType string `json:"account_type"`
+	ParentID    string `json:"parent_id"`
 }
 
 // HasPin says whether the driver ever set the pin their vehicles are guarded by.

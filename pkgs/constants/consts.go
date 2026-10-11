@@ -58,6 +58,15 @@ const (
 	Ride_Series_Overlap       = "The rides of this series would overlap each other on %s, each ride has to end before the next one starts"
 	Ride_Has_Ended            = "This ride has already ended and cannot be made active again"
 
+	// sub account errors
+	Not_Parent_Account     = "Only a parent account can have sub accounts, turn the parent account type on first"
+	Account_Type_Invalid   = "Unknown account type"
+	Sub_Account_Not_Found  = "Sub account not found"
+	Sub_Account_Limit      = "A %s account can have at most %d sub accounts"
+	Sub_Account_Name_Taken = "You already have a sub account called %s"
+	Has_Sub_Accounts       = "Remove the sub accounts before turning the parent account type off"
+	Sub_Account_Cannot_Do  = "A sub account cannot do this, it is managed by its parent"
+
 	// pick & drop errors
 	Passenger_Not_Found             = "Unknown passenger"
 	Service_Not_Found               = "Pick & Drop service not found"
@@ -113,14 +122,17 @@ const (
 
 // keys
 const (
-	Sessoin_KEY            = "session"
-	Operaion_KEY           = "operation"
-	User_KEY               = "user_id"
-	Vehicle_KEY            = "vehicle_id"
-	Pin_Key                = "pin"
-	Encrypted_User_KEY     = "encrypted_user_id"
-	Roles_KEY              = "roles"
-	Acting_Role_KEY        = "acting_role"
+	Sessoin_KEY        = "session"
+	Operaion_KEY       = "operation"
+	User_KEY           = "user_id"
+	Vehicle_KEY        = "vehicle_id"
+	Pin_Key            = "pin"
+	Encrypted_User_KEY = "encrypted_user_id"
+	Roles_KEY          = "roles"
+	Acting_Role_KEY    = "acting_role"
+	// Parent_User_KEY is the signed in parent while they act as one of their sub
+	// accounts, in which case User_KEY holds the sub account
+	Parent_User_KEY        = "parent_user_id"
 	Role_Key               = "role"
 	Page_Key               = "page"
 	Start_Time_Key         = "start_time"
@@ -345,6 +357,62 @@ func NewRole(role string) bool {
 	default:
 		return false
 	}
+}
+
+// Account types say what kind of account somebody has and, for the ones that can have
+// sub accounts, what their sub accounts are. A sub account is a user row of its own so
+// that everything keyed to a passenger id, joining a Pick & Drop service, a seat on a
+// shift, attendance, ratings, keeps working unchanged, but it has no number and no
+// password and is only ever reached by its parent signing in and naming it.
+//
+// Adding another account type that can have sub accounts is one constant here and one
+// entry in subAccountPolicies. Nothing else needs to know about it.
+const (
+	AccountType_Standard = "standard"
+	AccountType_Parent   = "parent"
+	AccountType_Child    = "child"
+
+	// Sub_Account_Header names the sub account a parent is acting as on one request
+	Sub_Account_Header = "X-Sub-Account"
+
+	// SUB_ACCOUNT_DATA_KEY is the key in a push notification's data that carries the
+	// sub account it is about, when it reached its parent's phone on its behalf
+	SUB_ACCOUNT_DATA_KEY = "subAccountId"
+)
+
+// SubAccountPolicy is what an account type that can have sub accounts allows.
+type SubAccountPolicy struct {
+	// SubAccountType is the type its sub accounts are given
+	SubAccountType string
+	// Role is the role the sub accounts act in, and the role the owner needs to hold
+	Role string
+	// Max is how many sub accounts one owner can have
+	Max int
+}
+
+var subAccountPolicies = map[string]SubAccountPolicy{
+	AccountType_Parent: {SubAccountType: AccountType_Child, Role: Role_Passenger, Max: 10},
+}
+
+// SubAccountPolicyFor returns the policy of an account type, and false for a type that
+// cannot have sub accounts.
+func SubAccountPolicyFor(accountType string) (SubAccountPolicy, bool) {
+	policy, ok := subAccountPolicies[accountType]
+
+	return policy, ok
+}
+
+// SelfSelectableAccountType says whether somebody may switch their own account to this
+// type: the standard one and every type that can have sub accounts. A sub account's
+// type is never chosen, it is given when the sub account is made.
+func SelfSelectableAccountType(accountType string) bool {
+	if accountType == AccountType_Standard {
+		return true
+	}
+
+	_, ok := subAccountPolicies[accountType]
+
+	return ok
 }
 
 // Self_Registrable_Roles are the roles somebody may give themselves by registering.
