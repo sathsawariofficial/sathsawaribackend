@@ -3,6 +3,7 @@ package driver
 import (
 	"errors"
 	"fmt"
+	"gorm.io/gorm"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -126,6 +127,10 @@ func RegisterVehicle(ctx *gin.Context, sessionId string, request VehicleRegistra
 		return
 	}
 
+	if err = refuseTakenPlate(ctx, sessionId, request.VehicleNumber, ""); err != nil {
+		return
+	}
+
 	// Save the vehicle info in the database
 	vehicleId, err = saveVehicleInfo(ctx, sessionId, driverId, request)
 	if err != nil {
@@ -184,6 +189,12 @@ func UpdateVehicle(ctx *gin.Context, sessionId string, request VehicleUpdateRequ
 		logger.LogError(sessionId, "error failed to validate pin")
 		err = fmt.Errorf(constants.Invalid_Data, "pin")
 		return
+	}
+
+	if request.VehicleNumber != "" {
+		if err = refuseTakenPlate(ctx, sessionId, request.VehicleNumber, request.VehicleId); err != nil {
+			return
+		}
 	}
 
 	// Save the vehicle info in the database
@@ -307,8 +318,7 @@ func BookSeat(ctx *gin.Context, sessionId, driverId string, request BookSeatRequ
 
 	if request.IsBook {
 		if uuid, err = bookRide(ctx, sessionId, driverId, request); err != nil {
-			logger.LogError(sessionId, "failed to book ride error: "+err.Error())
-			err = fmt.Errorf(constants.Failed_To_Do_Job, "book the seat")
+			err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "book the seat"))
 			return
 		}
 	} else {
@@ -324,10 +334,17 @@ func BookSeat(ctx *gin.Context, sessionId, driverId string, request BookSeatRequ
 	return
 }
 
-func GetBookedSeat(ctx *gin.Context, sessionId, rideId string) (bookings []postgress.RideBooking, err error) {
+// GetBookedSeat lists the bookings of one of the driver's own rides. The names and
+// numbers on a booking belong to the people riding, so another driver is told the
+// ride does not exist rather than shown them.
+func GetBookedSeat(ctx *gin.Context, sessionId, driverId, rideId string) (bookings []postgress.RideBooking, err error) {
 	logger.LogInfo("Request returned from GetBookedSeat", sessionId)
 
-	if bookings, err = getBookedSeatsByRideID(ctx, rideId); err != nil {
+	if bookings, err = getBookedSeatsByRideID(ctx, driverId, rideId); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = errors.New(constants.Ride_Not_Yours)
+			return
+		}
 		logger.LogError(sessionId, "failed to book ride error: "+err.Error())
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the bookings")
 		return

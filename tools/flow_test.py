@@ -169,6 +169,9 @@ r = call("Register small vehicle (1 seat)", "POST", "/api/v1/vehicle/register", 
           "numberOfSeats": 1, "hasAC": False, "hasHeating": False, "pin": "121212"})
 ENV["vehicle3"] = data(r, "vehicleId")
 call("Get vehicles", "GET", "/api/v1/vehicle/", ENV["owner"])
+call("Register a plate that differs only in case and spacing (refused)", "POST", "/api/v1/vehicle/register", ENV["owner"],
+     {"vehicleNumber": f" pd-{SUF}a ", "vehicleInfo": "Copy", "numberOfSeats": 4, "hasAC": True, "hasHeating": False,
+      "pin": "121212"}, expect=400, note="plates are kept trimmed and upper case and compared that way")
 
 r = call("Register second driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow2", "mobile": DRV2_M, "name": "Second Driver",
@@ -201,6 +204,9 @@ for key, mob, name, gender, dev in (("psg1", PSG1_M, "Ayesha", "female", "p1"),
     ENV[key] = data(r, "sessionId")
     ENV[key + "_id"] = data(r, "user", "id")
 
+call("Register with a name made of spaces (refused)", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
+     {"deviceId": "blank", "mobile": "+92340" + SUF + "0", "name": "     ", "gender": "male", "password": "Golang@12122"},
+     expect=400, note="names are trimmed and spaces collapsed before the length rule")
 call("Passenger profile", "GET", "/api/v1/user/info", ENV["psg1"])
 
 section("ONE ACCOUNT, TWO ROLES")
@@ -326,6 +332,9 @@ r = call("Remove a rejected passenger (skipped)", "PATCH", "/api/v1/pickdrop/req
          {"decisions": [{"type": "passenger", "requestId": passenger_reqs.get(P3_ID), "action": "remove"}]},
          note="only an approved member can be removed")
 check("Removing a rejected request is skipped", len(data(r, "skipped") or []) == 1)
+r = call("Rejected passenger asks again straight away (refused)", "POST", "/api/v1/passenger/pickdrop/request", P3,
+         {"serviceId": S}, expect=400, note="seven days after a rejection or removal before asking the same service again")
+check("The refusal says when they can ask again", "you can ask again from" in str(r.get("message")), str(r.get("message")))
 r = call("Re-decide the same requests (all skipped)", "PATCH", "/api/v1/pickdrop/requests", OWNER,
          {"decisions": decisions}, note="already decided, every line comes back skipped with the reason")
 check("Re-deciding skips every line", len(data(r, "skipped") or []) == 5)
@@ -406,6 +415,16 @@ call("Passenger outside the service (refused)", "POST", "/api/v1/shift", OWNER,
      variant(vehicleId=V3, locations=[at(BAHRIA, "10:00"), at(ROOTS, "10:30")],
              passengers=[{"passengerId": P3_ID, "locationSequence": 1}]),
      expect=400, note="only approved passengers of the service can be put on its shifts")
+_mon = next(day(i) for i in range(1, 8) if (TODAY + timedelta(days=i)).isoweekday() == 1)
+_tue = (datetime.strptime(_mon, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+r = call("Shift that never runs (refused)", "POST", "/api/v1/shift", OWNER,
+         variant(vehicleId=V3, daysOfWeek=[6], startDate=_mon, endDate=_tue,
+                 locations=[at(BAHRIA, "10:00"), at(ROOTS, "10:30")], passengers=[]),
+         expect=400, note="Saturdays only, from a Monday to the Tuesday after: no day ever falls in range")
+check("The refusal says it would never run", "never run" in str(r.get("message")), str(r.get("message")))
+call("Shift from a place straight to the same place (refused)", "POST", "/api/v1/shift", OWNER,
+     variant(vehicleId=V3, locations=[at(BAHRIA, "10:00"), at(BAHRIA, "10:30")], passengers=[]),
+     expect=400, note="two stops in a row at one place is not a route, a loop back through other stops is")
 call("Member driver builds a shift (refused)", "POST", "/api/v1/shift", DRV2,
      variant(driverId=DRV2_ID, vehicleId=V2, locations=[at(BAHRIA, "10:00"), at(ROOTS, "10:30")],
              passengers=[]),
@@ -447,6 +466,9 @@ check("The time window keeps the morning run and leaves out the later trip", A i
 r = call("Service shifts by vehicle number", "GET", f"/api/v1/shift?page=1&search=PD-{SUF}A", OWNER)
 found = ids_of(data(r, "shifts"), "id")
 check("Searching a vehicle number finds its shifts only", A in found and C not in found)
+r = call("Search with a bare % (matches nothing)", "GET", "/api/v1/shift?page=1&search=%25", OWNER,
+         note="%, _ and \\ in a search are matched literally, never as wildcards")
+check("A % in the search is not a match-all", not data(r, "shifts"), json.dumps(data(r))[:120])
 call("My shifts (owner driving)", "GET", "/api/v1/shift/mine?page=1", OWNER)
 call("My shifts (member driver)", "GET", "/api/v1/shift/mine?page=1", DRV2)
 call("Driver reads the shift they drive", "GET", f"/api/v1/shift/detail?shift_id={C}", DRV2)
@@ -479,6 +501,9 @@ r = call("Register second service's vehicle", "POST", "/api/v1/vehicle/register"
          {"vehicleNumber": f"PD2-{SUF}A", "vehicleInfo": "Civic", "numberOfSeats": 4,
           "hasAC": True, "hasHeating": False, "pin": "151515"})
 V_S2 = data(r, "vehicleId")
+call("Enable a service with another live service's name (refused)", "POST", "/api/v1/pickdrop", OWNER2,
+     {"name": f"  islamabad   SCHOOL run {SUF} ", "description": "", "vehicleIds": [V_S2]},
+     expect=400, note="names are compared ignoring case and spacing, passengers choose a service by its name")
 r = call("Enable a second, unrelated Pick & Drop service", "POST", "/api/v1/pickdrop", OWNER2,
          {"name": f"Bahria Evening Run {SUF}", "description": "", "vehicleIds": [V_S2]})
 S2 = data(r, "serviceId")
@@ -688,6 +713,17 @@ call("Edit the route", "PATCH", "/api/v1/shift", OWNER,
      {"shiftId": A,
       "locations": [at(BAHRIA, "06:55"), at(DHA, "07:20"), at(ROOTS, "07:55")]},
      note="every edit runs the clash checks again")
+r = call("Drop the stop a passenger boards at (refused)", "PATCH", "/api/v1/shift", OWNER,
+         {"shiftId": A, "locations": [at(BAHRIA, "06:55"), at(ROOTS, "07:55")]}, expect=400,
+         note="passengers keep their place, not their stop number, so a route that no longer visits it is refused")
+check("The refusal names the place", "DHA Phase 2" in str(r.get("message")), str(r.get("message")))
+call("Add a stop before the others", "PATCH", "/api/v1/shift", OWNER,
+     {"shiftId": A, "locations": [at(G11, "06:40"), at(BAHRIA, "06:55"), at(DHA, "07:20"), at(ROOTS, "07:55")]},
+     note="every passenger follows their own place to its new stop number")
+r = call("Passenger's stop after the route grew", "GET", f"/api/v1/passenger/shift/detail?shift_id={A}", P2)
+check("Bilal still boards at DHA", "DHA Phase 2" in json.dumps(data(r, "myStop")), json.dumps(data(r, "myStop")))
+call("Put the route back", "PATCH", "/api/v1/shift", OWNER,
+     {"shiftId": A, "locations": [at(BAHRIA, "06:55"), at(DHA, "07:20"), at(ROOTS, "07:55")]})
 call("Move a shift onto another (refused)", "PATCH", "/api/v1/shift", OWNER,
      {"shiftId": C, "locations": [at(ROOTS, "07:30"), at(MARKAZ, "08:30")]},
      expect=400, note="its passenger would be on the morning run at the same time")
@@ -731,6 +767,12 @@ call("Mark absent on a day the shift does not run (refused)", "PATCH", "/api/v1/
      {"shiftId": A, "date": D0, "status": "absent"}, expect=400, note="the shift starts the day after")
 call("Mark absent on a shift you are not on (refused)", "PATCH", "/api/v1/passenger/shift/attendance", P3,
      {"shiftId": A, "date": D1, "status": "absent"}, expect=400)
+call("Make the morning run open-ended for the horizon rule", "PATCH", "/api/v1/shift", OWNER, {"shiftId": A, "endDate": ""})
+r = call("Mark absent 120 days ahead (refused)", "PATCH", "/api/v1/passenger/shift/attendance", P1,
+         {"shiftId": A, "date": day(120), "status": "absent"}, expect=400,
+         note="attendance can be marked at most 90 days ahead, marking a date writes that trip")
+check("The refusal names the horizon", "90 days" in str(r.get("message")), str(r.get("message")))
+call("Give the run its end date back", "PATCH", "/api/v1/shift", OWNER, {"shiftId": A, "endDate": D_END})
 r = call("Attendance of a trip (owner)", "GET", f"/api/v1/shift/attendance?shift_id={A}&date={D1}", OWNER)
 marks = {x["passengerId"]: x["status"] for x in (data(r, "attendance") or [])}
 check("Owner sees the absence", marks.get(P1_ID) == "absent" and marks.get(P2_ID) == "present", json.dumps(marks))
@@ -853,6 +895,17 @@ check("The time window keeps the morning request and leaves out the later one",
 r = call("My shift requests in a time window", "GET", "/api/v1/passenger/shift/requests?page=1&start_time=07:00&end_time=09:00", P3)
 check("A passenger's own list filters by time too", ENV["shift_request"] in ids_of(data(r, "requests"), "id"))
 call("Delete shift request", "DELETE", f"/api/v1/passenger/shift/request?request_id={ENV['shift_request']}", P3)
+for i in range(5):
+    call(f"Shift request number {i + 1}", "POST", "/api/v1/passenger/shift/request", P3,
+         {"daysOfWeek": [1, 2, 3], "contactNumber": "+923001234567", "note": f"option {i + 1}",
+          "locations": [at(G11, f"1{i}:00"), at(BLUE, f"1{i}:45")]})
+r = call("A sixth open shift request (refused)", "POST", "/api/v1/passenger/shift/request", P3,
+         {"daysOfWeek": [1], "contactNumber": "+923001234567", "note": "one too many",
+          "locations": [at(G11, "16:00"), at(BLUE, "16:45")]}, expect=400, note="a passenger keeps at most five requests open")
+check("The refusal names the cap", "at most 5" in str(r.get("message")), str(r.get("message")))
+call("Shift request from a place to itself (refused)", "POST", "/api/v1/passenger/shift/request", P1,
+     {"daysOfWeek": [1], "contactNumber": "+923001234567", "note": "",
+      "locations": [at(G11, "16:00"), at(G11, "16:45")]}, expect=400)
 
 section("PLACE NOTIFICATIONS")
 # a driver follows places to hear about ride requests and a passenger device follows places to
@@ -1021,6 +1074,9 @@ r = call("Driver books a seat for a phone caller", "POST", "/api/v1/driver/seat/
     note="the older way to fill a ride board post: the driver takes the call and enters the booking themselves")
 ENV["driver_booking"] = data(r, "bookingId")
 call("Driver's bookings on the ride", "GET", f"/api/v1/driver/bookings?ride_id={ENV['ride']}", OWNER)
+r = call("Another driver reads the ride's bookings (refused)", "GET", f"/api/v1/driver/bookings?ride_id={ENV['ride']}", DRV2,
+         expect=400, note="the names and numbers on a booking are only for the driver of the ride")
+check("Nothing about the bookers leaks", "+923001112233" not in json.dumps(r), json.dumps(r)[:120])
 call("Reserve (confirm) a booking", "GET", f"/api/v1/driver/booking/reserve?booking_id={ENV['driver_booking']}", OWNER)
 call("Driver unbooks the seat", "POST", "/api/v1/driver/seat/book", OWNER, {
     "rideId": ENV["ride"], "mobileNumber": "+923001112233", "code": ENV["ride_code"], "isBook": False},
@@ -1032,6 +1088,10 @@ call("Passenger books a seat directly", "POST", "/api/v1/passenger/seat/book", O
     "rideId": ENV["ride"], "name": "Direct Rider", "mobileNumber": "+923001112244",
     "seats": 1, "code": ENV["ride_code"]},
     note="the open-board equivalent: a rider with the ride's code books straight from the app, no driver call needed")
+r = call("The same number books the ride again (refused)", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN, {
+    "rideId": ENV["ride"], "name": "Direct Rider", "mobileNumber": "+923001112244",
+    "seats": 1, "code": ENV["ride_code"]}, expect=400, note="one booking per number per ride, unbook it to change the seats")
+check("The refusal says the number already holds a booking", "already holds a booking" in str(r.get("message")), str(r.get("message")))
 call("Rate the driver", "POST", "/api/v1/driver/rate", OPEN_TOKEN,
      {"driverId": OWNER_ID, "rideId": ENV["ride"], "mobileNumber": "+923001112244", "rating": 5},
      note="left after a ride, public because the rider may not hold a driver session")
@@ -1077,8 +1137,18 @@ call("Admin restore passenger", "PATCH", f"/api/v1/admin/passenger/status?passen
      {"status": "active"})
 call("Admin suspend driver", "PATCH", f"/api/v1/admin/driver/status?driver_id={DRV2_ID}", adm,
      {"status": "inactive"})
+r = call("A shift whose driver is suspended", "GET", f"/api/v1/shift/detail?shift_id={C}", OWNER,
+         note="the owner is notified and the shift reads driverSuspended until another driver is assigned")
+check("The shift says its driver is suspended", data(r, "shift", "driverSuspended") is True, json.dumps(data(r, "shift"))[:200])
 call("Admin restore driver", "PATCH", f"/api/v1/admin/driver/status?driver_id={DRV2_ID}", adm,
      {"status": "active"})
+call("Admin suspends a passenger who rides a shift", "PATCH", f"/api/v1/admin/passenger/status?passenger_id={P2_ID}", adm,
+     {"status": "inactive"}, note="a suspended passenger is taken off every active shift and the owner is told; the membership stays")
+r = call("The shift after its passenger was suspended", "GET", f"/api/v1/shift/detail?shift_id={A}", OWNER)
+check("The suspended passenger's seat was given back", P2_ID not in ids_of(data(r, "passengers"), "passengerId"),
+      json.dumps(data(r, "shift", "seats")))
+call("Admin restores the passenger", "PATCH", f"/api/v1/admin/passenger/status?passenger_id={P2_ID}", adm, {"status": "active"})
+call("The owner seats them again", "PUT", "/api/v1/shift/passengers", OWNER, {"shiftId": A, "add": [{"passengerId": P2_ID, "locationSequence": 2}]})
 call("Delete a driver who owns a service (refused)", "DELETE", f"/api/v1/admin/driver?user_id={OWNER_ID}", adm,
      expect=400, note="the service and its shifts would be left without an owner")
 call("Admin broadcasts a notification", "POST", "/api/v1/admin/broadcast", adm,
@@ -1101,6 +1171,9 @@ section("ACCOUNT LIFECYCLE")
 LC_M, LC_P_M = "+92340" + SUF + "8", "+92340" + SUF + "9"
 call("Lifecycle driver · Register", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
      {"deviceId": "lc", "mobile": LC_M, "name": "Lifecycle Driver", "password": "Golang@12122", "gender": "male"})
+call("Unverified account, wrong password (refused)", "POST", "/api/v1/user/login", OPEN_TOKEN,
+     {"deviceId": "lc", "mobile": LC_M, "password": "Not@thePassword1"}, expect=401,
+     note="the password is checked before a fresh code is texted to an account still waiting on its code")
 r = call("Resend OTP", "POST", f"/api/v1/otp/resend?mobile_number={quote(LC_M)}&otp_operation=ACTIVATE_ROLE_DRIVER", OPEN_TOKEN,
          note="issues a fresh code for the same operation; the one from registration no longer verifies")
 r = call("Lifecycle driver · Verify OTP", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
@@ -1109,24 +1182,27 @@ r = call("Lifecycle driver · Verify OTP", "POST", "/api/v1/otp/verify", OPEN_TO
 r = call("Lifecycle driver · Login", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12122"})
 LC = data(r, "sessionId")
+call("Resend once nothing is waiting (refused)", "POST", f"/api/v1/otp/resend?mobile_number={quote(LC_M)}&otp_operation=ACTIVATE_ROLE_DRIVER",
+     OPEN_TOKEN, expect=400, note="a resend issues a fresh code whenever something still waits on one, even after the last expired")
+r = call("Forgot password for a number nobody has", "GET", "/api/v1/user/password/forgot?mobile_number=%2B923499999999", OPEN_TOKEN,
+         note="the same answer as for a registered number, and nothing is sent")
+check("No code for an unknown number", not data(r, "tempOTP"))
 call("Lifecycle driver · Set pin", "POST", "/api/v1/driver/pin?pin=151515", LC)
 
 # password and pin, forgotten or just changed, are both two-step: the first call only
 # sends a confirmation OTP, nothing changes until it is verified back
-r = call("Driver · Forgot password", "GET", f"/api/v1/user/password/forgot?mobile_number={quote(LC_M)}", OPEN_TOKEN,
-         note="always 200 whether or not the number is registered, so a caller can't probe for accounts by it")
-call("Driver · Confirm the new password", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
-     {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "FORGOT_PASSWORD", "password": "Golang@12123"},
-     note="the new password rides along with this call, nothing was cached by the step above")
-
 call("Driver · Change password, wrong current one (refused)", "POST", "/api/v1/user/password/reset", LC,
      {"oldPassword": "not the real password", "newPassword": "Golang@12124"}, expect=400)
 r = call("Driver · Change password", "POST", "/api/v1/user/password/reset", LC,
-         {"oldPassword": "Golang@12123", "newPassword": "Golang@12124"},
+         {"oldPassword": "Golang@12122", "newPassword": "Golang@12124"},
          note="only sends a confirmation OTP; the password is still the one above until it's verified")
 call("Driver · Confirm the password change", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
      {"mobile": LC_M, "otp": data(r, "tempOTP"), "operation": "UPDATE_PASSWORD"},
      note="this time no password in the body, the new one was already cached by the step above")
+r = call("Driver · Sign in after the password change", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12124"},
+         note="the change signed the old session out")
+LC = data(r, "sessionId")
 
 r = call("Driver · Forgot pin", "GET", f"/api/v1/driver/pin/forgot?mobile_number={quote(LC_M)}", OPEN_TOKEN)
 call("Driver · Confirm the new pin", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
@@ -1163,6 +1239,22 @@ r = call("Passenger · Change password", "POST", "/api/v1/user/password/reset", 
          note="two-step like the driver's: a confirmation OTP first, nothing changes until it's verified")
 call("Passenger · Confirm the password change", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
      {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "UPDATE_PASSWORD"})
+r = call("Passenger · Sign in after the password change", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "lcp", "mobile": LC_P_M, "password": "Golang@12123"})
+LCP = data(r, "sessionId")
+
+# forgotten rather than changed, on the passenger: a number can be sent five codes an
+# hour, and the driver above already uses its five
+r = call("Passenger · Forgot password", "GET", f"/api/v1/user/password/forgot?mobile_number={quote(LC_P_M)}", OPEN_TOKEN,
+         note="always 200 whether or not the number is registered, so a caller can't probe for accounts by it")
+call("Passenger · Confirm the new password", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
+     {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "FORGOT_PASSWORD", "password": "Golang@12125"},
+     note="the new password rides along with this call, nothing was cached by the step above")
+call("Passenger · The session from before the reset (refused)", "GET", "/api/v1/user/info", LCP, expect=401,
+     note="a new password signs the account out, whoever was holding the session")
+r = call("Passenger · Sign in with the new password", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "lcp", "mobile": LC_P_M, "password": "Golang@12125"})
+LCP = data(r, "sessionId")
 call("Passenger · Give up riding", "DELETE", "/api/v1/passenger/delete", LCP,
      note="the only role this account held, so the account goes with it")
 call("Driver · Give up driving", "DELETE", "/api/v1/driver/delete?pin=171717", LC)
@@ -1206,6 +1298,13 @@ call("Owner takes a vehicle out", "DELETE", f"/api/v1/pickdrop/vehicle?vehicle_i
 call("Delete the last advertisement", "DELETE", f"/api/v1/pickdrop/advertisement?advertisement_id={ENV['ad1']}", OWNER)
 call("Disable the service", "DELETE", "/api/v1/pickdrop", OWNER)
 call("My service after disabling", "GET", "/api/v1/pickdrop", OWNER)
+r = call("Shift history after disabling the service", "GET", "/api/v1/shift/history?page=1", OWNER,
+         note="the owner keeps reading the history of the service they last ran; pass service_id for an older one")
+check("A disabled service's history is still readable", any(x["id"] == A for x in (data(r, "shifts") or [])))
+r = call("My service lists the disabled one", "GET", "/api/v1/pickdrop", OWNER)
+check("pastServices names the disabled service", S in [x["id"] for x in (data(r, "pastServices") or [])],
+      json.dumps(data(r, "pastServices")))
+call("Another driver reads its history by id (refused)", "GET", f"/api/v1/shift/history?page=1&service_id={S}", DRV2, expect=400)
 call("Admin deletes a passenger", "DELETE", f"/api/v1/admin/passenger?passenger_id={P3_ID}", adm)
 call("Passenger logout", "GET", "/api/v1/user/logout", P1)
 call("Driver logout", "GET", "/api/v1/user/logout", OWNER)

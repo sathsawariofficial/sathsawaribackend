@@ -39,7 +39,7 @@ func validateIdList(ids []string, key string) error {
 // validateServiceName trims and checks a Pick & Drop service name against the same
 // rule wherever a name is set: at creation and again when it is renamed.
 func validateServiceName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = utils.CleanName(name)
 
 	var errMessage string
 	if utils.IsStringEmptyWithKey(name, "Name", &errMessage) {
@@ -271,6 +271,10 @@ func ValidateAdvertisement(request *AdvertisementRequest) (err error) {
 	}
 
 	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Advertisement_Locations_Min_Len, constants.Advertisement_Locations_Max_Len, false); err != nil {
+		return
+	}
+
+	if err = utils.RefuseRepeatedStop(request.Locations); err != nil {
 		return
 	}
 

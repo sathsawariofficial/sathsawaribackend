@@ -398,7 +398,7 @@
                 }
               }
             },
-            "description": "A suspended account cannot log in, nothing it was part of is destroyed. Send active to restore it."
+            "description": "A suspended account cannot log in, nothing it was part of is destroyed. Send active to restore it.\n\nA suspended passenger is taken off every active shift, the seats are given back and each owner is told. Their memberships stay, so after restoring them an owner can seat them again."
           },
           "response": [
             {
@@ -576,7 +576,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "A suspended driver's shifts stay as they are, the owner of each is told to assign another driver, and the shift reads driverSuspended true until the driver is restored or replaced."
           },
           "response": [
             {
@@ -2295,7 +2296,7 @@
                 }
               }
             },
-            "description": "A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has."
+            "description": "A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has. The number is kept trimmed, spaces collapsed and upper case, and a plate another live vehicle already has, in any case or spacing, is refused."
           },
           "response": [
             {
@@ -3350,7 +3351,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"mobile\": \"+923400000006\",\n    \"otp\": \"{{driver3_otp}}\",\n    \"operation\": \"ACTIVATE_DRIVER\"\n}",
+              "raw": "{\n    \"mobile\": \"+923400000006\",\n    \"otp\": \"{{driver3_otp}}\",\n    \"operation\": \"ACTIVATE_ROLE_DRIVER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5097,7 +5098,7 @@
                 }
               }
             },
-            "description": "The driver becomes the one and only owner of the service. vehicleIds is optional, vehicles can be added later. A driver owns or belongs to at most one service, so this is refused for an owner, a member, or a driver with a request waiting."
+            "description": "The driver becomes the one and only owner of the service. vehicleIds is optional, vehicles can be added later. A driver owns or belongs to at most one service, so this is refused for an owner, a member, or a driver with a request waiting. No two live services share a name, compared ignoring case and spacing, since passengers choose a service by it."
           },
           "response": [
             {
@@ -5298,7 +5299,7 @@
                 "pickdrop"
               ]
             },
-            "description": "role is owner, driver or none. An owner gets the counts, including the advertisement limit, which is the approved vehicles times two, worked out on every read."
+            "description": "role is owner, driver or none. An owner gets the counts, including the advertisement limit, which is the approved vehicles times two, worked out on every read. pastServices lists the services this driver owned and disabled, whose ids read their history with service_id."
           },
           "response": [
             {
@@ -8474,7 +8475,7 @@
                 }
               }
             },
-            "description": "A passenger may belong to several services at once now, only one open request per service is refused as a duplicate. What still cannot overlap is which shift they are actually on: putting them on a shift that clashes with one they already ride, in any service, is refused when the shift is built."
+            "description": "A passenger may belong to several services at once now, only one open request per service is refused as a duplicate. What still cannot overlap is which shift they are actually on: putting them on a shift that clashes with one they already ride, in any service, is refused when the shift is built.\n\nA passenger the owner rejected or removed waits seven days before asking the same service again; the refusal says from when. Leaving on your own carries no wait."
           },
           "response": [
             {
@@ -9958,7 +9959,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        3\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
+              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        4\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10695,7 +10696,7 @@
                 }
               }
             },
-            "description": "Send only what changes: driverId, vehicleId (the shift is renamed after the new vehicle), daysOfWeek, startDate, endDate (empty makes it open ended) or locations (replaces the route). Every edit runs the same checks as creating, trips not yet started are rewritten, and the driver, the passengers and the owner of the vehicle are told."
+            "description": "Send only what changes: driverId, vehicleId (the shift is renamed after the new vehicle), daysOfWeek, startDate, endDate (empty makes it open ended) or locations (replaces the route). Every edit runs the same checks as creating, trips not yet started are rewritten, and the driver, the passengers and the owner of the vehicle are told.\n\nA new route keeps every passenger at their place, not their stop number: add or reorder stops and each passenger follows their place. A route that no longer visits a place somebody boards at is refused, naming it, so the owner moves them first."
           },
           "response": [
             {
@@ -11168,10 +11169,15 @@
                   "key": "shift_id",
                   "value": "{{shift_id}}",
                   "disabled": true
+                },
+                {
+                  "key": "service_id",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             },
-            "description": "Trips already written, with present and absent counts. A driver who is not an owner sees the trips they drove."
+            "description": "Trips already written, with present and absent counts. A driver who is not an owner sees the trips they drove. service_id reads a service the caller owns or owned, a disabled one included."
           },
           "response": [
             {
@@ -11282,10 +11288,15 @@
                 {
                   "key": "page",
                   "value": "1"
+                },
+                {
+                  "key": "service_id",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             },
-            "description": "Every shift the service ran, deleted ones included with deletedAt."
+            "description": "Every shift the service ran, deleted ones included with deletedAt. Without service_id it is the owner's active service, or the last one they ran once it is disabled; service_id names any service they owned (see pastServices on My Service)."
           },
           "response": [
             {
@@ -11362,10 +11373,15 @@
                   "key": "passenger_id",
                   "value": "{{passenger2_id}}",
                   "disabled": true
+                },
+                {
+                  "key": "service_id",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             },
-            "description": "Each stint of a passenger on a shift: when they joined the service, when they were added and removed, how often they travelled."
+            "description": "Each stint of a passenger on a shift: when they joined the service, when they were added and removed, how often they travelled. service_id works as on Shift History."
           },
           "response": [
             {
@@ -12534,7 +12550,7 @@
                 }
               }
             },
-            "description": "status absent or present, for a date the shift runs that has not started. The driver of that trip and the owner are told, the other passengers can see it."
+            "description": "status absent or present, for a date the shift runs that has not started, at most 90 days ahead. The driver of that trip and the owner are told, the other passengers can see it."
           },
           "response": [
             {
@@ -13013,7 +13029,7 @@
                 }
               }
             },
-            "description": "serviceId is optional, a request addressed to one service is shown only to its owner."
+            "description": "serviceId is optional, a request addressed to one service is shown only to its owner, member or not. A passenger keeps at most five requests open."
           },
           "response": [
             {
@@ -15963,7 +15979,8 @@
                   "value": "{{ride_id}}"
                 }
               ]
-            }
+            },
+            "description": "Only the driver of the ride sees its bookings; for anybody else the ride is not found."
           },
           "response": [
             {
@@ -16116,7 +16133,7 @@
                 }
               }
             },
-            "description": "The open-board equivalent: a rider with the ride's code books straight from the app, no phone call needed. seats must be positive \u2014 zero or negative is refused."
+            "description": "The open-board equivalent: a rider with the ride's code books straight from the app, no phone call needed. seats must be positive \u2014 zero or negative is refused. One booking per number per ride: unbook it to change the seats."
           },
           "response": [
             {
@@ -16443,6 +16460,46 @@
           ]
         },
         {
+          "name": "Unverified Account \u00b7 Wrong Password (refused)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/login",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"lc\",\n    \"mobile\": \"+923400000008\",\n    \"password\": \"Not@thePassword1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Signing in to an account still waiting on its code re-sends the code, but only once the password is right; a wrong one is refused like any other and nothing is texted."
+          },
+          "response": []
+        },
+        {
           "name": "Resend OTP",
           "request": {
             "auth": {
@@ -16458,7 +16515,7 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{base-url}}/api/v1/otp/resend?mobile_number=+923400000008&otp_operation=ACTIVATE_DRIVER",
+              "raw": "{{base-url}}/api/v1/otp/resend?mobile_number=+923400000008&otp_operation=ACTIVATE_ROLE_DRIVER",
               "host": [
                 "{{base-url}}"
               ],
@@ -16475,11 +16532,11 @@
                 },
                 {
                   "key": "otp_operation",
-                  "value": "ACTIVATE_DRIVER"
+                  "value": "ACTIVATE_ROLE_DRIVER"
                 }
               ]
             },
-            "description": "Issues a fresh code for the same operation; the one from registration no longer verifies."
+            "description": "Issues a fresh code whenever something still waits on one: a role being activated, a forgotten password or pin, or a password or pin change being confirmed. It works after the last code expired or was guessed at too often. With nothing waiting, or for a number nobody has, it is refused with the same message."
           },
           "response": [
             {
@@ -16571,7 +16628,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"mobile\": \"+923400000008\",\n    \"otp\": \"{{lifecycle_otp}}\",\n    \"operation\": \"ACTIVATE_DRIVER\"\n}",
+              "raw": "{\n    \"mobile\": \"+923400000008\",\n    \"otp\": \"{{lifecycle_otp}}\",\n    \"operation\": \"ACTIVATE_ROLE_DRIVER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -16719,6 +16776,84 @@
           ]
         },
         {
+          "name": "Resend Once Nothing Is Waiting (refused)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/otp/resend?mobile_number=+923400000008&otp_operation=ACTIVATE_ROLE_DRIVER",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "otp",
+                "resend"
+              ],
+              "query": [
+                {
+                  "key": "mobile_number",
+                  "value": "+923400000008"
+                },
+                {
+                  "key": "otp_operation",
+                  "value": "ACTIVATE_ROLE_DRIVER"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Forgot Password \u00b7 A Number Nobody Has",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/password/forgot?mobile_number=+923499999999",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "password",
+                "forgot"
+              ],
+              "query": [
+                {
+                  "key": "mobile_number",
+                  "value": "+923499999999"
+                }
+              ]
+            },
+            "description": "The same answer as for a registered number, so it cannot be used to find out who is registered. Nothing is sent."
+          },
+          "response": []
+        },
+        {
           "name": "Lifecycle Driver \u00b7 Set Pin",
           "request": {
             "auth": {
@@ -16788,180 +16923,6 @@
               ],
               "cookie": [],
               "body": "{\n    \"code\": 200,\n    \"message\": \"Driver pin set successfully\",\n    \"data\": null\n}"
-            }
-          ]
-        },
-        {
-          "name": "Driver \u00b7 Forgot Password",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{open_token}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base-url}}/api/v1/user/password/forgot?mobile_number=+923400000008",
-              "host": [
-                "{{base-url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "user",
-                "password",
-                "forgot"
-              ],
-              "query": [
-                {
-                  "key": "mobile_number",
-                  "value": "+923400000008"
-                }
-              ]
-            },
-            "description": "Always 200 whether or not the number is registered, so a caller can't probe for accounts by it. Sends a confirmation OTP \u2014 nothing changes yet."
-          },
-          "response": [
-            {
-              "name": "SUCCESS \u00b7 Driver \u00b7 Forgot password \u00b7 always 200 whether or not the number is registered, so a caller can't ",
-              "originalRequest": {
-                "method": "GET",
-                "header": [],
-                "url": {
-                  "raw": "{{base-url}}/api/v1/user/password/forgot?mobile_number=%2B923402018038",
-                  "host": [
-                    "{{base-url}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "user",
-                    "password",
-                    "forgot"
-                  ],
-                  "query": [
-                    {
-                      "key": "mobile_number",
-                      "value": "%2B923402018038"
-                    }
-                  ]
-                }
-              },
-              "status": "OK",
-              "code": 200,
-              "_postman_previewlanguage": "json",
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json; charset=utf-8"
-                }
-              ],
-              "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"OTP has been sent to your registered number\",\n    \"data\": {\n        \"tempOTP\": \"310758\"\n    }\n}"
-            }
-          ],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const r = pm.response.json();",
-                  "if (r.data && (r.data.tempOTP) !== undefined && (r.data.tempOTP) !== null) {",
-                  "    pm.environment.set(\"lifecycle_reset_otp\", r.data.tempOTP);",
-                  "    console.log(\"lifecycle_reset_otp saved:\", r.data.tempOTP);",
-                  "} else {",
-                  "    console.error(\"lifecycle_reset_otp not found in response\");",
-                  "}"
-                ],
-                "type": "text/javascript",
-                "packages": {}
-              }
-            }
-          ]
-        },
-        {
-          "name": "Driver \u00b7 Confirm The New Password",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{open_token}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base-url}}/api/v1/otp/verify",
-              "host": [
-                "{{base-url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "otp",
-                "verify"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"mobile\": \"+923400000008\",\n    \"otp\": \"{{lifecycle_reset_otp}}\",\n    \"operation\": \"FORGOT_PASSWORD\",\n    \"password\": \"Golang@12123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "The new password travels with this call \u2014 nothing was cached by Forgot Password above."
-          },
-          "response": [
-            {
-              "name": "SUCCESS \u00b7 Driver \u00b7 Confirm the new password \u00b7 the new password rides along with this call, nothing was cached by the",
-              "originalRequest": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{base-url}}/api/v1/otp/verify",
-                  "host": [
-                    "{{base-url}}"
-                  ],
-                  "path": [
-                    "api",
-                    "v1",
-                    "otp",
-                    "verify"
-                  ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n    \"mobile\": \"+923402018038\",\n    \"otp\": \"310758\",\n    \"operation\": \"FORGOT_PASSWORD\",\n    \"password\": \"Golang@12123\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                }
-              },
-              "status": "OK",
-              "code": 200,
-              "_postman_previewlanguage": "json",
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json; charset=utf-8"
-                }
-              ],
-              "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Your password was resetted successfully\",\n    \"data\": null\n}"
             }
           ]
         },
@@ -17077,7 +17038,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"oldPassword\": \"Golang@12123\",\n    \"newPassword\": \"Golang@12124\"\n}",
+              "raw": "{\n    \"oldPassword\": \"Golang@12122\",\n    \"newPassword\": \"Golang@12124\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -17183,7 +17144,7 @@
                 }
               }
             },
-            "description": "No password in the body this time \u2014 the new one was already cached by Change Password above."
+            "description": "No password in the body this time \u2014 the new one was already cached by Change Password above. The new password signs the account out, whoever held its session, so sign in again below."
           },
           "response": [
             {
@@ -17224,6 +17185,63 @@
               ],
               "cookie": [],
               "body": "{\n    \"code\": 200,\n    \"message\": \"Your password was updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Lifecycle Driver \u00b7 Sign In After The Password Change",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/login",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"lc\",\n    \"mobile\": \"+923400000008\",\n    \"password\": \"Golang@12124\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.sessionId) !== undefined && (r.data.sessionId) !== null) {",
+                  "    pm.environment.set(\"lifecycle_driver_session\", r.data.sessionId);",
+                  "    console.log(\"lifecycle_driver_session saved:\", r.data.sessionId);",
+                  "} else {",
+                  "    console.error(\"lifecycle_driver_session not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
             }
           ]
         },
@@ -17855,7 +17873,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Names are trimmed and their spaces collapsed first, so a name made only of spaces is refused."
           },
           "response": [
             {
@@ -18270,6 +18289,216 @@
               ],
               "cookie": [],
               "body": "{\n    \"code\": 200,\n    \"message\": \"Your password was updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Lifecycle Passenger \u00b7 Sign In After The Password Change",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/login",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"lcp\",\n    \"mobile\": \"+923400000009\",\n    \"password\": \"Golang@12123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.sessionId) !== undefined && (r.data.sessionId) !== null) {",
+                  "    pm.environment.set(\"lifecycle_passenger_session\", r.data.sessionId);",
+                  "    console.log(\"lifecycle_passenger_session saved:\", r.data.sessionId);",
+                  "} else {",
+                  "    console.error(\"lifecycle_passenger_session not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Passenger \u00b7 Forgot Password",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/password/forgot?mobile_number=+923400000009",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "password",
+                "forgot"
+              ],
+              "query": [
+                {
+                  "key": "mobile_number",
+                  "value": "+923400000009"
+                }
+              ]
+            },
+            "description": "Always 200 whether or not the number is registered. Sends a confirmation OTP \u2014 nothing changes yet. Shown on the passenger because a number is sent at most five codes an hour."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.tempOTP) !== undefined && (r.data.tempOTP) !== null) {",
+                  "    pm.environment.set(\"lifecycle_passenger_reset_otp\", r.data.tempOTP);",
+                  "    console.log(\"lifecycle_passenger_reset_otp saved:\", r.data.tempOTP);",
+                  "} else {",
+                  "    console.error(\"lifecycle_passenger_reset_otp not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Passenger \u00b7 Confirm The New Password",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/otp/verify",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "otp",
+                "verify"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"mobile\": \"+923400000009\",\n    \"otp\": \"{{lifecycle_passenger_reset_otp}}\",\n    \"operation\": \"FORGOT_PASSWORD\",\n    \"password\": \"Golang@12125\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The new password travels with this call. Like a change, it signs the account out everywhere."
+          },
+          "response": []
+        },
+        {
+          "name": "Lifecycle Passenger \u00b7 Sign In With The New Password",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/login",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"lcp\",\n    \"mobile\": \"+923400000009\",\n    \"password\": \"Golang@12125\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.sessionId) !== undefined && (r.data.sessionId) !== null) {",
+                  "    pm.environment.set(\"lifecycle_passenger_session\", r.data.sessionId);",
+                  "    console.log(\"lifecycle_passenger_session saved:\", r.data.sessionId);",
+                  "} else {",
+                  "    console.error(\"lifecycle_passenger_session not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
             }
           ]
         },
@@ -20500,22 +20729,22 @@
     },
     {
       "key": "start_date",
-      "value": "2026-10-13",
+      "value": "2026-10-14",
       "type": "string"
     },
     {
       "key": "end_date",
-      "value": "2026-10-27",
+      "value": "2026-10-28",
       "type": "string"
     },
     {
       "key": "ride_date",
-      "value": "2026-10-21",
+      "value": "2026-10-22",
       "type": "string"
     },
     {
       "key": "trip_date",
-      "value": "2026-10-10",
+      "value": "2026-10-11",
       "type": "string"
     }
   ]

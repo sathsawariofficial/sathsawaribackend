@@ -11,7 +11,6 @@ import (
 	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -417,7 +416,7 @@ func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, pag
 	}
 
 	if !utils.IsStringEmpty(search) {
-		term := "%" + strings.TrimSpace(search) + "%"
+		term := utils.LikeTerm(search)
 		query = query.Where("users.name ILIKE ? OR users.mobile ILIKE ?", term, term)
 	}
 
@@ -446,49 +445,88 @@ func getPassengerById(orgCtx *gin.Context, passengerId string) (passenger postgr
 // ride, so an admin stopping their riding must leave their driving, their vehicles
 // and their shifts exactly where they were. That is what the status on user_roles is
 // for, and it is the only status these two touch.
-func updatePassengerStatus(orgCtx *gin.Context, sessionId, passengerId, status, updatedBy string) (err error) {
+// updatePassengerStatus switches a passenger's role. Suspending one takes them off
+// every active shift in the same transaction, giving the seats back, and returns what
+// each owner who lost a passenger is told once it commits. Restoring them puts them
+// back on nothing: the owner seats them again.
+func updatePassengerStatus(orgCtx *gin.Context, sessionId, passengerId, status, updatedBy string) (notices []database.OwnerNotice, err error) {
 	logger.LogInfo("Request received in updatePassengerStatus", sessionId)
 
-	err = updateRoleStatus(orgCtx, passengerId, constants.Role_Passenger, status, updatedBy)
+	err = withRoleStatus(orgCtx, passengerId, constants.Role_Passenger, status, updatedBy, func(tx *gorm.DB) error {
+		if status != constants.Status_InActive {
+			return nil
+		}
+
+		shiftIds, e := database.RemovePassengerFromActiveShifts(tx, passengerId, "", constants.Removal_Reason_Suspended, updatedBy)
+		if e != nil || len(shiftIds) == 0 {
+			return e
+		}
+
+		notices, e = database.ShiftOwnerNotices(tx, shiftIds, passengerId, constants.NOTIFICATION_TYPE_SHIFT_PASSENGER,
+			constants.NOTIFICATION_TITLE_SHIFT_PASSENGER, constants.NOTIFICATION_MESSAGE_SHIFT_PASSENGER_SUSPENDED)
+		return e
+	})
 
 	logger.LogInfo("Response returned from updatePassengerStatus", sessionId)
 
 	return
 }
 
-func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, updatedBy string) (err error) {
+// updateDriverStatus switches a driver's role. A suspended driver's shifts are left as
+// they are, with nobody able to drive them, so every owner whose shift they drive is
+// told to assign somebody else; the shift reads driverSuspended until they do.
+func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, updatedBy string) (notices []database.OwnerNotice, err error) {
 	logger.LogInfo("Request received in updateDriverStatus", sessionId)
 
-	err = updateRoleStatus(orgCtx, driverId, constants.Role_Driver, status, updatedBy)
+	err = withRoleStatus(orgCtx, driverId, constants.Role_Driver, status, updatedBy, func(tx *gorm.DB) error {
+		if status != constants.Status_InActive {
+			return nil
+		}
+
+		var shiftIds []string
+		if e := tx.Model(&postgress.Shift{}).
+			Where("driver_id = ? AND status = ?", driverId, constants.Shift_Status_Active).
+			Pluck("id", &shiftIds).Error; e != nil || len(shiftIds) == 0 {
+			return e
+		}
+
+		var e error
+		notices, e = database.ShiftOwnerNotices(tx, shiftIds, driverId, constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED,
+			constants.NOTIFICATION_TITLE_SHIFT_ASSIGNED, constants.NOTIFICATION_MESSAGE_SHIFT_DRIVER_SUSPENDED)
+		return e
+	})
 
 	logger.LogInfo("Response returned from updateDriverStatus", sessionId)
 
 	return
 }
 
-func updateRoleStatus(orgCtx *gin.Context, userId, role, status, updatedBy string) error {
+// withRoleStatus writes a role's status and whatever has to change with it in one
+// transaction.
+func withRoleStatus(orgCtx *gin.Context, userId, role, status, updatedBy string, also func(tx *gorm.DB) error) error {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
-	result := database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.UserRole{}).
-		Where("user_id = ? AND role = ?", userId, role).
-		Updates(map[string]interface{}{
-			"status":     status,
-			"update_by":  updatedBy,
-			"updated_at": time.Now(),
-		})
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&postgress.UserRole{}).
+			Where("user_id = ? AND role = ?", userId, role).
+			Updates(map[string]interface{}{
+				"status":     status,
+				"update_by":  updatedBy,
+				"updated_at": time.Now(),
+			})
 
-	if result.Error != nil {
-		return result.Error
-	}
+		if result.Error != nil {
+			return result.Error
+		}
 
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
 
-	return nil
+		return also(tx)
+	})
 }
 
 ////////////////////////////// PICK & DROP OVERSIGHT //////////////////////////////
@@ -514,7 +552,7 @@ func getAllPickDropServices(orgCtx *gin.Context, search, status string, page int
 	}
 
 	if !utils.IsStringEmpty(search) {
-		term := "%" + strings.TrimSpace(search) + "%"
+		term := utils.LikeTerm(search)
 		query = query.Where("pick_drop_services.name ILIKE ? OR drivers.name ILIKE ? OR COALESCE(drivers.mobile, '') ILIKE ?", term, term, term)
 	}
 
@@ -673,7 +711,7 @@ func applyAdminShiftFilter(query *gorm.DB, filter adminShiftFilter) *gorm.DB {
 	}
 
 	if !utils.IsStringEmpty(filter.Search) {
-		term := "%" + filter.Search + "%"
+		term := utils.LikeTerm(filter.Search)
 		query = query.Where(`(
 			shifts.name ILIKE ?
 			OR pick_drop_services.name ILIKE ?
@@ -731,7 +769,7 @@ func listShiftRequestsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page i
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shift_requests.service_id")
 
 	if !utils.IsStringEmpty(filter.Search) {
-		term := "%" + filter.Search + "%"
+		term := utils.LikeTerm(filter.Search)
 		query = query.Where(`(
 			shift_requests.start_location ILIKE ?
 			OR shift_requests.end_location ILIKE ?
@@ -791,7 +829,7 @@ func listAdvertisementsAdmin(orgCtx *gin.Context, search string, page int) (ads 
 		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id")
 
 	if !utils.IsStringEmpty(search) {
-		term := "%" + strings.TrimSpace(search) + "%"
+		term := utils.LikeTerm(search)
 		query = query.Where(`(
 			pick_drop_advertisements.title ILIKE ?
 			OR pick_drop_advertisements.start_location ILIKE ?

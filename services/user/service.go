@@ -153,24 +153,26 @@ func Login(ctx *gin.Context, sessionId string, request LoginRequest) (response L
 		return
 	}
 
-	// an account still waiting on the otp of its first role is sent it again rather
-	// than being told its password is wrong
-	if user.Status == constants.Status_PendingApproval {
-		response.OTP, err = resendActivationOTP(ctx, sessionId, request.MobileNumber, pendingRole(roles))
-		return
-	}
-
-	if user.Status != constants.Status_Active {
+	if user.Status != constants.Status_Active && user.Status != constants.Status_PendingApproval {
 		logger.LogError(sessionId, "account is "+user.Status)
 		utils.RecordLoginFailure(sessionId, request.MobileNumber)
 		err = errors.New(constants.Invalid_Credentials)
 		return
 	}
 
+	// the password is checked first, for an account still waiting on its code too, so
+	// knowing a number is not enough to have codes texted to it
 	if err = utils.ComparePassword(user.Password, request.Password); err != nil {
 		logger.LogError(sessionId, "invalid password error")
 		utils.RecordLoginFailure(sessionId, request.MobileNumber)
 		err = errors.New(constants.Invalid_Credentials)
+		return
+	}
+
+	// an account still waiting on the otp of its first role is sent it again rather
+	// than being signed in
+	if user.Status == constants.Status_PendingApproval {
+		response.OTP, err = resendActivationOTP(ctx, sessionId, request.MobileNumber, pendingRole(roles))
 		return
 	}
 
@@ -357,7 +359,8 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 		}
 	}
 
-	if err = setRoleStatus(ctx, userId, role, status); err != nil {
+	notices, err := setRoleStatus(ctx, userId, role, status)
+	if err != nil {
 		logger.LogError(sessionId, err)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = fmt.Errorf(constants.Role_Not_Held, role)
@@ -367,6 +370,8 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "update the role")
 		return
 	}
+
+	utils.SendOwnerNotices(ctx, sessionId, notices)
 
 	logger.LogInfo("Response returned from SetRoleStatus", sessionId)
 
@@ -425,16 +430,17 @@ func ChangePassword(ctx *gin.Context, sessionId, userId string, request ChangePa
 func ForgotPassword(ctx *gin.Context, sessionId, mobileNumber string) (otp string, err error) {
 	logger.LogInfo("Request received in ForgotPassword", sessionId)
 
+	// the same answer whether or not the number has an account, as login gives, so this
+	// cannot be used to find out who is registered. Nothing is sent to a number without one.
 	user, err := database.GetUserByMobile(ctx, mobileNumber)
 	if err != nil {
 		logger.LogError(sessionId, err)
-		err = errors.New(constants.User_Not_Found)
+		err = nil
 		return
 	}
 
 	if user.Status != constants.Status_Active {
 		logger.LogError(sessionId, "account is "+user.Status)
-		err = errors.New(constants.User_Not_Found)
 		return
 	}
 

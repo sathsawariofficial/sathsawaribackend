@@ -292,24 +292,41 @@ func countDriverTotals(orgCtx context.Context, userId string) (rides, vehicles i
 	return
 }
 
-func setRoleStatus(orgCtx context.Context, userId, role, status string) error {
+// setRoleStatus switches one of the person's own roles. Switching riding off takes them
+// off every active shift, the same as an admin suspension does, since nobody can ride a
+// seat they cannot see; the owners who lost a passenger are returned to be told.
+func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices []database.OwnerNotice, err error) {
 	ctx, cancel := timeoutContext(orgCtx)
 	defer cancel()
 
-	result := database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.UserRole{}).
-		Where("user_id = ? AND role = ?", userId, role).
-		Updates(map[string]interface{}{"status": status, "update_by": userId, "updated_at": time.Now()})
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&postgress.UserRole{}).
+			Where("user_id = ? AND role = ?", userId, role).
+			Updates(map[string]interface{}{"status": status, "update_by": userId, "updated_at": time.Now()})
 
-	if result.Error != nil {
-		return result.Error
-	}
+		if result.Error != nil {
+			return result.Error
+		}
 
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
 
-	return nil
+		if role != constants.Role_Passenger || status == constants.Status_Active {
+			return nil
+		}
+
+		shiftIds, e := database.RemovePassengerFromActiveShifts(tx, userId, "", constants.Removal_Reason_Stopped_Riding, userId)
+		if e != nil || len(shiftIds) == 0 {
+			return e
+		}
+
+		notices, e = database.ShiftOwnerNotices(tx, shiftIds, userId, constants.NOTIFICATION_TYPE_SHIFT_PASSENGER,
+			constants.NOTIFICATION_TITLE_SHIFT_PASSENGER, constants.NOTIFICATION_MESSAGE_SHIFT_PASSENGER_STOPPED)
+		return e
+	})
+
+	return
 }
 
 // activateRoleByMobile is what the otp verification calls once the number is proved.

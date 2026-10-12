@@ -294,6 +294,10 @@ func createService(orgCtx *gin.Context, sessionId, driverId string, request Enab
 			return e
 		}
 
+		if e := refuseTakenServiceName(tx, request.Name, ""); e != nil {
+			return e
+		}
+
 		vehicles, e := loadOfferableVehicles(tx, driverId, request.VehicleIds)
 		if e != nil {
 			return e
@@ -444,6 +448,11 @@ func getMyService(orgCtx *gin.Context, driverId string) (data myServiceData, err
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
 	data.Role = constants.Service_Role_None
 
+	if err = db.Where("owner_driver_id = ?", driverId).Where("status <> ?", constants.Status_Active).
+		Order("created_at DESC").Limit(constants.Past_Services_Listed).Find(&data.PastServices).Error; err != nil {
+		return
+	}
+
 	var owned postgress.PickDropService
 	err = db.Where("owner_driver_id = ?", driverId).Where("status = ?", constants.Status_Active).First(&owned).Error
 	if err == nil {
@@ -590,6 +599,10 @@ func renameService(orgCtx *gin.Context, sessionId, ownerId, name string) (err er
 			return e
 		}
 
+		if e = refuseTakenServiceName(tx, name, service.ID); e != nil {
+			return e
+		}
+
 		return tx.Model(&postgress.PickDropService{}).
 			Where("id = ?", service.ID).
 			Update("name", name).Error
@@ -681,7 +694,7 @@ func searchServices(orgCtx *gin.Context, userId, search string, page int) (servi
 		Where("pick_drop_services.status = ?", constants.Status_Active)
 
 	if !utils.IsStringEmpty(search) {
-		base = base.Where("pick_drop_services.name ILIKE ?", "%"+strings.TrimSpace(search)+"%")
+		base = base.Where("pick_drop_services.name ILIKE ?", utils.LikeTerm(search))
 	}
 
 	if err = base.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
@@ -1104,6 +1117,10 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 		}
 
 		if e = checkPassengerFreeInService(tx, passengerId, request.ServiceId); e != nil {
+			return e
+		}
+
+		if e = checkRejoinCooldown(tx, passengerId, request.ServiceId); e != nil {
 			return e
 		}
 
@@ -2044,7 +2061,7 @@ func queryAdvertisements(orgCtx *gin.Context, serviceId string, filter Advertise
 	}
 
 	if !utils.IsStringEmpty(filter.Search) {
-		term := "%" + filter.Search + "%"
+		term := utils.LikeTerm(filter.Search)
 		query = query.Where(`(
 			pick_drop_advertisements.start_location ILIKE ?
 			OR pick_drop_advertisements.end_location ILIKE ?
@@ -2136,4 +2153,65 @@ func deleteAdvertisement(orgCtx *gin.Context, sessionId, ownerId, adId string) (
 	logger.LogInfo("Response returned from deleteAdvertisement", sessionId)
 
 	return
+}
+
+// refuseTakenServiceName refuses a name another active service already goes by,
+// ignoring case and spacing: passengers find and choose a service by its name, so two
+// live services with one name cannot be told apart. The name is locked for the rest of
+// the transaction, so two owners claiming it at once are settled one after the other.
+func refuseTakenServiceName(tx *gorm.DB, name, exceptId string) error {
+	key := strings.ToLower(utils.CleanName(name))
+
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "pickdrop:name:"+key).Error; err != nil {
+		return err
+	}
+
+	var taken int64
+	if err := tx.Model(&postgress.PickDropService{}).
+		Where("LOWER(REGEXP_REPLACE(TRIM(name), '\\s+', ' ', 'g')) = ?", key).
+		Where("status = ?", constants.Status_Active).
+		Where("id <> ?", exceptId).
+		Count(&taken).Error; err != nil {
+		return err
+	}
+
+	if taken > 0 {
+		return utils.Refuse(fmt.Sprintf(constants.Service_Name_Taken, utils.CleanName(name)))
+	}
+
+	return nil
+}
+
+// checkRejoinCooldown keeps a passenger the owner turned down or removed from asking
+// the same service again straight away: the owner decided, and a request sent again
+// the next minute only makes them decide again. Other services are not affected, and
+// a passenger who left on their own may come back whenever they like.
+func checkRejoinCooldown(tx *gorm.DB, passengerId, serviceId string) error {
+	var last postgress.PickDropPassenger
+	err := tx.Where("passenger_id = ? AND service_id = ?", passengerId, serviceId).
+		Where("status IN ?", []string{constants.Membership_Status_Rejected, constants.Membership_Status_Removed}).
+		Order("COALESCE(ended_at, decided_at) DESC").
+		Take(&last).Error
+	if isNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	decided := last.DecidedAt
+	if last.Status == constants.Membership_Status_Removed && last.EndedAt != nil {
+		decided = last.EndedAt
+	}
+	if decided == nil {
+		return nil
+	}
+
+	until := decided.Add(time.Duration(constants.Rejoin_Cooldown_Days) * 24 * time.Hour)
+	if time.Now().Before(until) {
+		return utils.Refuse(fmt.Sprintf(constants.Rejoin_Cooldown, last.Status,
+			until.In(constants.Business_Location).Format(constants.Date_Layout)))
+	}
+
+	return nil
 }

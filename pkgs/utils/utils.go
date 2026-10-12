@@ -19,6 +19,7 @@ import (
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/database/redis"
 	httpcall "rideshare/pkgs/externalCall/http"
+	"rideshare/pkgs/integrations/telenor"
 	"rideshare/pkgs/logger"
 	"slices"
 	"strconv"
@@ -54,6 +55,26 @@ func IsStringEmptyWithKey(targetString string, keyName string, result *string) b
 /*
 It checks if string is empty by checking its length
 */
+// NormalizeVehicleNumber is how a number plate is kept: trimmed, spaces collapsed,
+// upper case, so " c1-coa-1 " and "C1-COA-1" are recognised as the same plate.
+func NormalizeVehicleNumber(number string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(number), " "))
+}
+
+// LikeTerm turns what somebody typed into a contains pattern for LIKE/ILIKE. Their %,
+// _ and \ are matched as the characters they are, so typing % finds a % rather than
+// everything.
+func LikeTerm(search string) string {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(search))
+	return "%" + escaped + "%"
+}
+
+// CleanName trims a person's name and collapses runs of spaces, so a name made only of
+// spaces is empty and the same name typed twice reads the same.
+func CleanName(name string) string {
+	return strings.Join(strings.Fields(name), " ")
+}
+
 func IsStringEmpty(val string) bool {
 	var isValid bool
 
@@ -236,6 +257,40 @@ func SendNotification(orgCtx *gin.Context, sessionId, notificationType, driverId
 // written to in spelled out, a shift notification has to reach passengers as well as
 // drivers. The fcm it is delivered on belongs to the account, not to the role, so one
 // person who drives and rides has one device registered and hears about both.
+// EndUserSessions signs the account behind a number out and stops pushes to the phone
+// it was signed in on. It follows every password change and reset: whoever held the
+// session, the owner on another phone or somebody who took the token, has to sign in
+// with the new password. A failure is logged, the password has already changed.
+func EndUserSessions(ctx context.Context, sessionId, mobileNumber string) {
+	user, err := database.GetUserByMobile(ctx, mobileNumber)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	encryptedUserId, err := EncryptAES(sessionId, user.ID)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	if err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, encryptedUserId); err != nil {
+		logger.LogError(sessionId, err)
+	}
+
+	if err = database.DatabaseConn.Postgres.WithContext(ctx).Where("user_id = ?", user.ID).Delete(&postgress.UserFCM{}).Error; err != nil {
+		logger.LogError(sessionId, err)
+	}
+}
+
+// SendOwnerNotices tells service owners what was built for them inside a transaction,
+// once it has committed.
+func SendOwnerNotices(ctx *gin.Context, sessionId string, notices []database.OwnerNotice) {
+	for _, item := range notices {
+		SendUserNotification(ctx, sessionId, item.Type, item.OwnerId, constants.Role_Driver, item.Title, item.Message, item.Data)
+	}
+}
+
 func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, userId, userType, title, message string, data map[string]string) {
 	logger.LogDebug("Request received  in SendNotification", sessionId, fmt.Sprintf("notificationType: %s, userId: %s, title: %s, message: %s", notificationType, userId, title, message))
 
@@ -336,6 +391,20 @@ func SendOTPSMS(orgCtx *gin.Context, sessionId, receiverMobile, message string) 
 		}
 	}()
 
+	// primary: Telenor
+	if telenor.Enabled() {
+		text := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SMS_TO_SERVICE, message, constants.DEFAULT_APP_HASH)
+		var messageID string
+		messageID, err = telenor.SendSMS(orgCtx, sessionId, CleanMobileNumber(receiverMobile), text)
+		if err == nil {
+			logger.LogInfo("Response returned from SendOTPSMS (telenor)", sessionId)
+			logger.LogDebug("Response returned from SendOTPSMS (telenor)", sessionId, messageID)
+			return
+		}
+		logger.LogError(sessionId, err)
+	}
+
+	// secondary: its.com.pk
 	request := map[string]string{
 		"key":      configuration.ConfigurationData.Integerations.SMS.APIKey,
 		"receiver": CleanMobileNumber(receiverMobile),
@@ -681,6 +750,20 @@ func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int, requi
 	}
 
 	return cleaned, nil
+}
+
+// RefuseRepeatedStop refuses a route that goes from a place straight to the same
+// place, which is not a trip: two stops in a row at one place, or a two stop route
+// that starts and ends there, the rule rides already follow. A loop that comes back
+// to where it began through other stops is still a route.
+func RefuseRepeatedStop(locations []RouteLocation) error {
+	for index := 1; index < len(locations); index++ {
+		if NormalizePlace(locations[index].Location) == NormalizePlace(locations[index-1].Location) {
+			return fmt.Errorf(constants.Repeated_Stop, index+1, index)
+		}
+	}
+
+	return nil
 }
 
 func Refuse(message string) error {

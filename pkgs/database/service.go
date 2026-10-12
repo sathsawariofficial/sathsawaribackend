@@ -956,6 +956,25 @@ func GetActiveServiceByOwner(orgCtx *gin.Context, driverId string) (service post
 	return
 }
 
+// GetHistoryServiceByOwner finds the service whose history an owner is reading. A
+// service id names one they own or owned, in any state; without one it is their active
+// service, or the last one they ran, so disabling a service never locks its owner out
+// of the trips and passengers it had.
+func GetHistoryServiceByOwner(orgCtx *gin.Context, ownerId, serviceId string) (service postgress.PickDropService, err error) {
+	var cancel context.CancelFunc
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	query := DatabaseConn.Postgres.WithContext(ctx).Where("owner_driver_id = ?", ownerId)
+	if serviceId != "" {
+		err = query.Where("id = ?", serviceId).First(&service).Error
+		return
+	}
+
+	err = query.Order("status = 'active' DESC, created_at DESC").Take(&service).Error
+	return
+}
+
 func GetActiveServiceById(orgCtx *gin.Context, serviceId string) (service postgress.PickDropService, err error) {
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
@@ -1981,4 +2000,79 @@ func SaveDriverRating(orgCtx *gin.Context, rating *postgress.DriverRating) error
 				"updated_at":      time.Now(),
 			}).Error
 	})
+}
+
+// RefuseRepeatBooking refuses a second booking by the same number on one ride. It is
+// called after the seats were taken with the guarded UPDATE, which locks the ride row,
+// so two bookings racing with the same number are checked one after the other.
+func RefuseRepeatBooking(tx *gorm.DB, rideId, mobileNumber string) error {
+	var held int64
+	if err := tx.Model(&postgress.RideBooking{}).
+		Where("ride_id = ? AND mobile_number = ?", rideId, mobileNumber).
+		Count(&held).Error; err != nil {
+		return err
+	}
+
+	if held > 0 {
+		return constants.Refuse(constants.Ride_Already_Booked_By_Number)
+	}
+
+	return nil
+}
+
+// VehicleNumberTaken says whether a live vehicle other than exceptId already has this
+// plate, compared the way plates are kept (see utils.NormalizeVehicleNumber), so rows
+// stored before plates were normalised are matched too. Deleted vehicles carry a DEL_
+// prefix and never count.
+func VehicleNumberTaken(orgCtx context.Context, number, exceptId string) (bool, error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	var taken int64
+	err := DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Vehicle{}).
+		Where("UPPER(REGEXP_REPLACE(TRIM(vehicle_number), '\\s+', ' ', 'g')) = ?", number).
+		Where("vehicle_number NOT LIKE 'DEL\\_%'").
+		Where("id <> ?", exceptId).
+		Count(&taken).Error
+
+	return taken > 0, err
+}
+
+// ShiftOwnerNotices builds one notice per shift for the owner of its service, naming
+// the person and the shift. An owner is not told about their own suspension.
+func ShiftOwnerNotices(tx *gorm.DB, shiftIds []string, personId, notificationType, title, message string) (notices []OwnerNotice, err error) {
+	var rows []struct {
+		ShiftID   string
+		ShiftName string
+		ServiceID string
+		OwnerID   string
+		Person    string
+	}
+
+	if err = tx.Table("shifts").
+		Select(`shifts.id AS shift_id, shifts.name AS shift_name, shifts.service_id,
+			pick_drop_services.owner_driver_id AS owner_id, COALESCE(people.name, '') AS person`).
+		Joins("JOIN pick_drop_services ON pick_drop_services.id = shifts.service_id").
+		Joins("LEFT JOIN users AS people ON people.id = ?", personId).
+		Where("shifts.id IN ?", shiftIds).
+		Order("shifts.name").
+		Scan(&rows).Error; err != nil {
+		return
+	}
+
+	for _, row := range rows {
+		if row.OwnerID == personId {
+			continue
+		}
+
+		notices = append(notices, OwnerNotice{
+			OwnerId: row.OwnerID,
+			Type:    notificationType,
+			Title:   title,
+			Message: fmt.Sprintf(message, row.Person, row.ShiftName),
+			Data:    map[string]string{"shiftId": row.ShiftID, "serviceId": row.ServiceID},
+		})
+	}
+
+	return
 }

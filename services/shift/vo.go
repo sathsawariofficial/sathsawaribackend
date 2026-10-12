@@ -47,6 +47,7 @@ func mapShiftSummary(details postgress.ShiftDetails, now time.Time) ShiftSummary
 		DriverId:         details.DriverID,
 		DriverName:       details.DriverName,
 		DriverMobile:     details.DriverMobile,
+		DriverSuspended:  details.DriverSuspended,
 		VehicleId:        details.VehicleID,
 		VehicleNumber:    details.VehicleNumber,
 		VehicleInfo:      details.VehicleInfo,

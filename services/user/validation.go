@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
+	"unicode/utf8"
 )
 
 // ValidateRegistration checks a registration whatever role it is for, because the
@@ -14,6 +15,8 @@ func ValidateRegistration(request *RegistrationRequest) error {
 	if !constants.Self_Registrable_Role(request.Role) {
 		return fmt.Errorf(constants.Role_Not_Self_Registrable, request.Role)
 	}
+
+	request.Name = utils.CleanName(request.Name)
 
 	var errMessage string
 	if utils.IsStringEmptyWithKey(request.Name, "Name", &errMessage) ||
@@ -26,7 +29,7 @@ func ValidateRegistration(request *RegistrationRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "gender")
 	}
 
-	nameLen := len(request.Name)
+	nameLen := utf8.RuneCountInString(request.Name)
 	if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
 		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 	}

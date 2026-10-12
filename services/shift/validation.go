@@ -101,6 +101,10 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 		return
 	}
 
+	if err = utils.RefuseRepeatedStop(request.Locations); err != nil {
+		return
+	}
+
 	if len(request.Passengers) > constants.Number_Of_Seats_Max_Value {
 		return fmt.Errorf("no more than %v passengers can be sent in one call", constants.Number_Of_Seats_Max_Value)
 	}
@@ -154,6 +158,10 @@ func ValidateUpdateShift(request *UpdateShiftRequest) (err error) {
 
 	if request.Locations != nil {
 		if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len, true); err != nil {
+			return
+		}
+
+		if err = utils.RefuseRepeatedStop(request.Locations); err != nil {
 			return
 		}
 	}
@@ -284,9 +292,11 @@ func ValidateShiftRequest(request *ShiftRequestInput) (err error) {
 		return fmt.Errorf("length of the note should not be more than %v characters", constants.Description_Max_Len)
 	}
 
-	request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Request_Locations_Min_Len, constants.Shift_Request_Locations_Max_Len, true)
+	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Request_Locations_Min_Len, constants.Shift_Request_Locations_Max_Len, true); err != nil {
+		return
+	}
 
-	return
+	return utils.RefuseRepeatedStop(request.Locations)
 }
 
 // ParseShiftListFilter reads the optional narrowing of a shift list, the active

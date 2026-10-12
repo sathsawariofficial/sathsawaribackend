@@ -77,6 +77,8 @@ func updateForgottonPassword(ctx *gin.Context, sessionId, mobileNumber, password
 		return
 	}
 
+	utils.EndUserSessions(ctx, sessionId, mobileNumber)
+
 	logger.LogInfo("Response returned from updateForgottonPassword", sessionId)
 
 	return nil
@@ -97,6 +99,8 @@ func updatePassword(ctx *gin.Context, sessionId, mobileNumber string) (err error
 		err = fmt.Errorf(constants.Unable_To_Do_Job, "update the password")
 		return
 	}
+
+	utils.EndUserSessions(ctx, sessionId, mobileNumber)
 
 	logger.LogInfo("Response returned from updatePassword", sessionId)
 

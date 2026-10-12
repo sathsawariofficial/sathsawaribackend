@@ -416,7 +416,7 @@ func BookSeatHandler(ctx *gin.Context) {
 
 	logger.LogDebug2("Response received in BookSeatHandler", sessionId, request)
 
-	err := ValidateBookSeat(sessionId, request)
+	err := ValidateBookSeat(sessionId, &request)
 	if err != nil {
 		logger.LogError(sessionId, "validation error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -454,6 +454,7 @@ func GetBookSeatHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetBookSeatHandler", sessionId)
 
+	driverId := ctx.GetString(constants.User_KEY)
 	rideId := ctx.Query(constants.Ride_Key)
 	err := ValidateGetBookSeat(sessionId, rideId)
 	if err != nil {
@@ -465,7 +466,7 @@ func GetBookSeatHandler(ctx *gin.Context) {
 		return
 	}
 
-	bookings, err := GetBookedSeat(ctx, sessionId, rideId)
+	bookings, err := GetBookedSeat(ctx, sessionId, driverId, rideId)
 	if err != nil {
 		logger.LogError(sessionId, "failed to book/unbook seat error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{

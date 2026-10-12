@@ -945,9 +945,12 @@ type ShiftDetails struct {
 	DriverID      string `json:"driver_id"`
 	DriverName    string `json:"driver_name"`
 	DriverMobile  string `json:"driver_mobile"`
-	VehicleID     string `json:"vehicle_id"`
-	VehicleNumber string `json:"vehicle_number"`
-	VehicleInfo   string `json:"vehicle_info"`
+	// the driver can no longer drive: their account or their driver role was switched
+	// off, an admin suspension most often. Only the shift service selects it.
+	DriverSuspended bool   `json:"driver_suspended"`
+	VehicleID       string `json:"vehicle_id"`
+	VehicleNumber   string `json:"vehicle_number"`
+	VehicleInfo     string `json:"vehicle_info"`
 	// the driver who brought the vehicle, who is not always the one driving it
 	VehicleOwnerID   string        `json:"vehicle_owner_id"`
 	VehicleOwnerName string        `json:"vehicle_owner_name"`

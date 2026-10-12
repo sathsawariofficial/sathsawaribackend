@@ -73,6 +73,11 @@ func myServiceResp(data myServiceData) utils.APIResponse {
 		Vehicles: mapMemberVehicles(data.Vehicles),
 	}
 
+	resp.PastServices = make([]PastService, 0, len(data.PastServices))
+	for _, past := range data.PastServices {
+		resp.PastServices = append(resp.PastServices, PastService{Id: past.ID, Name: past.Name, CreatedAt: past.CreatedAt, DisabledAt: past.DisabledAt})
+	}
+
 	if data.Counts != nil {
 		resp.Counts = &ServiceCounts{
 			ApprovedDrivers:       data.Counts.ApprovedDrivers,

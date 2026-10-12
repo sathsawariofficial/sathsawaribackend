@@ -126,6 +126,16 @@ type MyServiceResponse struct {
 	Counts     *ServiceCounts  `json:"counts,omitempty"`
 	Membership *MembershipInfo `json:"membership,omitempty"`
 	Vehicles   []MemberVehicle `json:"vehicles"`
+	// services the driver owned and disabled; their history stays readable by passing
+	// the id as service_id to /shift/history, /shift/passengers/history and /shift/occurrences
+	PastServices []PastService `json:"pastServices"`
+}
+
+type PastService struct {
+	Id         string     `json:"id"`
+	Name       string     `json:"name"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	DisabledAt *time.Time `json:"disabledAt"`
 }
 
 type PassengerMembershipResponse struct {
@@ -376,11 +386,12 @@ type serviceCountsRow struct {
 }
 
 type myServiceData struct {
-	Role       string
-	Service    *postgress.PickDropServiceDetails
-	Counts     *serviceCountsRow
-	Membership *postgress.PickDropDriver
-	Vehicles   []postgress.PickDropVehicleDetails
+	PastServices []postgress.PickDropService
+	Role         string
+	Service      *postgress.PickDropServiceDetails
+	Counts       *serviceCountsRow
+	Membership   *postgress.PickDropDriver
+	Vehicles     []postgress.PickDropVehicleDetails
 }
 
 type passengerMembershipData struct {

@@ -19,7 +19,16 @@ type Configuration struct {
 }
 
 type Integerations struct {
-	SMS SMS `json:"sms"`
+	SMS     SMS     `json:"sms"`
+	Telenor Telenor `json:"telenor"`
+}
+
+// Telenor Corporate Call & SMS, leave msisdn empty to disable
+type Telenor struct {
+	URL      string `json:"url"`
+	MSISDN   string `json:"msisdn"`
+	Password string `json:"password"`
+	Mask     string `json:"mask"`
 }
 
 type SMS struct {

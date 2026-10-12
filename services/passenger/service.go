@@ -25,8 +25,7 @@ func BookSeat(ctx *gin.Context, sessionId string, request BookSeatRequest) (uuid
 	}
 
 	if uuid, err = bookRide(ctx, sessionId, request); err != nil {
-		logger.LogError(sessionId, "failed to book ride error: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "book the seat")
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "book the seat"))
 		return uuid, err
 	}
 

@@ -68,6 +68,7 @@ func MakeRequest(ctx context.Context, opt RequestOptions) (respBody []byte, err 
 	}
 
 	logger.LogInfo("Response returned from MakeRequest", opt.SessionID)
+	logger.LogDebug("Response returned from MakeRequest", opt.SessionID, string(respBody))
 
 	return
 }

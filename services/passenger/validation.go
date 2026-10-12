@@ -11,12 +11,13 @@ import (
 	"unicode/utf8"
 )
 
-func ValidateBookSeat(sessionId string, request BookSeatRequest) error {
+func ValidateBookSeat(sessionId string, request *BookSeatRequest) error {
 	if !utils.PKValidation(request.RideId) {
 		return fmt.Errorf(constants.Invalid_Data, "ride id")
 	}
 
-	nameLen := len(request.Name)
+	request.Name = utils.CleanName(request.Name)
+	nameLen := utf8.RuneCountInString(request.Name)
 	if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
 		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 	}
@@ -245,7 +246,7 @@ func ValidateAccountType(request *AccountTypeRequest) error {
 // cleanSubAccountName trims the name and collapses runs of spaces, so that the same
 // name typed twice is recognised as the same name.
 func cleanSubAccountName(name string) string {
-	return strings.Join(strings.Fields(name), " ")
+	return utils.CleanName(name)
 }
 
 func validateSubAccountDetails(name *string, gender *utils.Gender) error {

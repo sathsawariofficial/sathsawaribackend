@@ -208,13 +208,18 @@ admin = {"name": "0 · Admin Console", "item": [
 
     req("Suspend A Passenger", "PATCH", "/api/v1/admin/passenger/status", "admin_session",
         query=[q("passenger_id", "{{passenger3_id}}")], body={"status": "inactive"},
-        desc="A suspended account cannot log in, nothing it was part of is destroyed. Send active to restore it.",
+        desc=("A suspended account cannot log in, nothing it was part of is destroyed. Send active to restore it.\n\n"
+              "A suspended passenger is taken off every active shift, the seats are given back and each owner "
+              "is told. Their memberships stay, so after restoring them an owner can seat them again."),
         examples=["Admin suspend passenger", "Suspended passenger's session is refused",
-                  "Suspended passenger cannot log in", "Admin restore passenger"]),
+                  "Suspended passenger cannot log in", "Admin restore passenger",
+                  "Admin suspends a passenger who rides a shift", "The shift after its passenger was suspended"]),
 
     req("Suspend A Driver", "PATCH", "/api/v1/admin/driver/status", "admin_session",
         query=[q("driver_id", "{{driver2_id}}")], body={"status": "inactive"},
-        examples=["Admin suspend driver", "Admin restore driver"]),
+        desc=("A suspended driver's shifts stay as they are, the owner of each is told to assign another driver, "
+              "and the shift reads driverSuspended true until the driver is restored or replaced."),
+        examples=["Admin suspend driver", "A shift whose driver is suspended", "Admin restore driver"]),
 
     req("Delete A Driver", "DELETE", "/api/v1/admin/driver", "admin_session",
         query=[q("user_id", "{{owner_id}}")],
@@ -284,8 +289,10 @@ accounts = {"name": "1 · Accounts", "item": (
             body={"vehicleNumber": "PD-0001A", "vehicleInfo": "Hiace van", "numberOfSeats": 7,
                   "hasAC": True, "hasHeating": False, "pin": "121212"},
             tests=save("vehicle_id", "r.data.vehicleId"),
-            desc="A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has.",
-            examples=["Register vehicle (7 seats)"]),
+            desc=("A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has. "
+                  "The number is kept trimmed, spaces collapsed and upper case, and a plate another live vehicle "
+                  "already has, in any case or spacing, is refused."),
+            examples=["Register vehicle (7 seats)", "Register a plate that differs only in case and spacing (refused)"]),
         req("Owner Driver · Register Small Vehicle (1 seat)", "POST", "/api/v1/vehicle/register", "owner_session",
             body={"vehicleNumber": "PD-0001C", "vehicleInfo": "Mehran", "numberOfSeats": 1,
                   "hasAC": False, "hasHeating": False, "pin": "121212"},
@@ -315,7 +322,7 @@ accounts = {"name": "1 · Accounts", "item": (
             desc="A driver who will join a service with their vehicles only.",
             examples=["Register vehicle owner"]),
         req("Vehicle Owner · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
-            body={"mobile": "+923400000006", "otp": "{{driver3_otp}}", "operation": "ACTIVATE_DRIVER"},
+            body={"mobile": "+923400000006", "otp": "{{driver3_otp}}", "operation": "ACTIVATE_ROLE_DRIVER"},
             examples=["Verify vehicle owner otp"]),
         req("Vehicle Owner · Login", "POST", "/api/v1/user/login", "open_token",
             body={"deviceId": "flow3", "mobile": "+923400000006", "password": "Golang@12122"},
@@ -368,14 +375,18 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
         tests=save("service_id", "r.data.serviceId"),
         desc=("The driver becomes the one and only owner of the service. vehicleIds is optional, vehicles can "
               "be added later. A driver owns or belongs to at most one service, so this is refused for an "
-              "owner, a member, or a driver with a request waiting."),
+              "owner, a member, or a driver with a request waiting. No two live services share a name, "
+              "compared ignoring case and spacing, since passengers choose a service by it."),
         examples=["Enable Pick & Drop", "Enable a second service (refused)",
+                  "Enable a service with another live service's name (refused)",
                   "Enable a service while a request is open (refused)", "Vehicles only member enables a service (refused)"]),
 
     req("My Service", "GET", "/api/v1/pickdrop", "owner_session",
         desc=("role is owner, driver or none. An owner gets the counts, including the advertisement limit, "
-              "which is the approved vehicles times two, worked out on every read."),
+              "which is the approved vehicles times two, worked out on every read. pastServices lists the "
+              "services this driver owned and disabled, whose ids read their history with service_id."),
         examples=["My service (owner)", "My service after adding a vehicle", "My service after disabling",
+                  "My service lists the disabled one",
                   "Passenger token on a driver route (refused)"]),
 
     req("Rename Pick & Drop", "PATCH", "/api/v1/pickdrop", "owner_session",
@@ -544,8 +555,10 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
         desc=("A passenger may belong to several services at once now, only one open request per service is "
               "refused as a duplicate. What still cannot overlap is which shift they are actually on: putting "
               "them on a shift that clashes with one they already ride, in any service, is refused when the "
-              "shift is built."),
+              "shift is built.\n\nA passenger the owner rejected or removed waits seven days before asking the "
+              "same service again; the refusal says from when. Leaving on your own carries no wait."),
         examples=["Passenger Ayesha join request", "Passenger duplicate join request (refused)",
+                  "Rejected passenger asks again straight away (refused)",
                   "Passenger already in S joins S2 too", "Passenger joins the same service twice (refused)"]),
 
     req("Passenger 2 · Request To Join", "POST", "/api/v1/passenger/pickdrop/request", "passenger2_session",
@@ -607,6 +620,7 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
               "on another shift whose trips overlap on a date both run, in any service, and the driver and "
               "vehicle may not be on a carpool ride during a trip. Touching times do not overlap."),
         examples=["Create shift", "Shift in the past (refused)", "More passengers than seats (refused)",
+                  "Shift that never runs (refused)", "Shift from a place straight to the same place (refused)",
                   "Passenger outside the service (refused)", "Member driver builds a shift (refused)",
                   "Vehicles only member put behind the wheel (refused)"]),
 
@@ -668,7 +682,7 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
               "start_time and end_time work like the ride search: trips starting at or after start_time and "
               "over by end_time, either can be sent alone."),
         examples=["Service shifts", "Service shifts for a day", "Service shifts in a time window",
-                  "Service shifts by vehicle number"]),
+                  "Service shifts by vehicle number", "Search with a bare % (matches nothing)"]),
 
     req("Edit Shift", "PATCH", "/api/v1/shift", "owner_session",
         body={"shiftId": "{{shift_id}}",
@@ -676,8 +690,12 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
         desc=("Send only what changes: driverId, vehicleId (the shift is renamed after the new vehicle), "
               "daysOfWeek, startDate, endDate (empty makes it open ended) or locations (replaces the route). "
               "Every edit runs the same checks as creating, trips not yet started are rewritten, and the "
-              "driver, the passengers and the owner of the vehicle are told."),
-        examples=["Edit the route", "Move a shift onto another (refused)", "Member driver edits a shift (refused)"]),
+              "driver, the passengers and the owner of the vehicle are told.\n\n"
+              "A new route keeps every passenger at their place, not their stop number: add or reorder stops "
+              "and each passenger follows their place. A route that no longer visits a place somebody boards "
+              "at is refused, naming it, so the owner moves them first."),
+        examples=["Edit the route", "Drop the stop a passenger boards at (refused)", "Add a stop before the others",
+                  "Move a shift onto another (refused)", "Member driver edits a shift (refused)"]),
 
     req("Change Passengers (bulk)", "PUT", "/api/v1/shift/passengers", "owner_session",
         body={"shiftId": "{{shift_id}}", "add": [{"passengerId": "{{passenger2_id}}", "locationSequence": 2}],
@@ -693,16 +711,21 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
         examples=["Attendance of a trip (owner)", "Attendance of a trip you do not run (refused)"]),
 
     req("Trips", "GET", "/api/v1/shift/occurrences", "owner_session",
-        query=[q("page", "1"), q("shift_id", "{{shift_id}}", True)],
-        desc="Trips already written, with present and absent counts. A driver who is not an owner sees the trips they drove.",
+        query=[q("page", "1"), q("shift_id", "{{shift_id}}", True), q("service_id", "", True)],
+        desc=("Trips already written, with present and absent counts. A driver who is not an owner sees the trips they drove. "
+              "service_id reads a service the caller owns or owned, a disabled one included."),
         examples=["Trips of a shift", "Trips of the service"]),
 
-    req("Shift History", "GET", "/api/v1/shift/history", "owner_session", query=[q("page", "1")],
-        desc="Every shift the service ran, deleted ones included with deletedAt.", examples=["Shift history"]),
+    req("Shift History", "GET", "/api/v1/shift/history", "owner_session", query=[q("page", "1"), q("service_id", "", True)],
+        desc=("Every shift the service ran, deleted ones included with deletedAt. Without service_id it is the "
+              "owner's active service, or the last one they ran once it is disabled; service_id names any "
+              "service they owned (see pastServices on My Service)."),
+        examples=["Shift history", "Shift history after disabling the service", "Another driver reads its history by id (refused)"]),
 
     req("Passenger History", "GET", "/api/v1/shift/passengers/history", "owner_session",
-        query=[q("page", "1"), q("passenger_id", "{{passenger2_id}}", True)],
-        desc="Each stint of a passenger on a shift: when they joined the service, when they were added and removed, how often they travelled.",
+        query=[q("page", "1"), q("passenger_id", "{{passenger2_id}}", True), q("service_id", "", True)],
+        desc=("Each stint of a passenger on a shift: when they joined the service, when they were added and removed, how often they travelled. "
+              "service_id works as on Shift History."),
         examples=["Passenger history (owner)"]),
 
     req("Search Shift Requests", "GET", "/api/v1/shift/requests", "owner_session",
@@ -755,10 +778,11 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
 
     req("Mark Absent", "PATCH", "/api/v1/passenger/shift/attendance", "passenger_session",
         body={"shiftId": "{{shift_id}}", "date": "{{start_date}}", "status": "absent"},
-        desc=("status absent or present, for a date the shift runs that has not started. The driver of that trip "
-              "and the owner are told, the other passengers can see it."),
+        desc=("status absent or present, for a date the shift runs that has not started, at most 90 days ahead. "
+              "The driver of that trip and the owner are told, the other passengers can see it."),
         examples=["Mark absent", "Mark absent again", "Mark absent on a day the shift does not run (refused)",
-                  "Mark absent on a shift you are not on (refused)", "Mark absent after the trip started (refused)"]),
+                  "Mark absent on a shift you are not on (refused)", "Mark absent after the trip started (refused)",
+                  "Mark absent 120 days ahead (refused)"]),
 
     req("Trip Attendance", "GET", "/api/v1/passenger/shift/attendance", "passenger2_session",
         query=[q("shift_id", "{{shift_id}}"), q("date", "{{start_date}}")],
@@ -786,8 +810,10 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
         body={"serviceId": "", "daysOfWeek": [1, 2, 3, 4, 5], "contactNumber": "+923001234567",
               "note": "A seat for my daughter", "locations": [at(*G11, "07:30"), at(*BLUE, "08:15")]},
         tests=save("shift_request_id", "r.data.requestId"),
-        desc="serviceId is optional, a request addressed to one service is shown only to its owner.",
-        examples=["Create shift request", "Create shift request for one service", "Shift request with one place (refused)"]),
+        desc=("serviceId is optional, a request addressed to one service is shown only to its owner, member or not. "
+              "A passenger keeps at most five requests open."),
+        examples=["Create shift request", "Create shift request for one service", "Shift request with one place (refused)",
+                  "A sixth open shift request (refused)", "Shift request from a place to itself (refused)"]),
 
     req("My Shift Requests", "GET", "/api/v1/passenger/shift/requests", "passenger3_session",
         query=[q("page", "1"), q("search", "", True), q("day_of_week", "", True),
@@ -936,15 +962,19 @@ rideshare = {"name": "8 · Ride Share", "item": [
         tests=save("driver_booking_id", "r.data.bookingId"),
         examples=["Driver books a seat for a phone caller", "Book a seat with a negative seat count (refused)"]),
     req("Driver's Bookings On A Ride", "GET", "/api/v1/driver/bookings", "owner_session",
-        query=[q("ride_id", "{{ride_id}}")], examples=["Driver's bookings on the ride"]),
+        query=[q("ride_id", "{{ride_id}}")],
+        desc="Only the driver of the ride sees its bookings; for anybody else the ride is not found.",
+        examples=["Driver's bookings on the ride", "Another driver reads the ride's bookings (refused)"]),
     req("Reserve (Confirm) A Booking", "GET", "/api/v1/driver/booking/reserve", "owner_session",
         query=[q("booking_id", "{{driver_booking_id}}")], examples=["Reserve (confirm) a booking"]),
     req("Passenger Books A Seat Directly", "POST", "/api/v1/passenger/seat/book", "open_token",
         body={"rideId": "{{ride_id}}", "name": "Direct Rider", "mobileNumber": "+923001112244",
               "seats": 1, "code": "{{ride_code}}"},
         desc=("The open-board equivalent: a rider with the ride's code books straight from the app, no phone "
-              "call needed. seats must be positive — zero or negative is refused."),
-        examples=["Passenger books a seat directly", "Passenger books a seat with a negative seat count (refused)"]),
+              "call needed. seats must be positive — zero or negative is refused. One booking per number per "
+              "ride: unbook it to change the seats."),
+        examples=["Passenger books a seat directly", "Passenger books a seat with a negative seat count (refused)",
+                  "The same number books the ride again (refused)"]),
     req("Rate The Driver", "POST", "/api/v1/driver/rate", "open_token",
         body={"driverId": "{{owner_id}}", "rideId": "{{ride_id}}", "mobileNumber": "+923001112244", "rating": 5},
         desc="Left after a ride. Public because the rider who is rating may not hold a driver session.",
@@ -967,29 +997,33 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
               "password": "Golang@12122", "gender": "male"},
         desc="A disposable account used only to demonstrate the self-service calls below.",
         examples=["Lifecycle driver · Register"]),
+    req("Unverified Account · Wrong Password (refused)", "POST", "/api/v1/user/login", "open_token",
+        body={"deviceId": "lc", "mobile": "+923400000008", "password": "Not@thePassword1"},
+        desc=("Signing in to an account still waiting on its code re-sends the code, but only once the password "
+              "is right; a wrong one is refused like any other and nothing is texted."),
+        examples=["Unverified account, wrong password (refused)"]),
     req("Resend OTP", "POST", "/api/v1/otp/resend", "open_token",
-        query=[q("mobile_number", "+923400000008"), q("otp_operation", "ACTIVATE_DRIVER")],
-        desc="Issues a fresh code for the same operation; the one from registration no longer verifies.",
+        query=[q("mobile_number", "+923400000008"), q("otp_operation", "ACTIVATE_ROLE_DRIVER")],
+        desc=("Issues a fresh code whenever something still waits on one: a role being activated, a forgotten "
+              "password or pin, or a password or pin change being confirmed. It works after the last code "
+              "expired or was guessed at too often. With nothing waiting, or for a number nobody has, it is "
+              "refused with the same message."),
         tests=save("lifecycle_otp", "r.data.tempOTP"), examples=["Resend OTP"]),
     req("Lifecycle Driver · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
-        body={"mobile": "+923400000008", "otp": "{{lifecycle_otp}}", "operation": "ACTIVATE_DRIVER"},
+        body={"mobile": "+923400000008", "otp": "{{lifecycle_otp}}", "operation": "ACTIVATE_ROLE_DRIVER"},
         examples=["Lifecycle driver · Verify OTP"]),
     req("Lifecycle Driver · Login", "POST", "/api/v1/user/login", "open_token",
         body={"deviceId": "lc", "mobile": "+923400000008", "password": "Golang@12122"},
         tests=save("lifecycle_driver_session", "r.data.sessionId"), examples=["Lifecycle driver · Login"]),
+    req("Resend Once Nothing Is Waiting (refused)", "POST", "/api/v1/otp/resend", "open_token",
+        query=[q("mobile_number", "+923400000008"), q("otp_operation", "ACTIVATE_ROLE_DRIVER")],
+        examples=["Resend once nothing is waiting (refused)"]),
+    req("Forgot Password · A Number Nobody Has", "GET", "/api/v1/user/password/forgot", "open_token",
+        query=[q("mobile_number", "+923499999999")],
+        desc="The same answer as for a registered number, so it cannot be used to find out who is registered. Nothing is sent.",
+        examples=["Forgot password for a number nobody has"]),
     req("Lifecycle Driver · Set Pin", "POST", "/api/v1/driver/pin", "lifecycle_driver_session",
         query=[q("pin", "151515")], examples=["Lifecycle driver · Set pin"]),
-
-    req("Driver · Forgot Password", "GET", "/api/v1/user/password/forgot", "open_token",
-        query=[q("mobile_number", "+923400000008")],
-        desc=("Always 200 whether or not the number is registered, so a caller can't probe for accounts by it. "
-              "Sends a confirmation OTP — nothing changes yet."),
-        tests=save("lifecycle_reset_otp", "r.data.tempOTP"), examples=["Driver · Forgot password"]),
-    req("Driver · Confirm The New Password", "POST", "/api/v1/otp/verify", "open_token",
-        body={"mobile": "+923400000008", "otp": "{{lifecycle_reset_otp}}",
-              "operation": "FORGOT_PASSWORD", "password": "Golang@12123"},
-        desc="The new password travels with this call — nothing was cached by Forgot Password above.",
-        examples=["Driver · Confirm the new password"]),
 
     req("Driver · Change Password, Wrong Current One", "POST", "/api/v1/user/password/reset",
         "lifecycle_driver_session",
@@ -997,13 +1031,18 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         desc="Authenticated, needs the current password. This one is wrong, so no OTP is even sent.",
         examples=["Driver · Change password, wrong current one (refused)"]),
     req("Driver · Change Password", "POST", "/api/v1/user/password/reset", "lifecycle_driver_session",
-        body={"oldPassword": "Golang@12123", "newPassword": "Golang@12124"},
+        body={"oldPassword": "Golang@12122", "newPassword": "Golang@12124"},
         desc="Correct current password: sends a confirmation OTP. The password is still the old one until it's verified.",
         tests=save("lifecycle_reset_otp", "r.data.tempOTP"), examples=["Driver · Change password"]),
     req("Driver · Confirm The Password Change", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000008", "otp": "{{lifecycle_reset_otp}}", "operation": "UPDATE_PASSWORD"},
-        desc="No password in the body this time — the new one was already cached by Change Password above.",
+        desc=("No password in the body this time — the new one was already cached by Change Password above. "
+              "The new password signs the account out, whoever held its session, so sign in again below."),
         examples=["Driver · Confirm the password change"]),
+    req("Lifecycle Driver · Sign In After The Password Change", "POST", "/api/v1/user/login", "open_token",
+        body={"deviceId": "lc", "mobile": "+923400000008", "password": "Golang@12124"},
+        tests=save("lifecycle_driver_session", "r.data.sessionId"),
+        examples=["Driver · Sign in after the password change"]),
 
     req("Driver · Forgot Pin", "GET", "/api/v1/driver/pin/forgot", "open_token",
         query=[q("mobile_number", "+923400000008")],
@@ -1038,7 +1077,9 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
     req("Lifecycle Passenger · Register", "POST", "/api/v1/user/register/passenger", "open_token",
         body={"deviceId": "lcp", "mobile": "+923400000009", "name": "Lifecycle Passenger",
               "gender": "female", "password": "Golang@12122"},
-        tests=save("lifecycle_passenger_otp", "r.data.tempOTP"), examples=["Lifecycle passenger · Register"]),
+        tests=save("lifecycle_passenger_otp", "r.data.tempOTP"),
+        desc="Names are trimmed and their spaces collapsed first, so a name made only of spaces is refused.",
+        examples=["Lifecycle passenger · Register", "Register with a name made of spaces (refused)"]),
     req("Lifecycle Passenger · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_otp}}", "operation": "ACTIVATE_ROLE_PASSENGER"},
         examples=["Lifecycle passenger · Verify OTP"]),
@@ -1053,6 +1094,24 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_reset_otp}}",
               "operation": "UPDATE_PASSWORD"},
         examples=["Passenger · Confirm the password change"]),
+    req("Lifecycle Passenger · Sign In After The Password Change", "POST", "/api/v1/user/login", "open_token",
+        body={"deviceId": "lcp", "mobile": "+923400000009", "password": "Golang@12123"},
+        tests=save("lifecycle_passenger_session", "r.data.sessionId"),
+        examples=["Passenger · Sign in after the password change"]),
+    req("Passenger · Forgot Password", "GET", "/api/v1/user/password/forgot", "open_token",
+        query=[q("mobile_number", "+923400000009")],
+        desc=("Always 200 whether or not the number is registered. Sends a confirmation OTP — nothing changes yet. "
+              "Shown on the passenger because a number is sent at most five codes an hour."),
+        tests=save("lifecycle_passenger_reset_otp", "r.data.tempOTP"), examples=["Passenger · Forgot password"]),
+    req("Passenger · Confirm The New Password", "POST", "/api/v1/otp/verify", "open_token",
+        body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_reset_otp}}",
+              "operation": "FORGOT_PASSWORD", "password": "Golang@12125"},
+        desc="The new password travels with this call. Like a change, it signs the account out everywhere.",
+        examples=["Passenger · Confirm the new password", "Passenger · The session from before the reset (refused)"]),
+    req("Lifecycle Passenger · Sign In With The New Password", "POST", "/api/v1/user/login", "open_token",
+        body={"deviceId": "lcp", "mobile": "+923400000009", "password": "Golang@12125"},
+        tests=save("lifecycle_passenger_session", "r.data.sessionId"),
+        examples=["Passenger · Sign in with the new password"]),
     req("Passenger · Give Up Riding", "DELETE", "/api/v1/passenger/delete", "lifecycle_passenger_session",
         desc=("Gives up the passenger role and everything that hung off it. The account itself only goes "
               "when this was the last role it held, so somebody who also drives keeps it."),

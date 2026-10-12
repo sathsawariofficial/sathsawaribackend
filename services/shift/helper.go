@@ -121,6 +121,16 @@ func detailsWindow(details postgress.ShiftDetails) database.ShiftWindow {
 	}
 }
 
+// refuseNeverRuns refuses a schedule none of whose days fall between its start and end
+// date: Saturdays only, from a Monday to the Tuesday after, is a shift with no trips.
+func refuseNeverRuns(window database.ShiftWindow) error {
+	if _, runs := database.FirstSharedDate(window, window); !runs {
+		return utils.Refuse(constants.Shift_Never_Runs)
+	}
+
+	return nil
+}
+
 func sameDays(a, b pq.Int64Array) bool {
 	if len(a) != len(b) {
 		return false
@@ -475,6 +485,10 @@ func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateS
 			EndTime:    request.Locations[len(request.Locations)-1].Time,
 		}
 
+		if e = refuseNeverRuns(window); e != nil {
+			return e
+		}
+
 		if e = refuseDriverAsPassenger(tx, request.DriverId, passengerIds); e != nil {
 			return e
 		}
@@ -614,24 +628,19 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 			return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, "end date, it cannot be before the start date"))
 		}
 
+		if e = refuseNeverRuns(windowOf(updated)); e != nil {
+			return e
+		}
+
 		newLocations := locations
+		var restops map[string]int
 		if request.Locations != nil {
-			waiting := map[int]int{}
-			lowest := 0
-			for _, passenger := range passengers {
-				if passenger.LocationSequence > len(request.Locations) {
-					waiting[passenger.LocationSequence]++
-					if lowest == 0 || passenger.LocationSequence < lowest {
-						lowest = passenger.LocationSequence
-					}
-				}
-			}
-
-			if lowest > 0 {
-				return utils.Refuse(fmt.Sprintf(constants.Passenger_Stop_Missing, waiting[lowest], lowest))
-			}
-
 			newLocations = buildLocations(shift.ID, request.Locations)
+
+			if restops, e = followStops(passengers, locations, newLocations); e != nil {
+				return e
+			}
+
 			updated.StartTime = newLocations[0].Time
 			updated.EndTime = newLocations[len(newLocations)-1].Time
 		}
@@ -734,6 +743,16 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 			if e = tx.Create(&newLocations).Error; e != nil {
 				return e
 			}
+
+			if e = moveToStops(tx, shift.ID, restops); e != nil {
+				return e
+			}
+
+			for index := range passengers {
+				if sequence, moved := restops[passengers[index].PassengerID]; moved {
+					passengers[index].LocationSequence = sequence
+				}
+			}
 		}
 
 		if e = syncUpcomingOccurrences(tx, updated, newLocations, service, driver, vehicle); e != nil {
@@ -754,6 +773,92 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 	logger.LogInfo("Response returned from updateShift", sessionId)
 
 	return
+}
+
+// followStops works out where each passenger boards on a new route. A passenger keeps
+// their place, not their stop number: whoever boarded at DHA still boards at DHA when a
+// stop before it is added or taken away. A place a route visits more than once is
+// matched visit for visit. A passenger whose place the new route no longer visits
+// refuses the edit, the owner moves them first. It returns the passengers whose stop
+// number changes, with the new one.
+func followStops(passengers []postgress.ShiftPassenger, before, after []postgress.ShiftLocation) (map[string]int, error) {
+	visit := func(route []postgress.ShiftLocation, sequence int) (string, int) {
+		place, nth := "", 0
+		for _, stop := range route {
+			if stop.Sequence == sequence {
+				place = utils.NormalizePlace(stop.Location)
+			}
+		}
+		for _, stop := range route {
+			if stop.Sequence <= sequence && utils.NormalizePlace(stop.Location) == place {
+				nth++
+			}
+		}
+		return place, nth
+	}
+
+	restops := map[string]int{}
+	dropped := map[string]int{}
+	var droppedOrder []string
+
+	for _, passenger := range passengers {
+		place, nth := visit(before, passenger.LocationSequence)
+
+		found := 0
+		for _, stop := range after {
+			if utils.NormalizePlace(stop.Location) == place {
+				if nth--; nth == 0 {
+					found = stop.Sequence
+					break
+				}
+			}
+		}
+
+		if found == 0 {
+			name := locationBySequence(before, passenger.LocationSequence).Location
+			if dropped[name] == 0 {
+				droppedOrder = append(droppedOrder, name)
+			}
+			dropped[name]++
+			continue
+		}
+
+		if found != passenger.LocationSequence {
+			restops[passenger.PassengerID] = found
+		}
+	}
+
+	if len(droppedOrder) > 0 {
+		name := droppedOrder[0]
+		return nil, utils.Refuse(fmt.Sprintf(constants.Passenger_Stop_Dropped, dropped[name], name))
+	}
+
+	return restops, nil
+}
+
+// moveToStops writes the new stop numbers onto the passengers and onto their trips
+// still to come, so the trips pick up the stop's place and time from the new route.
+func moveToStops(tx *gorm.DB, shiftId string, restops map[string]int) error {
+	now := time.Now()
+	nowMinute := database.BusinessNowMinute()
+
+	for passengerId, sequence := range restops {
+		if err := tx.Model(&postgress.ShiftPassenger{}).
+			Where("shift_id = ? AND passenger_id = ? AND status = ?", shiftId, passengerId, constants.Shift_Passenger_Active).
+			Updates(map[string]interface{}{"location_sequence": sequence, "updated_at": now}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Exec(`
+			UPDATE shift_attendances SET location_sequence = ?, updated_at = ?
+			WHERE shift_id = ? AND passenger_id = ?
+			  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND starts_at > ?)
+		`, sequence, now, shiftId, passengerId, shiftId, nowMinute).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // syncUpcomingOccurrences brings the trips still ahead in line with an edited shift.
@@ -1179,6 +1284,9 @@ const shiftColumns = `
 	shifts.driver_id,
 	COALESCE(drivers.name, '') AS driver_name,
 	COALESCE(drivers.mobile, '') AS driver_mobile,
+	(COALESCE(drivers.status, '') <> 'active' OR NOT EXISTS (
+		SELECT 1 FROM user_roles WHERE user_roles.user_id = shifts.driver_id AND user_roles.role = 'driver' AND user_roles.status = 'active'
+	)) AS driver_suspended,
 	shifts.vehicle_id,
 	COALESCE(vehicles.vehicle_number, '') AS vehicle_number,
 	COALESCE(vehicles.vehicle_info, '') AS vehicle_info,
@@ -1262,7 +1370,7 @@ func applyShiftListFilter(query *gorm.DB, filter shiftListFilter) *gorm.DB {
 	}
 
 	if !utils.IsStringEmpty(filter.Search) {
-		term := "%" + filter.Search + "%"
+		term := utils.LikeTerm(filter.Search)
 		query = query.Where(`(
 			shifts.name ILIKE ?
 			OR vehicles.vehicle_number ILIKE ?
@@ -1676,6 +1784,10 @@ func markAttendance(orgCtx *gin.Context, sessionId, passengerId string, request 
 			return utils.Refuse(constants.Occurrence_Started)
 		}
 
+		if request.Date > database.AddDays(database.BusinessToday(), constants.Attendance_Horizon_Days) {
+			return utils.Refuse(fmt.Sprintf(constants.Attendance_Too_Far_Ahead, constants.Attendance_Horizon_Days))
+		}
+
 		if e := database.MaterializeOccurrences(tx, request.Date, request.Date, shift.ID); e != nil {
 			return e
 		}
@@ -1821,6 +1933,21 @@ func createShiftRequest(orgCtx *gin.Context, sessionId, passengerId string, requ
 			}
 		}
 
+		// a passenger keeps a handful of requests on the board, not a flood of them;
+		// the lock settles requests posted at the same moment one after the other
+		if e := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "shift:request:"+passengerId).Error; e != nil {
+			return e
+		}
+
+		var open int64
+		if e := tx.Model(&postgress.ShiftRequest{}).Where("passenger_id = ?", passengerId).Count(&open).Error; e != nil {
+			return e
+		}
+
+		if open >= constants.Shift_Requests_Max_Open {
+			return utils.Refuse(fmt.Sprintf(constants.Shift_Requests_Limit, constants.Shift_Requests_Max_Open))
+		}
+
 		points := utils.RoutePoints(request.Locations)
 
 		row := postgress.ShiftRequest{
@@ -1883,7 +2010,7 @@ func getShiftRequests(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, filter
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shift_requests.service_id"))
 
 	if !utils.IsStringEmpty(filter.Search) {
-		term := "%" + filter.Search + "%"
+		term := utils.LikeTerm(filter.Search)
 		query = query.Where(`(
 			shift_requests.start_location ILIKE ?
 			OR shift_requests.end_location ILIKE ?

@@ -303,6 +303,18 @@ func GetShiftHistoryHandler(ctx *gin.Context) {
 	logger.LogInfo("Request received in GetShiftHistoryHandler", sessionId)
 
 	ownerId := ctx.GetString(constants.User_KEY)
+	serviceId := ctx.DefaultQuery(constants.Service_Key, "")
+
+	if !utils.IsStringEmpty(serviceId) {
+		if err := ValidateId(serviceId, "service id"); err != nil {
+			logger.LogError(sessionId, "validation error: "+err.Error())
+			ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+				Code:    http.StatusBadRequest,
+				Message: err.Error(),
+			})
+			return
+		}
+	}
 
 	page, err := utils.GetPageNumber(ctx)
 	if err != nil {
@@ -314,7 +326,7 @@ func GetShiftHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetShiftHistory(ctx, sessionId, ownerId, page)
+	resp, err := GetShiftHistory(ctx, sessionId, ownerId, serviceId, page)
 	if err != nil {
 		logger.LogError(sessionId, "get shift history error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -336,6 +348,18 @@ func GetPassengerHistoryHandler(ctx *gin.Context) {
 
 	ownerId := ctx.GetString(constants.User_KEY)
 	passengerId := ctx.DefaultQuery(constants.Passenger_Key, "")
+	serviceId := ctx.DefaultQuery(constants.Service_Key, "")
+
+	if !utils.IsStringEmpty(serviceId) {
+		if err := ValidateId(serviceId, "service id"); err != nil {
+			logger.LogError(sessionId, "validation error: "+err.Error())
+			ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+				Code:    http.StatusBadRequest,
+				Message: err.Error(),
+			})
+			return
+		}
+	}
 
 	if !utils.IsStringEmpty(passengerId) {
 		if err := ValidateId(passengerId, "passenger id"); err != nil {
@@ -358,7 +382,7 @@ func GetPassengerHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetPassengerHistory(ctx, sessionId, ownerId, passengerId, page)
+	resp, err := GetPassengerHistory(ctx, sessionId, ownerId, serviceId, passengerId, page)
 	if err != nil {
 		logger.LogError(sessionId, "get passenger history error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -380,6 +404,18 @@ func GetOccurrencesHandler(ctx *gin.Context) {
 
 	userId := ctx.GetString(constants.User_KEY)
 	shiftId := ctx.DefaultQuery(constants.Shift_Key, "")
+	serviceId := ctx.DefaultQuery(constants.Service_Key, "")
+
+	if !utils.IsStringEmpty(serviceId) {
+		if err := ValidateId(serviceId, "service id"); err != nil {
+			logger.LogError(sessionId, "validation error: "+err.Error())
+			ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+				Code:    http.StatusBadRequest,
+				Message: err.Error(),
+			})
+			return
+		}
+	}
 
 	if !utils.IsStringEmpty(shiftId) {
 		if err := ValidateId(shiftId, "shift id"); err != nil {
@@ -402,7 +438,7 @@ func GetOccurrencesHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetOccurrences(ctx, sessionId, userId, shiftId, page)
+	resp, err := GetOccurrences(ctx, sessionId, userId, serviceId, shiftId, page)
 	if err != nil {
 		logger.LogError(sessionId, "get trips error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{

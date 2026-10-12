@@ -58,3 +58,9 @@ func GetCounter(rdb *redis.Client, key string) (count int64, err error) {
 
 	return
 }
+
+// KeyExists says whether a key is still alive.
+func KeyExists(rdb *redis.Client, key string) (bool, error) {
+	n, err := rdb.Exists(key).Result()
+	return n > 0, err
+}

@@ -242,10 +242,10 @@ func GetPassengerShifts(ctx *gin.Context, sessionId, passengerId string, filter 
 }
 
 // GetShiftHistory lists every shift the owner's service ever ran, deleted ones included.
-func GetShiftHistory(ctx *gin.Context, sessionId, ownerId string, page int) (resp ShiftHistoryResponse, err error) {
+func GetShiftHistory(ctx *gin.Context, sessionId, ownerId, serviceId string, page int) (resp ShiftHistoryResponse, err error) {
 	logger.LogInfo("Request received in GetShiftHistory", sessionId)
 
-	service, err := database.GetActiveServiceByOwner(ctx, ownerId)
+	service, err := database.GetHistoryServiceByOwner(ctx, ownerId, serviceId)
 	if err != nil {
 		err = ownerError(sessionId, err)
 		return
@@ -267,10 +267,10 @@ func GetShiftHistory(ctx *gin.Context, sessionId, ownerId string, page int) (res
 
 // GetPassengerHistory lists who travelled on the owner's shifts, when they joined the
 // service, when they were put on and taken off each shift and how often they travelled.
-func GetPassengerHistory(ctx *gin.Context, sessionId, ownerId, passengerId string, page int) (resp PassengerHistoryResponse, err error) {
+func GetPassengerHistory(ctx *gin.Context, sessionId, ownerId, serviceId, passengerId string, page int) (resp PassengerHistoryResponse, err error) {
 	logger.LogInfo("Request received in GetPassengerHistory", sessionId)
 
-	service, err := database.GetActiveServiceByOwner(ctx, ownerId)
+	service, err := database.GetHistoryServiceByOwner(ctx, ownerId, serviceId)
 	if err != nil {
 		err = ownerError(sessionId, err)
 		return
@@ -292,12 +292,23 @@ func GetPassengerHistory(ctx *gin.Context, sessionId, ownerId, passengerId strin
 
 // GetOccurrences lists trips with their attendance counted. An owner sees every trip
 // of their service, a driver the trips they drove.
-func GetOccurrences(ctx *gin.Context, sessionId, userId, shiftId string, page int) (resp OccurrencesResponse, err error) {
+func GetOccurrences(ctx *gin.Context, sessionId, userId, serviceId, shiftId string, page int) (resp OccurrencesResponse, err error) {
 	logger.LogInfo("Request received in GetOccurrences", sessionId)
 
 	scopeColumn, scopeValue := "driver_id", userId
 
-	service, e := database.GetActiveServiceByOwner(ctx, userId)
+	// a service id reads the trips of a service the caller owns or owned, a disabled
+	// one included; without one it is their active service or the trips they drove
+	var service postgress.PickDropService
+	var e error
+	if serviceId != "" {
+		if service, e = database.GetHistoryServiceByOwner(ctx, userId, serviceId); e != nil {
+			err = ownerError(sessionId, e)
+			return
+		}
+	} else {
+		service, e = database.GetActiveServiceByOwner(ctx, userId)
+	}
 	if e == nil {
 		scopeColumn, scopeValue = "service_id", service.ID
 	} else if !isNotFound(e) {

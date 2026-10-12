@@ -72,6 +72,11 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (s
 		return bookingId, fmt.Errorf("invalid ride code, ride not found, or insufficient seats available")
 	}
 
+	if err := database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
+		tx.Rollback()
+		return bookingId, err
+	}
+
 	bookingId = fmt.Sprintf("SS-%s", database.GenerateUUID())
 	if err := tx.Create(&postgress.RideBooking{
 		ID:           database.GenerateUUID(),
@@ -142,10 +147,10 @@ func getFilterAndPaginateRideRequests(
 
 	// 4. Apply conditional location filters (ILIKE)
 	if startLoc = strings.TrimSpace(startLoc); startLoc != "" {
-		query = query.Where("start_location ILIKE ?", "%"+startLoc+"%")
+		query = query.Where("start_location ILIKE ?", utils.LikeTerm(startLoc))
 	}
 	if endLoc = strings.TrimSpace(endLoc); endLoc != "" {
-		query = query.Where("end_location ILIKE ?", "%"+endLoc+"%")
+		query = query.Where("end_location ILIKE ?", utils.LikeTerm(endLoc))
 	}
 
 	// 5. Apply conditional date/time filters

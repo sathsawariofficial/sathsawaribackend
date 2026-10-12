@@ -88,16 +88,18 @@ type ShiftPassengerDetail struct {
 }
 
 type ShiftSummary struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	ServiceId     string `json:"serviceId"`
-	ServiceName   string `json:"serviceName"`
-	DriverId      string `json:"driverId"`
-	DriverName    string `json:"driverName"`
-	DriverMobile  string `json:"driverMobile"`
-	VehicleId     string `json:"vehicleId"`
-	VehicleNumber string `json:"vehicleNumber"`
-	VehicleInfo   string `json:"vehicleInfo"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ServiceId    string `json:"serviceId"`
+	ServiceName  string `json:"serviceName"`
+	DriverId     string `json:"driverId"`
+	DriverName   string `json:"driverName"`
+	DriverMobile string `json:"driverMobile"`
+	// the driver was suspended or switched driving off, the owner assigns another one
+	DriverSuspended bool   `json:"driverSuspended"`
+	VehicleId       string `json:"vehicleId"`
+	VehicleNumber   string `json:"vehicleNumber"`
+	VehicleInfo     string `json:"vehicleInfo"`
 	// the driver who brought the vehicle, a member who joined with vehicles only is
 	// never the driver of their own vehicle's shift
 	VehicleOwnerId   string    `json:"vehicleOwnerId"`

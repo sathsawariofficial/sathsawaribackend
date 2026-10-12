@@ -253,13 +253,7 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 		startTime = "" // Don't bind the startTime in the query
 	}
 
-	// Default each location parameter to a wildcard if it's empty
-	if startLoc == "" {
-		startLoc = "%"
-	}
-	if endLoc == "" {
-		endLoc = "%"
-	}
+	// an empty location matches every ride, utils.LikeTerm("") is a bare contains
 
 	var cancel context.CancelFunc
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
@@ -293,7 +287,7 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
 		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
-		Where("rides.start_location ILIKE ? AND rides.end_location ILIKE ?", "%"+startLoc+"%", "%"+endLoc+"%").
+		Where("rides.start_location ILIKE ? AND rides.end_location ILIKE ?", utils.LikeTerm(startLoc), utils.LikeTerm(endLoc)).
 		Where("drivers.id = ?", driverId)
 
 	if strings.EqualFold(status, constants.Ride_Status_Active) {
@@ -412,8 +406,8 @@ func getFilteredRides(
 		// Evaluates Trigram index on strings and GIN index on route arrays concurrently
 		query = query.Where(
 			"ride_searches.start_location ILIKE ? OR ride_searches.end_location ILIKE ? OR ride_searches.route_points @> ?",
-			"%"+cleanSearch+"%",
-			"%"+cleanSearch+"%",
+			utils.LikeTerm(cleanSearch),
+			utils.LikeTerm(cleanSearch),
 			pq.Array([]string{normalizedSearch}),
 		)
 	}

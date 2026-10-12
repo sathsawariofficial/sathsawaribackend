@@ -6,6 +6,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"strings"
@@ -86,40 +87,70 @@ func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp
 	// the number, not the role: an otp is resent for whatever operation is pending,
 	// and the person waiting on it may be registering to ride rather than to drive
 	user, err := database.GetUserByMobile(ctx, mobileNumber)
-	if err != nil {
-		logger.LogError(sessionId, "get user error: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
-	if user.Mobile == nil {
-		logger.LogError(sessionId, "account has no mobile number")
-		err = errors.New(constants.Unknown_Error)
+	if err != nil || user.Mobile == nil {
+		logger.LogError(sessionId, fmt.Sprintf("no account to resend to: %v", err))
+		err = errors.New(constants.Nothing_Waiting_On_OTP)
 		return
 	}
 
-	key := fmt.Sprintf("%s:%s", *user.Mobile, operation)
-	otp, err = utils.GetOTP(ctx, sessionId, key)
+	waiting, err := waitingOnOTP(ctx, user, operation)
 	if err != nil {
-		logger.LogError(sessionId, "failed to send otp: "+err.Error())
+		logger.LogError(sessionId, "resend check error: "+err.Error())
 		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		return
 	}
-	if !utils.IsStringEmpty(otp) {
-		// send otp
-		otp, err = utils.SendOTP(ctx, sessionId, *user.Mobile, operation)
-		if err != nil {
-			logger.LogError(sessionId, "failed to send otp: "+err.Error())
-			if !errors.Is(err, utils.ErrTooManyAttempts) {
-				err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
-			}
-			return
+	if !waiting {
+		logger.LogError(sessionId, "nothing waiting on "+operation+" for "+*user.Mobile)
+		err = errors.New(constants.Nothing_Waiting_On_OTP)
+		return
+	}
+
+	// a fresh code, whether or not the last one is still alive: one that expired or
+	// was guessed at too often is exactly when somebody asks for another
+	otp, err = utils.SendOTP(ctx, sessionId, *user.Mobile, operation)
+	if err != nil {
+		logger.LogError(sessionId, "failed to send otp: "+err.Error())
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		}
+		return
 	}
 
 	logger.LogInfo("Response returned from ResendOTP", sessionId)
 	logger.LogDebug2("Response returned from ResendOTP", sessionId, otp)
 
 	return
+}
+
+// waitingOnOTP says whether something is still waiting for a code of this operation.
+// Activating a role waits while the role is pending, a forgotten password or pin waits
+// for nothing (the new one comes with the code), a change of password or pin waits
+// while the change is still held. Anything else only waits while its code is alive.
+func waitingOnOTP(ctx *gin.Context, user postgress.User, operation string) (bool, error) {
+	if role, ok := activationRole(operation); ok {
+		roles, err := database.GetUserRoles(ctx, user.ID)
+		if err != nil {
+			return false, err
+		}
+		for _, held := range roles {
+			if held.Role == role && held.Status == constants.Status_PendingApproval {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+
+	switch operation {
+	case constants.FORGOT_PASSWORD_OPERATION:
+		return user.Status == constants.Status_Active, nil
+	case constants.FORGOT_PIN_OPERATION:
+		_, err := utils.GetDriver(ctx, *user.Mobile)
+		return err == nil, nil
+	case constants.UPDATE_PASSWORD_OPERATION, constants.UPDATE_PIN_OPERATION:
+		return redis.KeyExists(database.DatabaseConn.RedisConn, utils.PendingKey(*user.Mobile, operation))
+	}
+
+	return redis.KeyExists(database.DatabaseConn.RedisConn, fmt.Sprintf("%s:%s", *user.Mobile, operation))
 }
 
 // activationRole reads the role out of an ACTIVATE_ROLE_<ROLE> otp operation.

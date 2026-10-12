@@ -5,6 +5,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 )
 
 func ValidateSMSFCM(request *SMSFCMRequest) error {
@@ -21,6 +22,9 @@ func ValidateSMSFCM(request *SMSFCMRequest) error {
 
 func ValidateApproch(sessionId string, request *ApprochRequest) error {
 	logger.LogInfo("Request received in ValidateApproch", sessionId)
+
+	request.Name = utils.CleanName(request.Name)
+	request.Message = strings.TrimSpace(request.Message)
 
 	var errMessage string
 	if utils.IsStringEmptyWithKey(request.Name, "Name", &errMessage) ||

@@ -127,6 +127,14 @@ IDENTITY — one account per person, however many things they do here:
   value waiting on an otp is stored under utils.PendingKey, never under the code.
   Login failures are counted with utils.LoginLocked / RecordLoginFailure, and a
   rate limit answers 429 through utils.ErrorStatus.
+- The password is checked before anything is texted, even for an account still
+  waiting on its code. Every place a password is written calls
+  utils.EndUserSessions afterwards, so a change or reset signs the account out.
+  Anything that answers about a number (forgot password, resend) answers the same
+  for a number nobody has.
+- SMS goes through Telenor first (pkgs/integrations/telenor, on when its url,
+  msisdn and password are set), then the older provider. local_sms_service routes
+  codes to the partner device instead and must be on for any local or test run.
 - Sub accounts (a parent's managed children) are users with account_type child and
   a parent_id, never signed into. A parent acts as one through the X-Sub-Account
   header, handled by middleware.ActingAs, which swaps the user id for the sub
@@ -160,6 +168,15 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   in sorted order, before checking, and only trips still to come count.
 - Times are PKT (database.BusinessNow). Dates YYYY-MM-DD, clock times HH:MM,
   days of week ISO 1 (Monday) to 7 (Sunday).
+
+INPUT:
+- Names of people go through utils.CleanName, plates through
+  utils.NormalizeVehicleNumber (upper case), service names are unique among live
+  services ignoring case and spacing. A user search reaches LIKE/ILIKE only through
+  utils.LikeTerm, so %, _ and \ are matched literally.
+- A route never has the same place twice in a row (utils.RefuseRepeatedStop), a
+  shift has to have at least one date it runs, and when a route changes passengers
+  keep their place, not their stop number.
 
 PERFORMANCE:
 - No N+1 queries. One joined query or one IN (...) query, never one per item.

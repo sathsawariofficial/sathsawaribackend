@@ -112,7 +112,6 @@ const (
 	Rating_Not_Travelled         = "Only a passenger who travelled on this trip can rate its driver"
 	Rating_Driver_Gone           = "The driver of this trip is no longer available to be rated"
 	Shift_In_The_Past            = "A shift cannot start in the past"
-	Passenger_Stop_Missing       = "%d passenger(s) are waiting at stop %d, move them before shortening the route"
 	Shift_Not_Active             = "This shift is %s and can no longer be changed"
 	Passenger_Not_On_Shift       = "Passenger %s is not on this shift"
 	Passenger_Already_On         = "%s is already on this shift"
@@ -318,6 +317,12 @@ const (
 	Shift_Reminder_Minutes          = 15
 	Occurrence_Backfill_Days        = 1
 	Occurrence_Horizon_Days         = 1
+	// how far ahead a passenger can say they will or will not travel. Marking a date
+	// writes that trip, so it is kept to a season rather than to any date at all.
+	Attendance_Horizon_Days = 90
+	Shift_Requests_Max_Open = 5
+	Past_Services_Listed    = 20
+	Rejoin_Cooldown_Days    = 7
 )
 
 const (
@@ -479,6 +484,8 @@ const (
 	Removal_Reason_Removed_Service = "removed_from_service"
 	Removal_Reason_Shift_Deleted   = "shift_deleted"
 	Removal_Reason_Account_Deleted = "account_deleted"
+	Removal_Reason_Suspended       = "suspended"
+	Removal_Reason_Stopped_Riding  = "stopped_riding"
 
 	Occurrence_Status_Scheduled = "scheduled"
 	Occurrence_Status_Completed = "completed"
@@ -565,4 +572,22 @@ const (
 	FCM_Max_Len                   = 512
 
 	DisplayDateTimeLayout = "02 Jan 03:04 PM"
+)
+
+// refusals added by the 2026-10-12 end to end pass
+const (
+	Ride_Already_Booked_By_Number                  = "This number already holds a booking on this ride, unbook it first to change the seats"
+	Ride_Not_Yours                                 = "Ride not found"
+	Vehicle_Number_Taken                           = "Vehicle number %s is already registered"
+	Service_Name_Taken                             = "A Pick & Drop service named %s already exists, choose another name"
+	Repeated_Stop                                  = "location %d is the same place as location %d, a route has to go somewhere"
+	Shift_Never_Runs                               = "None of the shift's days fall between its start and end date, so it would never run"
+	Passenger_Stop_Dropped                         = "%d passenger(s) board at %s, which the new route no longer stops at, move them to another stop first"
+	Attendance_Too_Far_Ahead                       = "Attendance can be marked at most %d days ahead"
+	Shift_Requests_Limit                           = "You can keep at most %d shift requests open, delete one first"
+	NOTIFICATION_MESSAGE_SHIFT_PASSENGER_SUSPENDED = "%s was suspended by SathSawari and has been taken off the shift %s"
+	NOTIFICATION_MESSAGE_SHIFT_DRIVER_SUSPENDED    = "%s, who drives the shift %s, was suspended by SathSawari, assign another driver"
+	NOTIFICATION_MESSAGE_SHIFT_PASSENGER_STOPPED   = "%s switched riding off and has been taken off the shift %s"
+	Rejoin_Cooldown                                = "Your last request to this service was %s, you can ask again from %s"
+	Nothing_Waiting_On_OTP                         = "Nothing is waiting on a code for this number, start again"
 )

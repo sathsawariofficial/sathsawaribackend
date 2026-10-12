@@ -306,6 +306,8 @@ check("H1 and does nothing until the otp is confirmed", st != 200, (st, r))
 st, r = call("POST", "/otp/verify", OPEN_TOKEN,
              {"mobile": n, "otp": otp, "operation": "UPDATE_PASSWORD"})
 check("H1 confirming it works", st == 200, (st, r))
+st, _ = call("GET", "/user/info", tok_n)
+check("H1 and it signs out the session held before the change", st == 401, st)
 st, r = login(n, password="Golang@99999")
 check("H2 the new password signs them in", st == 200, (st, r))
 check("H2 for BOTH roles, because a person has one password",

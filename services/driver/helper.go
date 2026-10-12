@@ -551,6 +551,11 @@ func bookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSeatR
 		return uuid, fmt.Errorf("ride not found or insufficient seats available")
 	}
 
+	if err := database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
+		tx.Rollback()
+		return uuid, err
+	}
+
 	uuid = fmt.Sprintf("SS-%s", database.GenerateUUID())
 	if err := tx.Create(&postgress.RideBooking{
 		ID:           database.GenerateUUID(),
@@ -619,17 +624,26 @@ func unBookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSea
 	return tx.Commit().Error
 }
 
-func getBookedSeatsByRideID(orgCtx *gin.Context, rideID string) ([]postgress.RideBooking, error) {
+func getBookedSeatsByRideID(orgCtx *gin.Context, driverID, rideID string) ([]postgress.RideBooking, error) {
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
 		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
 	)
 	defer cancel()
 
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var owned int64
+	if err := db.Model(&postgress.Ride{}).Where("id = ? AND driver_id = ?", rideID, driverID).Count(&owned).Error; err != nil {
+		return nil, err
+	}
+	if owned == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+
 	var bookings []postgress.RideBooking
 
-	err := database.DatabaseConn.Postgres.
-		WithContext(ctx).
+	err := db.
 		Model(&postgress.RideBooking{}).
 		Where("ride_id = ?", rideID).
 		Order("name ASC").
@@ -751,4 +765,20 @@ func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings [
 		Find(&ratings).Error
 
 	return
+}
+
+// refuseTakenPlate refuses a plate another live vehicle already has. The unique index
+// still guards an exact repeat that races past this check.
+func refuseTakenPlate(ctx *gin.Context, sessionId, number, exceptId string) error {
+	taken, err := database.VehicleNumberTaken(ctx, number, exceptId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+	}
+
+	if taken {
+		return fmt.Errorf(constants.Vehicle_Number_Taken, number)
+	}
+
+	return nil
 }

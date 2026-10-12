@@ -241,11 +241,14 @@ func UpdatePassengerStatus(ctx *gin.Context, sessionId, adminId, passengerId, st
 		return
 	}
 
-	if err = updatePassengerStatus(ctx, sessionId, passengerId, status, adminId); err != nil {
+	notices, err := updatePassengerStatus(ctx, sessionId, passengerId, status, adminId)
+	if err != nil {
 		logger.LogError(sessionId, "failed to update the passenger error: "+err.Error())
 		err = fmt.Errorf(constants.Update_Failed, "passenger")
 		return
 	}
+
+	utils.SendOwnerNotices(ctx, sessionId, notices)
 
 	logger.LogInfo("Response returned from UpdatePassengerStatus", sessionId)
 
@@ -285,11 +288,14 @@ func UpdateDriverStatus(ctx *gin.Context, sessionId, adminId, driverId, status s
 		return
 	}
 
-	if err = updateDriverStatus(ctx, sessionId, driverId, status, adminId); err != nil {
+	notices, err := updateDriverStatus(ctx, sessionId, driverId, status, adminId)
+	if err != nil {
 		logger.LogError(sessionId, "failed to update the driver error: "+err.Error())
 		err = fmt.Errorf(constants.Update_Failed, "driver")
 		return
 	}
+
+	utils.SendOwnerNotices(ctx, sessionId, notices)
 
 	logger.LogInfo("Response returned from UpdateDriverStatus", sessionId)
 

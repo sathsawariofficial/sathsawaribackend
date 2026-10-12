@@ -87,3 +87,13 @@ type PlaceAlertRecipient struct {
 	SettingId string
 	FCM       string
 }
+
+// OwnerNotice is what the owner of a service is told about somebody on one of its
+// shifts, built inside a transaction and sent once it commits.
+type OwnerNotice struct {
+	OwnerId string
+	Type    string
+	Title   string
+	Message string
+	Data    map[string]string
+}

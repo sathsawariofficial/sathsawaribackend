@@ -29,7 +29,7 @@ func BookSeatHandler(ctx *gin.Context) {
 
 	logger.LogDebug2("Response received in BookSeatHandler", sessionId, request)
 
-	err := ValidateBookSeat(sessionId, request)
+	err := ValidateBookSeat(sessionId, &request)
 	if err != nil {
 		logger.LogError(sessionId, "validation error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{

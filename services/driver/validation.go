@@ -17,6 +17,7 @@ func ValidatePin(pin string) error {
 }
 
 func ValidateVehicleRegistration(request *VehicleRegistrationRequest) error {
+	request.VehicleNumber = utils.NormalizeVehicleNumber(request.VehicleNumber)
 	vehicleNumberLen := len(request.VehicleNumber)
 	vehicleInfoLen := len(request.VehicleInfo)
 
@@ -51,6 +52,7 @@ func validateSeatCount(numberOfSeats int) error {
 }
 
 func ValidateVehicleUpdate(request *VehicleUpdateRequest) error {
+	request.VehicleNumber = utils.NormalizeVehicleNumber(request.VehicleNumber)
 	vehicleNumberLen := len(request.VehicleNumber)
 	vehicleInfoLen := len(request.VehicleInfo)
 
@@ -133,13 +135,14 @@ func ValidateForgotPin(mobileNumber string) error {
 	return nil
 }
 
-func ValidateBookSeat(sessionId string, request BookSeatRequest) error {
+func ValidateBookSeat(sessionId string, request *BookSeatRequest) error {
 	if !utils.PKValidation(request.RideId) {
 		return fmt.Errorf(constants.Invalid_Data, "ride id")
 	}
 
 	if request.IsBook {
-		nameLen := len(request.Name)
+		request.Name = utils.CleanName(request.Name)
+		nameLen := len([]rune(request.Name))
 		if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
 			return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 		}
