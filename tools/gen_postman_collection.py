@@ -1227,7 +1227,7 @@ sub_accounts = {"name": "10 · Parent & Sub Accounts", "description": (
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
-        "name": "SathSawari · Pick & Drop and Shifts",
+        "name": "SathSawari API",
         "description": (
             "Pick & Drop services, their recurring shifts, and the ride share rules they share, in the order "
             "you would actually exercise them.\n\n"
@@ -1270,39 +1270,6 @@ collection = {
 out = os.path.join(ROOT, "SathSawari-ShiftManagement.postman_collection.json")
 with open(out, "w") as f:
     json.dump(collection, f, indent=2)
-
-# The parent and sub account folder on its own, for whoever builds only that feature. It needs
-# a service and a shift to join, so service_id and shift_id are collection variables to fill
-# in from the full collection (or from any real ids).
-standalone = {
-    "info": {
-        "_postman_id": "c52e8a17-3b9d-4f60-8a24-6d1e9f07b3a8",
-        "name": "SathSawari · Parent & Sub Accounts",
-        "description": (
-            "A passenger turns on the parent account type and makes up to ten managed sub accounts. A sub "
-            "account is never signed into: the parent signs in as themselves and adds X-Sub-Account: <id> to "
-            "any passenger request to carry it out as that sub account.\n\n"
-            "SETUP\n"
-            "1. Set base-url and open_token (a public token, as for the main collection).\n"
-            "2. Run the requests top to bottom: the parent registers, verifies and signs in, turns the parent "
-            "type on, and makes sub accounts. The ids are saved into parent_session, waqar_id and zainab_id.\n"
-            "3. OTPs come back as tempOTP only on a non-production server with auth.returnOtpInResponse on. "
-            "Otherwise read the code from the SMS.\n"
-            "4. service_id and shift_id are collection variables for the joining and shift requests. Fill them "
-            "with a service the owner has approved the sub accounts into, and a shift they are on.\n"
-        ),
-        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    },
-    "item": sub_accounts["item"],
-    "variable": [
-        {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
-        {"key": "service_id", "value": "", "type": "string"},
-        {"key": "shift_id", "value": "", "type": "string"},
-        {"key": "start_date", "value": START_DATE, "type": "string"},
-    ],
-}
-with open(os.path.join(ROOT, "SathSawari-ParentSubAccounts.postman_collection.json"), "w") as f:
-    json.dump(standalone, f, indent=2)
 
 n = sum(len(folder["item"]) for folder in collection["item"])
 print(f"wrote {out}")
