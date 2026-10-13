@@ -367,7 +367,7 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 			return
 		}
 
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "update the role")
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "update the role"))
 		return
 	}
 

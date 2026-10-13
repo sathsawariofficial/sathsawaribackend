@@ -139,6 +139,12 @@ func saveVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request Ve
 		}
 	}()
 
+	if err = database.ClaimVehiclePlate(tx, utils.VehicleNumberKey(request.VehicleNumber), request.VehicleNumber, ""); err != nil {
+		tx.Rollback()
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Registeration_Failed, "vehicle"))
+		return
+	}
+
 	// Save the vehicle
 	vehicle := mapVehicleData(request, driverId)
 	if err = tx.Create(&vehicle).Error; err != nil {
@@ -189,6 +195,13 @@ func updateVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request 
 		tx.Rollback()
 		logger.LogError(sessionId, err)
 		return errors.New(constants.Vehicle_Not_Found)
+	}
+
+	if request.VehicleNumber != "" {
+		if err := database.ClaimVehiclePlate(tx, utils.VehicleNumberKey(request.VehicleNumber), request.VehicleNumber, request.VehicleId); err != nil {
+			tx.Rollback()
+			return utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "vehicle"))
+		}
 	}
 
 	// Archive and delete if vehicle is being inactivated
@@ -767,10 +780,11 @@ func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings [
 	return
 }
 
-// refuseTakenPlate refuses a plate another live vehicle already has. The unique index
-// still guards an exact repeat that races past this check.
+// refuseTakenPlate refuses a plate another live vehicle already has, early and cheaply.
+// database.ClaimVehiclePlate makes the same check again inside the write, under a
+// lock, for two spellings of one plate sent at the same moment.
 func refuseTakenPlate(ctx *gin.Context, sessionId, number, exceptId string) error {
-	taken, err := database.VehicleNumberTaken(ctx, number, exceptId)
+	taken, err := database.VehicleNumberTaken(ctx, utils.VehicleNumberKey(number), exceptId)
 	if err != nil {
 		logger.LogError(sessionId, err)
 		return fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)

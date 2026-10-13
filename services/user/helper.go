@@ -300,6 +300,20 @@ func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices
 	defer cancel()
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// a live service needs its owner able to run it, so driving stays on until the
+		// service is disabled
+		if role == constants.Role_Driver && status != constants.Status_Active {
+			var owned int64
+			if e := tx.Model(&postgress.PickDropService{}).
+				Where("owner_driver_id = ? AND status = ?", userId, constants.Status_Active).
+				Count(&owned).Error; e != nil {
+				return e
+			}
+			if owned > 0 {
+				return constants.Refuse(constants.Owner_Cannot_Give_Up_Driving)
+			}
+		}
+
 		result := tx.Model(&postgress.UserRole{}).
 			Where("user_id = ? AND role = ?", userId, role).
 			Updates(map[string]interface{}{"status": status, "update_by": userId, "updated_at": time.Now()})

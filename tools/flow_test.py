@@ -135,8 +135,10 @@ def ids_of(rows, key):
 
 
 section("ADMIN")
+# a scratch database carries its own admin (docs/create_test_admin.sql), named here
 r = call("Admin login", "POST", "/api/v1/admin/login", OPEN_TOKEN,
-         {"username": "twssawari", "password": "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba"})
+         {"username": os.environ.get("SATH_ADMIN_USER", "twssawari"),
+          "password": os.environ.get("SATH_ADMIN_PASSWORD", "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba")})
 ENV["admin"] = data(r, "sessionId")
 adm = ENV.get("admin")
 call("Admin overview", "GET", "/api/v1/admin/overview", adm)
@@ -172,6 +174,9 @@ call("Get vehicles", "GET", "/api/v1/vehicle/", ENV["owner"])
 call("Register a plate that differs only in case and spacing (refused)", "POST", "/api/v1/vehicle/register", ENV["owner"],
      {"vehicleNumber": f" pd-{SUF}a ", "vehicleInfo": "Copy", "numberOfSeats": 4, "hasAC": True, "hasHeating": False,
       "pin": "121212"}, expect=400, note="plates are kept trimmed and upper case and compared that way")
+call("Register the same plate without its hyphen (refused)", "POST", "/api/v1/vehicle/register", ENV["owner"],
+     {"vehicleNumber": f"PD{SUF}A", "vehicleInfo": "Copy", "numberOfSeats": 4, "hasAC": True, "hasHeating": False,
+      "pin": "121212"}, expect=400, note="plates are compared ignoring spaces, hyphens and other punctuation")
 
 r = call("Register second driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
          {"deviceId": "flow2", "mobile": DRV2_M, "name": "Second Driver",
@@ -204,6 +209,13 @@ for key, mob, name, gender, dev in (("psg1", PSG1_M, "Ayesha", "female", "p1"),
     ENV[key] = data(r, "sessionId")
     ENV[key + "_id"] = data(r, "user", "id")
 
+call("Register with markup in the name (refused)", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
+     {"deviceId": "markup", "mobile": "+92340" + SUF + "0", "name": "<b>Ayesha</b>", "gender": "female", "password": "Golang@12122"},
+     expect=400, note="names are shown to other people, < and > are refused")
+r = call("Register a number from outside Pakistan (refused)", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
+         {"deviceId": "abroad", "mobile": "+14155550123", "name": "Abroad Person", "gender": "male", "password": "Golang@12122"},
+         expect=400, note="codes go out through Pakistani SMS providers, only +92 numbers can open an account")
+check("The refusal names +92", "+92" in str(r.get("message")), str(r.get("message")))
 call("Register with a name made of spaces (refused)", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
      {"deviceId": "blank", "mobile": "+92340" + SUF + "0", "name": "     ", "gender": "male", "password": "Golang@12122"},
      expect=400, note="names are trimmed and spaces collapsed before the length rule")
@@ -279,6 +291,14 @@ call("My advertisements", "GET", "/api/v1/pickdrop/advertisements?page=1", OWNER
 r = call("Search advertisements (public)", "GET", "/api/v1/pickdrop/advertisements/search?page=1&search=Bahria", OPEN_TOKEN)
 check("Public search finds the advertisement", ENV["ad1"] in ids_of(data(r, "advertisements"), "id"))
 call("Delete advertisement", "DELETE", f"/api/v1/pickdrop/advertisement?advertisement_id={ENV['ad2']}", OWNER)
+r = call("Register a vehicle with no seat count", "POST", "/api/v1/vehicle/register", OWNER,
+         {"vehicleNumber": f"PD-{SUF}Z", "vehicleInfo": "Old app, seats unknown", "numberOfSeats": 0,
+          "hasAC": False, "hasHeating": False, "pin": "121212"})
+call("Add the seatless vehicle to the service", "POST", "/api/v1/pickdrop/vehicles", OWNER, {"vehicleIds": [data(r, "vehicleId")]})
+r = call("My service with a seatless vehicle", "GET", "/api/v1/pickdrop", OWNER,
+         note="a vehicle without its seats set cannot carry a shift, so it earns no advertisements")
+check("A seatless vehicle does not raise the advertisement limit", data(r, "counts", "advertisementLimit") == 2,
+      f"limit {data(r, 'counts', 'advertisementLimit')}")
 call("Add another own vehicle", "POST", "/api/v1/pickdrop/vehicles", OWNER, {"vehicleIds": [V3]})
 r = call("My service after adding a vehicle", "GET", "/api/v1/pickdrop", OWNER)
 check("Advertisement limit follows the vehicles", data(r, "counts", "advertisementLimit") == 4,
@@ -335,6 +355,12 @@ check("Removing a rejected request is skipped", len(data(r, "skipped") or []) ==
 r = call("Rejected passenger asks again straight away (refused)", "POST", "/api/v1/passenger/pickdrop/request", P3,
          {"serviceId": S}, expect=400, note="seven days after a rejection or removal before asking the same service again")
 check("The refusal says when they can ask again", "you can ask again from" in str(r.get("message")), str(r.get("message")))
+r = call("Rejected passenger's memberships", "GET", "/api/v1/passenger/pickdrop", P3,
+         note="a turn down stays listed through the cooldown, with the date the service can be asked again")
+row = next((m for m in (data(r, "memberships") or []) if m["service"]["id"] == S), {})
+check("The rejection is listed with the date to ask again",
+      row.get("membership", {}).get("status") == "rejected" and bool(row.get("membership", {}).get("canRequestAgainFrom")),
+      json.dumps(data(r, "memberships"))[:200])
 r = call("Re-decide the same requests (all skipped)", "PATCH", "/api/v1/pickdrop/requests", OWNER,
          {"decisions": decisions}, note="already decided, every line comes back skipped with the reason")
 check("Re-deciding skips every line", len(data(r, "skipped") or []) == 5)
@@ -398,6 +424,9 @@ def variant(**changes):
 
 call("Shift in the past (refused)", "POST", "/api/v1/shift", OWNER,
      variant(startDate="2020-01-01", endDate=""), expect=400, note="a shift cannot start before today")
+r = call("Shift starting more than 90 days out (refused)", "POST", "/api/v1/shift", OWNER,
+         variant(startDate=day(91), endDate=""), expect=400, note="a shift is set up at most 90 days before its first day")
+check("The refusal names the 90 days", "90 days" in str(r.get("message")), str(r.get("message")))
 call("Driver on an overlapping shift (refused)", "POST", "/api/v1/shift", OWNER,
      variant(vehicleId=V3, locations=[at(DHA, "07:30"), at(ROOTS, "08:30")], passengers=[]),
      expect=400, note="the same driver, another vehicle, but the trips overlap on the same days")
@@ -540,6 +569,8 @@ S2_SHIFT = data(r, "shiftId")
 section("RENAMING A SERVICE")
 call("Rename with an empty name (refused)", "PATCH", "/api/v1/pickdrop", OWNER2, {"name": "  "},
      expect=400, note="the same length rule as enabling the service")
+call("Rename with markup (refused)", "PATCH", "/api/v1/pickdrop", OWNER2, {"name": "Evening <i>Run</i>"},
+     expect=400, note="names, titles, notes and places never carry < or >")
 call("A member, not the owner, renames (refused)", "PATCH", "/api/v1/pickdrop", DRV2, {"name": "Hijacked"},
      expect=400, note="only the owner of a service can rename it")
 call("Second owner renames their service", "PATCH", "/api/v1/pickdrop", OWNER2, {"name": f"Bahria Evening Run {SUF} v2"})
@@ -1217,6 +1248,17 @@ call("Driver · Confirm the pin change", "POST", "/api/v1/otp/verify", OPEN_TOKE
 call("Driver · Switch off the only role there is (refused)", "PATCH", "/api/v1/user/role/status", LC,
      {"role": "driver", "status": "inactive"}, expect=400,
      note="it would leave the account able to do nothing, and nothing can be switched back on without signing in")
+r = call("Lifecycle driver · Asks to join the service", "POST", "/api/v1/pickdrop/request", LC, {"serviceId": S, "vehicleIds": []})
+call("Owner turns the lifecycle driver down", "PATCH", "/api/v1/pickdrop/requests", OWNER,
+     {"decisions": [{"type": "driver", "requestId": data(r, "requestId"), "action": "reject"}]})
+r = call("Rejected driver asks again straight away (refused)", "POST", "/api/v1/pickdrop/request", LC,
+         {"serviceId": S, "vehicleIds": []}, expect=400, note="drivers wait seven days after a rejection or removal, like passengers")
+check("The driver's refusal says when they can ask again", "you can ask again from" in str(r.get("message")), str(r.get("message")))
+r = call("Turned-down driver's own Pick & Drop view", "GET", "/api/v1/pickdrop", LC,
+         note="a driver who belongs nowhere sees the services that turned them down and from when they may ask again")
+check("rejoinCooldowns names the service and the date",
+      any(x["serviceId"] == S and x["canRequestAgainFrom"] for x in (data(r, "rejoinCooldowns") or [])),
+      json.dumps(data(r, "rejoinCooldowns")))
 call("Lifecycle driver · Also take up riding", "POST", "/api/v1/user/role", LC, {"role": "passenger"})
 r = call("Lifecycle driver · Sign in again for a token carrying both", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12124"})
@@ -1260,6 +1302,9 @@ call("Passenger · Give up riding", "DELETE", "/api/v1/passenger/delete", LCP,
 call("Driver · Give up driving", "DELETE", "/api/v1/driver/delete?pin=171717", LC)
 
 section("LEAVING, DELETING AND HISTORY")
+call("Owner switches driving off while running the service (refused)", "PATCH", "/api/v1/user/role/status", OWNER,
+     {"role": "driver", "status": "inactive"}, expect=400,
+     note="the owner holds the passenger role too, but a live service needs its owner able to drive it; disable the service first")
 call("Owner leaves their own service (refused)", "DELETE", "/api/v1/pickdrop/leave", OWNER,
      expect=400, note="an owner disables the service instead")
 call("Driver leaves while on a shift (refused)", "DELETE", "/api/v1/pickdrop/leave", DRV2,

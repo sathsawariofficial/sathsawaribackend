@@ -30,15 +30,22 @@ import (
 )
 
 func main() {
+	// debug mode prints every route and its handler at startup, never wanted in production
+	if strings.EqualFold(configuration.ConfigurationData.Envirnment, constants.Production) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	router := gin.Default()
 
 	// CORS
 	config := cors.Config{
-		AllowOrigins:     []string{"*"},
-		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", constants.Sub_Account_Header},
-		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
+		AllowOrigins:  []string{"*"},
+		AllowMethods:  []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:  []string{"Origin", "Content-Type", "Authorization", constants.Sub_Account_Header},
+		ExposeHeaders: []string{"Content-Length"},
+		// sessions travel in the Authorization header, never in cookies, so no origin is
+		// ever trusted with credentials
+		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	}
 

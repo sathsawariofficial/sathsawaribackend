@@ -51,7 +51,7 @@ func validateServiceName(name string) (string, error) {
 		return name, fmt.Errorf("length of the name should be between %v and %v characters", constants.Service_Name_Min_Len, constants.Service_Name_Max_Len)
 	}
 
-	return name, nil
+	return name, utils.RefuseMarkup("Name", name)
 }
 
 func ValidateEnableService(request *EnableServiceRequest) error {
@@ -63,6 +63,10 @@ func ValidateEnableService(request *EnableServiceRequest) error {
 	request.Description = strings.TrimSpace(request.Description)
 	if len(request.Description) > constants.Description_Max_Len {
 		return fmt.Errorf("length of the description should not be more than %v characters", constants.Description_Max_Len)
+	}
+
+	if err = utils.RefuseMarkup("Description", request.Description); err != nil {
+		return err
 	}
 
 	// adding a vehicle is optional, a service may start with none
@@ -248,6 +252,14 @@ func ValidateAdvertisement(request *AdvertisementRequest) (err error) {
 
 	if len(request.Description) > constants.Description_Max_Len {
 		return fmt.Errorf("length of the description should not be more than %v characters", constants.Description_Max_Len)
+	}
+
+	if err = utils.RefuseMarkup("Title", request.Title); err != nil {
+		return err
+	}
+
+	if err = utils.RefuseMarkup("Description", request.Description); err != nil {
+		return err
 	}
 
 	if request.Fare < constants.Fare_Min_Len || request.Fare > constants.Fare_Max_Len {

@@ -93,6 +93,10 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 		return errors.New(constants.Shift_In_The_Past)
 	}
 
+	if err = refuseFarStart(request.StartDate); err != nil {
+		return
+	}
+
 	if err = validateEndDate(&request.EndDate, request.StartDate); err != nil {
 		return
 	}
@@ -145,6 +149,9 @@ func ValidateUpdateShift(request *UpdateShiftRequest) (err error) {
 	startDate := ""
 	if request.StartDate != nil {
 		if err = validateDate(request.StartDate, "Start date"); err != nil {
+			return
+		}
+		if err = refuseFarStart(*request.StartDate); err != nil {
 			return
 		}
 		startDate = *request.StartDate
@@ -259,6 +266,10 @@ func ValidateDriverLocation(request *DriverLocationRequest) error {
 		return fmt.Errorf("length of the message should not be more than %v characters", constants.Message_Max_Len)
 	}
 
+	if err := utils.RefuseMarkup("Message", request.Message+request.Location); err != nil {
+		return err
+	}
+
 	if len(request.Location) > constants.Location_Max_Len {
 		return fmt.Errorf("length of the location should not be more than %v characters", constants.Location_Max_Len)
 	}
@@ -290,6 +301,10 @@ func ValidateShiftRequest(request *ShiftRequestInput) (err error) {
 
 	if len(request.Note) > constants.Description_Max_Len {
 		return fmt.Errorf("length of the note should not be more than %v characters", constants.Description_Max_Len)
+	}
+
+	if err = utils.RefuseMarkup("Note", request.Note); err != nil {
+		return
 	}
 
 	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Request_Locations_Min_Len, constants.Shift_Request_Locations_Max_Len, true); err != nil {
@@ -364,4 +379,14 @@ func ParseShiftRequestSearch(search, dayOfWeek, startTime, endTime string) (filt
 	}
 
 	return filter, nil
+}
+
+// refuseFarStart keeps a shift from being set up further ahead than an owner can
+// sensibly plan, the same season attendance can be marked for.
+func refuseFarStart(startDate string) error {
+	if startDate > database.AddDays(database.BusinessToday(), constants.Shift_Max_Start_Days) {
+		return fmt.Errorf(constants.Shift_Start_Too_Far, constants.Shift_Max_Start_Days)
+	}
+
+	return nil
 }

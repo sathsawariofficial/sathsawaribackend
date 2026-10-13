@@ -22,6 +22,9 @@ const (
 	Creation_Failed         = "Failed to create %s"
 	Missing_Data            = "%v is missing"
 	Invalid_Data            = "%v is invalid"
+	Markup_Not_Allowed      = "%v cannot contain < or >"
+	Not_Pakistani_Number    = "Only Pakistani mobile numbers (+92) can register"
+	Shift_Start_Too_Far     = "A shift can start at most %d days from today"
 	Failed_To_Do_Job        = "Failed to %s"
 	Login_Failed            = "Login failed, please use correct credentials"
 	Unable_To_Do_Job        = "Unable to %s"
@@ -83,7 +86,7 @@ const (
 	Vehicle_Not_In_Service          = "This vehicle is not part of your Pick & Drop service"
 	Driver_Not_In_Service           = "This driver is not an approved driver of your Pick & Drop service"
 	Passenger_Not_In_Service        = "%s is not an approved passenger of your Pick & Drop service"
-	Advertisement_Limit             = "%d Pick & Drop vehicle(s) allow %d advertisement(s), delete one or add a vehicle first"
+	Advertisement_Limit             = "%d Pick & Drop vehicle(s) with seats set allow %d advertisement(s), delete one or add a vehicle first"
 	Service_Has_Active_Shifts       = "This Pick & Drop service still has %d active shift(s), delete them first"
 	On_Active_Shifts                = "%s still assigned to %d active shift(s), remove that assignment first"
 	Request_Already_Decided         = "This request is already %s"
@@ -323,10 +326,14 @@ const (
 	Shift_Requests_Max_Open = 5
 	Past_Services_Listed    = 20
 	Rejoin_Cooldown_Days    = 7
+	// a shift may be set up at most this many days before its first day
+	Shift_Max_Start_Days = 90
 )
 
 const (
-	DateTimeLayout = "2006-01-02 15:04:05"
+	// the dial code a new account's number must carry
+	Registration_Dial_Code = "+92"
+	DateTimeLayout         = "2006-01-02 15:04:05"
 
 	// a pick & drop schedule is a calendar date plus a wall clock time in the
 	// business time zone, kept as sortable strings the same way rides keep theirs

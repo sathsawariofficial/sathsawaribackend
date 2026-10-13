@@ -22,6 +22,10 @@ func ValidateBookSeat(sessionId string, request *BookSeatRequest) error {
 		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 	}
 
+	if err := utils.RefuseMarkup("Name", request.Name); err != nil {
+		return err
+	}
+
 	if err := utils.IsValidMobileNumber(request.MobileNumber); err != nil {
 		return err
 	}
@@ -261,7 +265,7 @@ func validateSubAccountDetails(name *string, gender *utils.Gender) error {
 		return fmt.Errorf(constants.Invalid_Data, "gender")
 	}
 
-	return nil
+	return utils.RefuseMarkup("Name", *name)
 }
 
 func ValidateCreateSubAccount(request *CreateSubAccountRequest) error {

@@ -146,6 +146,9 @@ func ValidateBookSeat(sessionId string, request *BookSeatRequest) error {
 		if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
 			return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 		}
+		if err := utils.RefuseMarkup("Name", request.Name); err != nil {
+			return err
+		}
 		if request.Seats <= 0 {
 			return fmt.Errorf(constants.Missing_Data, "seats")
 		}

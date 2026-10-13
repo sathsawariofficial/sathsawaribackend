@@ -2021,21 +2021,48 @@ func RefuseRepeatBooking(tx *gorm.DB, rideId, mobileNumber string) error {
 }
 
 // VehicleNumberTaken says whether a live vehicle other than exceptId already has this
-// plate, compared the way plates are kept (see utils.NormalizeVehicleNumber), so rows
-// stored before plates were normalised are matched too. Deleted vehicles carry a DEL_
-// prefix and never count.
-func VehicleNumberTaken(orgCtx context.Context, number, exceptId string) (bool, error) {
+// plate, compared by its key (see utils.VehicleNumberKey: case, spaces and
+// punctuation ignored), so "ICT-10A" and "ICT10A" are the same plate and rows stored
+// before plates were normalised are matched too. key is the caller's
+// utils.VehicleNumberKey of the plate. Deleted vehicles carry a DEL_ prefix and never
+// count.
+func VehicleNumberTaken(orgCtx context.Context, key, exceptId string) (bool, error) {
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
+	return plateTaken(DatabaseConn.Postgres.WithContext(ctx), key, exceptId)
+}
+
+func plateTaken(tx *gorm.DB, key, exceptId string) (bool, error) {
 	var taken int64
-	err := DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Vehicle{}).
-		Where("UPPER(REGEXP_REPLACE(TRIM(vehicle_number), '\\s+', ' ', 'g')) = ?", number).
+	err := tx.Model(&postgress.Vehicle{}).
+		Where("REGEXP_REPLACE(UPPER(vehicle_number), '[[:space:][:punct:]]', '', 'g') = ?", key).
 		Where("vehicle_number NOT LIKE 'DEL\\_%'").
 		Where("id <> ?", exceptId).
 		Count(&taken).Error
 
 	return taken > 0, err
+}
+
+// ClaimVehiclePlate is the check VehicleNumberTaken makes, repeated inside the
+// transaction that writes the plate and under a lock on its key. The unique index
+// only stops an exact repeat, so without this two spellings of one plate ("ICT-10A"
+// and "ICT10A") sent at the same moment could both pass the early check and both be
+// written.
+func ClaimVehiclePlate(tx *gorm.DB, key, number, exceptId string) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "vehicle:plate:"+key).Error; err != nil {
+		return err
+	}
+
+	taken, err := plateTaken(tx, key, exceptId)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return constants.Refuse(fmt.Sprintf(constants.Vehicle_Number_Taken, number))
+	}
+
+	return nil
 }
 
 // ShiftOwnerNotices builds one notice per shift for the owner of its service, naming

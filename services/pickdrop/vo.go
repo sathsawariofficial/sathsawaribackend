@@ -78,6 +78,16 @@ func myServiceResp(data myServiceData) utils.APIResponse {
 		resp.PastServices = append(resp.PastServices, PastService{Id: past.ID, Name: past.Name, CreatedAt: past.CreatedAt, DisabledAt: past.DisabledAt})
 	}
 
+	resp.RejoinCooldowns = make([]RejoinCooldown, 0, len(data.Cooldowns))
+	for _, cooldown := range data.Cooldowns {
+		resp.RejoinCooldowns = append(resp.RejoinCooldowns, RejoinCooldown{
+			ServiceId:           cooldown.ServiceId,
+			ServiceName:         cooldown.ServiceName,
+			Status:              cooldown.Status,
+			CanRequestAgainFrom: cooldown.Until.In(constants.Business_Location).Format(constants.Date_Layout),
+		})
+	}
+
 	if data.Counts != nil {
 		resp.Counts = &ServiceCounts{
 			ApprovedDrivers:       data.Counts.ApprovedDrivers,
@@ -87,7 +97,7 @@ func myServiceResp(data myServiceData) utils.APIResponse {
 			PendingRequests:       data.Counts.PendingRequests,
 			ActiveShifts:          data.Counts.ActiveShifts,
 			Advertisements:        data.Counts.Advertisements,
-			AdvertisementLimit:    data.Counts.ApprovedVehicles * int64(constants.Advertisements_Per_Vehicle),
+			AdvertisementLimit:    data.Counts.SeatedVehicles * int64(constants.Advertisements_Per_Vehicle),
 		}
 	}
 
@@ -125,6 +135,9 @@ func passengerMembershipResp(data []passengerMembershipData) utils.APIResponse {
 				Status:      row.Membership.Status,
 				RequestedAt: row.Membership.RequestedAt,
 				DecidedAt:   row.Membership.DecidedAt,
+			}
+			if row.RejoinAllowed != nil {
+				item.Membership.CanRequestAgainFrom = row.RejoinAllowed.In(constants.Business_Location).Format(constants.Date_Layout)
 			}
 		}
 

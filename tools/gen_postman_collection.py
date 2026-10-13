@@ -292,7 +292,8 @@ accounts = {"name": "1 · Accounts", "item": (
             desc=("A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has. "
                   "The number is kept trimmed, spaces collapsed and upper case, and a plate another live vehicle "
                   "already has, in any case or spacing, is refused."),
-            examples=["Register vehicle (7 seats)", "Register a plate that differs only in case and spacing (refused)"]),
+            examples=["Register vehicle (7 seats)", "Register a plate that differs only in case and spacing (refused)",
+                      "Register the same plate without its hyphen (refused)", "Register a vehicle with no seat count"]),
         req("Owner Driver · Register Small Vehicle (1 seat)", "POST", "/api/v1/vehicle/register", "owner_session",
             body={"vehicleNumber": "PD-0001C", "vehicleInfo": "Mehran", "numberOfSeats": 1,
                   "hasAC": False, "hasHeating": False, "pin": "121212"},
@@ -383,9 +384,14 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
 
     req("My Service", "GET", "/api/v1/pickdrop", "owner_session",
         desc=("role is owner, driver or none. An owner gets the counts, including the advertisement limit, "
-              "which is the approved vehicles times two, worked out on every read. pastServices lists the "
-              "services this driver owned and disabled, whose ids read their history with service_id."),
-        examples=["My service (owner)", "My service after adding a vehicle", "My service after disabling",
+              "which is the approved vehicles with their seats set times two, worked out on every read. "
+              "A vehicle with no seat count can be in the service but earns no advertisements. pastServices lists the "
+              "services this driver owned and disabled, whose ids read their history with service_id. "
+              "rejoinCooldowns, filled only for a driver who belongs nowhere, lists the services that turned "
+              "them down or removed them within the last seven days, each with canRequestAgainFrom (YYYY-MM-DD)."),
+        examples=["My service (owner)", "My service with a seatless vehicle", "My service after adding a vehicle",
+                  "Turned-down driver's own Pick & Drop view",
+                  "My service after disabling",
                   "My service lists the disabled one",
                   "Passenger token on a driver route (refused)"]),
 
@@ -393,13 +399,13 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
         body={"name": "Islamabad School Run v2"},
         desc=("Only the owner may rename their service, everything else about it stays the same and members are "
               "not notified. Same length rule as enabling the service."),
-        examples=["Second owner renames their service", "Rename with an empty name (refused)",
+        examples=["Second owner renames their service", "Rename with an empty name (refused)", "Rename with markup (refused)",
                   "A member, not the owner, renames (refused)"]),
 
     req("Add Own Vehicles", "POST", "/api/v1/pickdrop/vehicles", "owner_session",
         body={"vehicleIds": ["{{vehicle3_id}}"]},
         desc="The owner's own vehicles go straight in, approved.",
-        examples=["Add another own vehicle", "Member driver adds vehicles as owner (refused)"]),
+        examples=["Add another own vehicle", "Add the seatless vehicle to the service", "Member driver adds vehicles as owner (refused)"]),
 
     req("Remove A Vehicle", "DELETE", "/api/v1/pickdrop/vehicle", "owner_session",
         query=[q("vehicle_id", "{{vehicle3_id}}")],
@@ -505,6 +511,7 @@ member = {"name": "3 · Pick & Drop · Joining Driver", "item": [
               "is optional, each proposed vehicle becomes its own request the owner approves separately, after "
               "the driver."),
         examples=["Driver join request (with a vehicle)", "Duplicate join request (refused)",
+                  "Rejected driver asks again straight away (refused)",
                   "Owner asks to join a service (refused)"]),
 
     req("Request To Join (vehicles only)", "POST", "/api/v1/pickdrop/request", "driver3_session",
@@ -569,8 +576,11 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
 
     req("My Membership", "GET", "/api/v1/passenger/pickdrop", "passenger_session",
         desc=("Every service the caller belongs to or is waiting on, most recently requested first — a list "
-              "now that a passenger may hold more than one, empty rather than role none when there are none."),
-        examples=["Passenger membership (approved)", "Passenger membership (pending)",
+              "now that a passenger may hold more than one, empty rather than role none when there are none. "
+              "A service that turned the passenger down or removed them stays listed for the seven day "
+              "cooldown with status rejected or removed and membership.canRequestAgainFrom (YYYY-MM-DD), "
+              "the day they may ask it again."),
+        examples=["Passenger membership (approved)", "Passenger membership (pending)", "Rejected passenger's memberships",
                   "Passenger membership now lists both services"]),
 
     req("Set Weekly Availability", "PUT", "/api/v1/passenger/availability", "passenger_session",
@@ -619,7 +629,7 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
               "approved vehicle with seats, the passengers approved passengers who fit in it. None of them may be "
               "on another shift whose trips overlap on a date both run, in any service, and the driver and "
               "vehicle may not be on a carpool ride during a trip. Touching times do not overlap."),
-        examples=["Create shift", "Shift in the past (refused)", "More passengers than seats (refused)",
+        examples=["Create shift", "Shift in the past (refused)", "Shift starting more than 90 days out (refused)", "More passengers than seats (refused)",
                   "Shift that never runs (refused)", "Shift from a place straight to the same place (refused)",
                   "Passenger outside the service (refused)", "Member driver builds a shift (refused)",
                   "Vehicles only member put behind the wheel (refused)"]),
@@ -1064,9 +1074,11 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
               "their account, their vehicles and their history stay where they are.\n\n"
               "The last thing an account can still do cannot be switched off. Signing in only hands back "
               "a token for a role you can act in, so an account with nothing active could never switch "
-              "anything back on — that request is refused and the account should be deleted instead."),
+              "anything back on — that request is refused and the account should be deleted instead. "
+              "The owner of a live Pick & Drop service cannot switch driving off; they disable the service first."),
         examples=["Driver · Switch own driving off", "Driver · Switch own driving back on",
-                  "Driver · Switch off the only role there is (refused)"]),
+                  "Driver · Switch off the only role there is (refused)",
+                  "Owner switches driving off while running the service (refused)"]),
 
     req("Add A Role, Then Sign In Again", "POST", "/api/v1/user/role", "lifecycle_driver_session",
         body={"role": "passenger"},
@@ -1078,8 +1090,10 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         body={"deviceId": "lcp", "mobile": "+923400000009", "name": "Lifecycle Passenger",
               "gender": "female", "password": "Golang@12122"},
         tests=save("lifecycle_passenger_otp", "r.data.tempOTP"),
-        desc="Names are trimmed and their spaces collapsed first, so a name made only of spaces is refused.",
-        examples=["Lifecycle passenger · Register", "Register with a name made of spaces (refused)"]),
+        desc=("Names are trimmed and their spaces collapsed first, so a name made only of spaces is refused. "
+              "Names never carry < or >, and only Pakistani (+92) numbers can open an account."),
+        examples=["Lifecycle passenger · Register", "Register with a name made of spaces (refused)",
+                  "Register with markup in the name (refused)", "Register a number from outside Pakistan (refused)"]),
     req("Lifecycle Passenger · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_otp}}", "operation": "ACTIVATE_ROLE_PASSENGER"},
         examples=["Lifecycle passenger · Verify OTP"]),

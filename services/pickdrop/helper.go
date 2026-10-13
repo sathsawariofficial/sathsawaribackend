@@ -354,6 +354,10 @@ func getServiceCounts(db *gorm.DB, serviceId string) (counts serviceCountsRow, e
 			(SELECT COUNT(*) FROM pick_drop_vehicles
 				JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id AND vehicles.status = @active
 				WHERE pick_drop_vehicles.service_id = @service AND pick_drop_vehicles.status = @approved) AS approved_vehicles,
+			(SELECT COUNT(*) FROM pick_drop_vehicles
+				JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id AND vehicles.status = @active
+					AND vehicles.number_of_seats > 0
+				WHERE pick_drop_vehicles.service_id = @service AND pick_drop_vehicles.status = @approved) AS seated_vehicles,
 			(SELECT COUNT(*) FROM pick_drop_passengers
 				WHERE service_id = @service AND status = @approved) AS approved_passengers,
 			(SELECT COUNT(*) FROM pick_drop_drivers WHERE service_id = @service AND status = @pending)
@@ -376,10 +380,11 @@ func getServiceCounts(db *gorm.DB, serviceId string) (counts serviceCountsRow, e
 }
 
 // countApprovedVehicles is the number the advertisement limit is worked out from:
-// vehicles approved for the service that still exist.
+// vehicles approved for the service that still exist and have their seats set. A
+// vehicle with no seat count cannot carry a shift, so it earns no advertisements.
 func countApprovedVehicles(tx *gorm.DB, serviceId string) (count int64, err error) {
 	err = tx.Table("pick_drop_vehicles").
-		Joins("JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id AND vehicles.status = ?", constants.Status_Active).
+		Joins("JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id AND vehicles.status = ? AND vehicles.number_of_seats > 0", constants.Status_Active).
 		Where("pick_drop_vehicles.service_id = ?", serviceId).
 		Where("pick_drop_vehicles.status = ?", constants.Membership_Status_Approved).
 		Count(&count).Error
@@ -479,7 +484,7 @@ func getMyService(orgCtx *gin.Context, driverId string) (data myServiceData, err
 	var membership postgress.PickDropDriver
 	err = db.Where("driver_id = ?", driverId).Where("status IN ?", openStatuses).First(&membership).Error
 	if isNotFound(err) {
-		err = nil
+		data.Cooldowns, err = getDriverCooldowns(db, driverId)
 		return
 	}
 	if err != nil {
@@ -495,6 +500,44 @@ func getMyService(orgCtx *gin.Context, driverId string) (data myServiceData, err
 	data.Service = &details
 	data.Membership = &membership
 	data.Vehicles, err = getDriverVehicleOffers(db, membership.ServiceID, []string{driverId})
+
+	return
+}
+
+// getDriverCooldowns lists the services that turned this driver down or removed them
+// and cannot be asked again yet, latest decision per service, so a driver who belongs
+// nowhere can see where they stand and from when.
+func getDriverCooldowns(db *gorm.DB, driverId string) (cooldowns []driverCooldown, err error) {
+	var rows []struct {
+		ServiceID   string
+		ServiceName string
+		Status      string
+		DecidedAt   *time.Time
+		EndedAt     *time.Time
+	}
+	if err = db.Table("pick_drop_drivers").
+		Select("pick_drop_drivers.service_id, pick_drop_services.name AS service_name, pick_drop_drivers.status, "+
+			"pick_drop_drivers.decided_at, pick_drop_drivers.ended_at").
+		Joins("JOIN pick_drop_services ON pick_drop_services.id = pick_drop_drivers.service_id AND pick_drop_services.status = ?", constants.Status_Active).
+		Where("pick_drop_drivers.driver_id = ?", driverId).
+		Where("pick_drop_drivers.status IN ?", []string{constants.Membership_Status_Rejected, constants.Membership_Status_Removed}).
+		Order("COALESCE(pick_drop_drivers.ended_at, pick_drop_drivers.decided_at) DESC").
+		Scan(&rows).Error; err != nil {
+		return
+	}
+
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if seen[row.ServiceID] {
+			continue
+		}
+		seen[row.ServiceID] = true
+
+		if until := rejoinFrom(row.Status, row.DecidedAt, row.EndedAt); until != nil && time.Now().Before(*until) {
+			cooldowns = append(cooldowns, driverCooldown{ServiceId: row.ServiceID, ServiceName: row.ServiceName,
+				Status: row.Status, Until: *until})
+		}
+	}
 
 	return
 }
@@ -841,6 +884,10 @@ func requestJoinAsDriver(orgCtx *gin.Context, sessionId, driverId string, reques
 			return e
 		}
 
+		if e = checkRejoinCooldown(tx, &postgress.PickDropDriver{}, "driver_id", driverId, request.ServiceId); e != nil {
+			return e
+		}
+
 		vehicles, e := loadOfferableVehicles(tx, driverId, request.VehicleIds)
 		if e != nil {
 			return e
@@ -1120,7 +1167,7 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 			return e
 		}
 
-		if e = checkRejoinCooldown(tx, passengerId, request.ServiceId); e != nil {
+		if e = checkRejoinCooldown(tx, &postgress.PickDropPassenger{}, "passenger_id", passengerId, request.ServiceId); e != nil {
 			return e
 		}
 
@@ -1149,23 +1196,44 @@ func requestJoinAsPassenger(orgCtx *gin.Context, sessionId, passengerId string, 
 }
 
 // getPassengerMemberships reads every Pick & Drop service a passenger currently
-// belongs to or is waiting on. A passenger may hold several at once now, so unlike
-// a driver's membership this is a list, most recently requested first.
+// belongs to or is waiting on, and any that turned them down or removed them within
+// the rejoin cooldown. A passenger may hold several at once now, so unlike a
+// driver's membership this is a list, most recently requested first.
 func getPassengerMemberships(orgCtx *gin.Context, passengerId string) (data []passengerMembershipData, err error) {
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
 
+	// open memberships, plus a turn down or removal still inside its cooldown so the
+	// passenger can see what happened and when they may ask again
 	var memberships []postgress.PickDropPassenger
 	if err = db.Where("passenger_id = ?", passengerId).
-		Where("status IN ?", openStatuses).
+		Where("status IN ?", append([]string{constants.Membership_Status_Rejected, constants.Membership_Status_Removed}, openStatuses...)).
 		Order("requested_at DESC").
 		Find(&memberships).Error; err != nil {
 		return
 	}
 
+	seen := map[string]bool{}
 	for _, membership := range memberships {
+		if membership.Status == constants.Membership_Status_Pending || membership.Status == constants.Membership_Status_Approved {
+			seen[membership.ServiceID] = true
+		}
+	}
+
+	for _, membership := range memberships {
+		var until *time.Time
+		if membership.Status == constants.Membership_Status_Rejected || membership.Status == constants.Membership_Status_Removed {
+			if seen[membership.ServiceID] {
+				continue
+			}
+			if until = rejoinFrom(membership.Status, membership.DecidedAt, membership.EndedAt); until == nil || !time.Now().Before(*until) {
+				continue
+			}
+			seen[membership.ServiceID] = true
+		}
+
 		details, e := getServiceDetails(db, membership.ServiceID)
 		if e != nil {
 			err = e
@@ -1174,9 +1242,10 @@ func getPassengerMemberships(orgCtx *gin.Context, passengerId string) (data []pa
 
 		row := membership
 		data = append(data, passengerMembershipData{
-			Role:       constants.Service_Role_Passenger,
-			Service:    &details,
-			Membership: &row,
+			Role:          constants.Service_Role_Passenger,
+			Service:       &details,
+			Membership:    &row,
+			RejoinAllowed: until,
 		})
 	}
 
@@ -2182,13 +2251,21 @@ func refuseTakenServiceName(tx *gorm.DB, name, exceptId string) error {
 	return nil
 }
 
-// checkRejoinCooldown keeps a passenger the owner turned down or removed from asking
-// the same service again straight away: the owner decided, and a request sent again
-// the next minute only makes them decide again. Other services are not affected, and
-// a passenger who left on their own may come back whenever they like.
-func checkRejoinCooldown(tx *gorm.DB, passengerId, serviceId string) error {
-	var last postgress.PickDropPassenger
-	err := tx.Where("passenger_id = ? AND service_id = ?", passengerId, serviceId).
+// checkRejoinCooldown keeps a driver or passenger the owner turned down or removed
+// from asking the same service again straight away: the owner decided, and a request
+// sent again the next minute only makes them decide again. Other services are not
+// affected, and somebody who left on their own may come back whenever they like.
+// model is the membership table (PickDropDriver or PickDropPassenger) and column the
+// member's id column in it.
+func checkRejoinCooldown(tx *gorm.DB, model interface{}, column, memberId, serviceId string) error {
+	var last struct {
+		Status    string
+		DecidedAt *time.Time
+		EndedAt   *time.Time
+	}
+	err := tx.Model(model).
+		Select("status, decided_at, ended_at").
+		Where(column+" = ? AND service_id = ?", memberId, serviceId).
 		Where("status IN ?", []string{constants.Membership_Status_Rejected, constants.Membership_Status_Removed}).
 		Order("COALESCE(ended_at, decided_at) DESC").
 		Take(&last).Error
@@ -2199,19 +2276,25 @@ func checkRejoinCooldown(tx *gorm.DB, passengerId, serviceId string) error {
 		return err
 	}
 
-	decided := last.DecidedAt
-	if last.Status == constants.Membership_Status_Removed && last.EndedAt != nil {
-		decided = last.EndedAt
+	if until := rejoinFrom(last.Status, last.DecidedAt, last.EndedAt); until != nil && time.Now().Before(*until) {
+		return utils.Refuse(fmt.Sprintf(constants.Rejoin_Cooldown, last.Status,
+			until.In(constants.Business_Location).Format(constants.Date_Layout)))
+	}
+
+	return nil
+}
+
+// rejoinFrom is when somebody turned down or removed may ask the same service again,
+// nil when nothing holds them back.
+func rejoinFrom(status string, decidedAt, endedAt *time.Time) *time.Time {
+	decided := decidedAt
+	if status == constants.Membership_Status_Removed && endedAt != nil {
+		decided = endedAt
 	}
 	if decided == nil {
 		return nil
 	}
 
 	until := decided.Add(time.Duration(constants.Rejoin_Cooldown_Days) * 24 * time.Hour)
-	if time.Now().Before(until) {
-		return utils.Refuse(fmt.Sprintf(constants.Rejoin_Cooldown, last.Status,
-			until.In(constants.Business_Location).Format(constants.Date_Layout)))
-	}
-
-	return nil
+	return &until
 }

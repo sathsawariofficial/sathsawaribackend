@@ -1,9 +1,11 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -34,8 +36,18 @@ func ValidateRegistration(request *RegistrationRequest) error {
 		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
 	}
 
+	if err := utils.RefuseMarkup("Name", request.Name); err != nil {
+		return err
+	}
+
 	if err := utils.IsValidMobileNumber(request.MobileNumber); err != nil {
 		return err
+	}
+
+	// codes are texted through Pakistani SMS providers, so only Pakistani numbers can
+	// open an account; numbers already registered keep signing in as before
+	if !strings.HasPrefix(request.MobileNumber, constants.Registration_Dial_Code) {
+		return errors.New(constants.Not_Pakistani_Number)
 	}
 
 	if !utils.IsValidPassword(request.Password) {

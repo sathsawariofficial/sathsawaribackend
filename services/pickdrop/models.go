@@ -104,6 +104,9 @@ type MembershipInfo struct {
 	Status      string     `json:"status"`
 	RequestedAt time.Time  `json:"requestedAt"`
 	DecidedAt   *time.Time `json:"decidedAt"`
+	// on a rejected or removed membership, the date (YYYY-MM-DD) the service can be
+	// asked again
+	CanRequestAgainFrom string `json:"canRequestAgainFrom,omitempty"`
 }
 
 type MemberVehicle struct {
@@ -129,6 +132,16 @@ type MyServiceResponse struct {
 	// services the driver owned and disabled; their history stays readable by passing
 	// the id as service_id to /shift/history, /shift/passengers/history and /shift/occurrences
 	PastServices []PastService `json:"pastServices"`
+	// for a driver who belongs nowhere: services that turned them down or removed them
+	// and cannot be asked again before canRequestAgainFrom
+	RejoinCooldowns []RejoinCooldown `json:"rejoinCooldowns"`
+}
+
+type RejoinCooldown struct {
+	ServiceId           string `json:"serviceId"`
+	ServiceName         string `json:"serviceName"`
+	Status              string `json:"status"`
+	CanRequestAgainFrom string `json:"canRequestAgainFrom"`
 }
 
 type PastService struct {
@@ -379,10 +392,12 @@ type serviceCountsRow struct {
 	ApprovedDrivers       int64
 	ApprovedVehicleOwners int64
 	ApprovedVehicles      int64
-	ApprovedPassengers    int64
-	PendingRequests       int64
-	ActiveShifts          int64
-	Advertisements        int64
+	// approved vehicles with their seats set, what the advertisement limit counts
+	SeatedVehicles     int64
+	ApprovedPassengers int64
+	PendingRequests    int64
+	ActiveShifts       int64
+	Advertisements     int64
 }
 
 type myServiceData struct {
@@ -392,10 +407,20 @@ type myServiceData struct {
 	Counts       *serviceCountsRow
 	Membership   *postgress.PickDropDriver
 	Vehicles     []postgress.PickDropVehicleDetails
+	Cooldowns    []driverCooldown
+}
+
+type driverCooldown struct {
+	ServiceId   string
+	ServiceName string
+	Status      string
+	Until       time.Time
 }
 
 type passengerMembershipData struct {
 	Role       string
 	Service    *postgress.PickDropServiceDetails
 	Membership *postgress.PickDropPassenger
+	// set on a rejected or removed membership still inside its cooldown
+	RejoinAllowed *time.Time
 }

@@ -27,6 +27,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -61,12 +62,35 @@ func NormalizeVehicleNumber(number string) string {
 	return strings.ToUpper(strings.Join(strings.Fields(number), " "))
 }
 
+// VehicleNumberKey is what two plates are compared by: upper case with every space,
+// hyphen and other punctuation dropped, so "ICT-10A", "ict 10a" and "ICT10A" are one
+// vehicle. database.VehicleNumberTaken builds the same key in SQL.
+func VehicleNumberKey(number string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			return -1
+		}
+		return r
+	}, strings.ToUpper(number))
+}
+
 // LikeTerm turns what somebody typed into a contains pattern for LIKE/ILIKE. Their %,
 // _ and \ are matched as the characters they are, so typing % finds a % rather than
 // everything.
 func LikeTerm(search string) string {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(search))
 	return "%" + escaped + "%"
+}
+
+// RefuseMarkup refuses text that carries < or >. Names, titles, notes and places are
+// shown to other people in the apps and the admin console, and none of them ever
+// needs a tag, so markup is turned away rather than stored for a screen to render.
+func RefuseMarkup(field, text string) error {
+	if strings.ContainsAny(text, "<>") {
+		return fmt.Errorf(constants.Markup_Not_Allowed, field)
+	}
+
+	return nil
 }
 
 // CleanName trims a person's name and collapses runs of spaces, so a name made only of
@@ -721,6 +745,10 @@ func ValidateRouteLocations(locations []RouteLocation, minLen, maxLen int, requi
 
 		if len(name) > constants.Location_Max_Len {
 			return nil, fmt.Errorf("length of location %d should not be more than %v characters", index+1, constants.Location_Max_Len)
+		}
+
+		if err := RefuseMarkup(fmt.Sprintf("Location %d", index+1), name); err != nil {
+			return nil, err
 		}
 
 		if location.Lat < -90 || location.Lat > 90 || location.Lng < -180 || location.Lng > 180 {
