@@ -108,6 +108,19 @@ const (
 	Not_An_Occurrence                   = "This shift does not run on %s"
 	Occurrence_Started                  = "This trip has already started"
 
+	// trip tracking
+	Trip_Not_Started    = "This trip has not been started, start it first"
+	Trip_In_Transit     = "This trip is already under way"
+	Trip_Completed      = "This trip is already completed"
+	Trip_Missed         = "This trip was never started and has been closed as missed"
+	Trip_Too_Early      = "This trip can be started from %s"
+	Trip_Driver_Busy    = "You are still on the trip of the shift %s, finish it first"
+	Trip_Vehicle_Busy   = "Vehicle %s is still on the trip of the shift %s, it has to be finished first"
+	Trip_Date_Too_Far   = "Trips can be looked up at most %d days ahead"
+	Stop_Already_Passed = "Stop %d has already been passed, a trip only moves forward"
+	Stop_Has_Passengers = "Mark stop %d (%s) first, %d passenger(s) travel from it today"
+	Not_Shift_Announcer = "Only the owner or the driver of this shift can make an announcement"
+
 	// driver rating errors
 	Rating_Already_Given         = "You have already rated the driver of this trip"
 	Rating_Trip_Not_Started      = "A trip can only be rated once it has started"
@@ -120,6 +133,21 @@ const (
 	Passenger_Already_On         = "%s is already on this shift"
 	End_Date_In_The_Past         = "The end date of a shift cannot be in the past"
 	Driver_Cannot_Ride_Own_Shift = "%s is driving this shift, so they cannot also take one of its passenger seats"
+
+	// fee and driver payment errors
+	Payment_Not_Found          = "Payment not found"
+	Payment_Already_Decided    = "This payment is already %s"
+	Payment_Already_Received   = "You have already said you received this payment"
+	Payment_Already_Missing    = "You have already said this payment did not reach you"
+	Payment_In_The_Future      = "paidAt cannot be in the future"
+	Fee_Month_Too_Far          = "A fee can be paid at most one month ahead, for %s"
+	Fee_Month_Not_Member       = "%s was not a passenger of this Pick & Drop service in %s"
+	Fee_Never_Member           = "You have never been a passenger of this Pick & Drop service"
+	Fee_Passenger_Never_Member = "%s has never been a passenger of your Pick & Drop service"
+	Fee_Reminder_Future_Month  = "Reminders can only be sent for this month or a month before it"
+	Fee_Reminder_Too_Soon      = "Passengers were already reminded about %s in the last %d hours"
+	Payment_Driver_Not_Member  = "This driver has never been a driver of your Pick & Drop service"
+	Payment_To_Self            = "You cannot record a payment to yourself"
 )
 
 // keys
@@ -163,6 +191,7 @@ const (
 	Exclude_Shift_Key      = "exclude_shift_id"
 	Driver_Key             = "driver_id"
 	Passenger_Key          = "passenger_id"
+	Month_Key              = "month"
 )
 
 // ride status
@@ -194,8 +223,23 @@ const (
 	NOTIFICATION_TITLE_SHIFT_ASSIGNED    = "Shift Assigned"
 	NOTIFICATION_TITLE_SHIFT_PASSENGER   = "Shift Seat Update"
 	NOTIFICATION_TITLE_SHIFT_ABSENCE     = "Passenger Attendance"
-	NOTIFICATION_TITLE_SHIFT_DRIVER      = "Driver Update"
 	NOTIFICATION_TITLE_SHIFT_REMINDER    = "Shift Starting Soon"
+
+	NOTIFICATION_TITLE_SHIFT_TRIP_STARTED   = "Trip Started"
+	NOTIFICATION_TITLE_SHIFT_STOP_NEXT      = "Driver On The Way"
+	NOTIFICATION_TITLE_SHIFT_STOP_REACHED   = "Driver Has Arrived"
+	NOTIFICATION_TITLE_SHIFT_TRIP_COMPLETED = "Trip Completed"
+	NOTIFICATION_TITLE_SHIFT_TRIP_MISSED    = "Trip Missed"
+	NOTIFICATION_TITLE_SHIFT_ANNOUNCEMENT   = "Shift Announcement"
+
+	NOTIFICATION_TITLE_FEE_PAID         = "Fee Paid"
+	NOTIFICATION_TITLE_FEE_CONFIRMED    = "Fee Confirmed"
+	NOTIFICATION_TITLE_FEE_DISPUTED     = "Fee Not Received"
+	NOTIFICATION_TITLE_FEE_RECORDED     = "Fee Recorded"
+	NOTIFICATION_TITLE_FEE_REMINDER     = "Fee Reminder"
+	NOTIFICATION_TITLE_DRIVER_PAID      = "Payment Recorded"
+	NOTIFICATION_TITLE_PAYMENT_RECEIVED = "Payment Received"
+	NOTIFICATION_TITLE_PAYMENT_MISSING  = "Payment Not Received"
 )
 
 // notification message
@@ -231,11 +275,33 @@ const (
 	NOTIFICATION_MESSAGE_SHIFT_DELETED            = "The shift %s of %s has been cancelled."
 	NOTIFICATION_MESSAGE_SHIFT_ABSENT             = "%s will be absent from the shift %s on %s (%s at %s)."
 	NOTIFICATION_MESSAGE_SHIFT_PRESENT            = "%s will travel on the shift %s on %s after all (%s at %s)."
-	NOTIFICATION_MESSAGE_SHIFT_DRIVER_UPDATE      = "%s, %s (vehicle %s, shift %s): %s. Sent at %s."
 	NOTIFICATION_MESSAGE_SHIFT_REMINDER_DRIVER    = "Your shift %s of %s starts at %s from %s with vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_REMINDER_RIDER     = "Your shift %s of %s starts at %s. Be at %s by %s. Driver %s, vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_VEHICLE_ASSIGNED   = "Your vehicle %s is on the shift %s of %s (%s) from %s to %s, driven by %s."
 	NOTIFICATION_MESSAGE_SHIFT_VEHICLE_UNASSIGNED = "Your vehicle %s is no longer on the shift %s of %s."
+
+	// trip tracking notifications
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED        = "%s has started the trip of the shift %s, vehicle %s. Your stop is %s at %s."
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED_NEXT   = "%s has started the trip of the shift %s and is coming to your stop %s next, vehicle %s."
+	NOTIFICATION_MESSAGE_SHIFT_STOP_NEXT           = "%s has left %s and is coming to your stop %s next, shift %s, vehicle %s."
+	NOTIFICATION_MESSAGE_SHIFT_STOP_REACHED        = "%s has reached your stop %s, shift %s, vehicle %s."
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED_OWNER  = "%s started the trip of the shift %s on %s at %s."
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_COMPLETED      = "%s completed the trip of the shift %s on %s at %s."
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_AUTO_COMPLETED = "The trip of the shift %s on %s was closed automatically, %s started it but never marked the last stop."
+	NOTIFICATION_MESSAGE_SHIFT_TRIP_MISSED         = "The trip of the shift %s on %s, %s to %s, was never started by %s."
+	NOTIFICATION_MESSAGE_SHIFT_ANNOUNCEMENT_OWNER  = "%s, owner of %s, about the shift %s: %s"
+	NOTIFICATION_MESSAGE_SHIFT_ANNOUNCEMENT_DRIVER = "%s, driver of the shift %s: %s"
+
+	// fees a passenger pays a service, and what its owner pays a driver
+	NOTIFICATION_MESSAGE_FEE_PAID             = "%s says they paid %s for %s."
+	NOTIFICATION_MESSAGE_FEE_CONFIRMED        = "%s confirmed your payment of %s for %s."
+	NOTIFICATION_MESSAGE_FEE_DISPUTED         = "%s says your payment of %s for %s was not received."
+	NOTIFICATION_MESSAGE_FEE_RECORDED         = "%s recorded your payment of %s for %s."
+	NOTIFICATION_MESSAGE_FEE_REMINDER         = "Your %s fee for %s is still due."
+	NOTIFICATION_MESSAGE_FEE_REMINDER_PARTIAL = "%s of your %s fee for %s is still due."
+	NOTIFICATION_MESSAGE_DRIVER_PAID          = "%s recorded a payment of %s to you on %s."
+	NOTIFICATION_MESSAGE_PAYMENT_RECEIVED     = "%s confirmed receiving the %s you paid on %s."
+	NOTIFICATION_MESSAGE_PAYMENT_MISSING      = "%s says they did not receive the %s you paid on %s."
 )
 
 // genders
@@ -319,7 +385,13 @@ const (
 	Shift_Locations_Max_Len         = 20
 	Shift_Reminder_Minutes          = 15
 	Occurrence_Backfill_Days        = 1
-	Occurrence_Horizon_Days         = 1
+	// trips are written a week ahead, which is what the upcoming trip lists show
+	Occurrence_Horizon_Days = 7
+	// a driver may start a trip this long before its start time, and a trip nobody
+	// finished is closed this long after its end time: one never started is missed,
+	// one started but never brought to its last stop is completed for its driver
+	Trip_Start_Early_Minutes = 60
+	Trip_Close_Grace_Minutes = 120
 	// how far ahead a passenger can say they will or will not travel. Marking a date
 	// writes that trip, so it is kept to a season rather than to any date at all.
 	Attendance_Horizon_Days = 90
@@ -328,6 +400,13 @@ const (
 	Rejoin_Cooldown_Days    = 7
 	// a shift may be set up at most this many days before its first day
 	Shift_Max_Start_Days = 90
+
+	// fees and driver payments are whole rupees, with an optional short note
+	Payment_Amount_Min   = 1
+	Payment_Amount_Max   = 10000000
+	Payment_Note_Max_Len = 200
+	// an owner reminds the passengers still owing for a month at most once in this long
+	Fee_Reminder_Cooldown_Hours = 24
 )
 
 const (
@@ -340,6 +419,8 @@ const (
 	Date_Layout            = "2006-01-02"
 	Clock_Layout           = "15:04"
 	Minute_Datetime_Layout = "2006-01-02 15:04"
+	// the month a fee is paid for
+	Month_Layout = "2006-01"
 )
 
 // There is one kind of signed in token now. It says who the holder is and which
@@ -494,8 +575,17 @@ const (
 	Removal_Reason_Suspended       = "suspended"
 	Removal_Reason_Stopped_Riding  = "stopped_riding"
 
-	Occurrence_Status_Scheduled = "scheduled"
-	Occurrence_Status_Completed = "completed"
+	// a trip is scheduled until its driver starts it, in transit until they mark its
+	// last stop, then completed. One nobody started is closed as missed.
+	Occurrence_Status_Scheduled  = "scheduled"
+	Occurrence_Status_In_Transit = "in_transit"
+	Occurrence_Status_Completed  = "completed"
+	Occurrence_Status_Missed     = "missed"
+
+	// how far a trip has got at each stop of its route
+	Stop_Status_Pending = "pending"
+	Stop_Status_Reached = "reached"
+	Stop_Status_Skipped = "skipped"
 
 	Attendance_Present = "present"
 	Attendance_Absent  = "absent"
@@ -503,6 +593,38 @@ const (
 	// what a driver rating was given for
 	Rating_Source_Ride  = "ride"
 	Rating_Source_Shift = "shift"
+)
+
+// fees a passenger pays a service each month, and payments its owner makes to drivers.
+// Both are paid outside the app and only recorded in it.
+const (
+	// one payment toward a month's fee: claimed by the passenger until the owner
+	// confirms it, or disputes it when the money never came. The owner's own record of
+	// a payment is confirmed from the start.
+	Fee_Status_Claimed   = "claimed"
+	Fee_Status_Confirmed = "confirmed"
+	Fee_Status_Disputed  = "disputed"
+
+	Fee_Action_Confirm = "confirm"
+	Fee_Action_Dispute = "dispute"
+
+	// where one passenger's month stands. Unconfirmed is only a filter: the months
+	// with a claim still waiting on the owner, whatever else they are.
+	Fee_Month_Paid        = "paid"
+	Fee_Month_Partial     = "partial"
+	Fee_Month_Pending     = "pending"
+	Fee_Month_Unconfirmed = "unconfirmed"
+	Fee_Month_All         = "all"
+
+	// who wrote a fee payment down
+	Payment_Recorder_Passenger = "passenger"
+	Payment_Recorder_Owner     = "owner"
+
+	// what a driver said about a payment the owner recorded to them
+	Payment_Ack_Pending      = "pending"
+	Payment_Ack_Received     = "received"
+	Payment_Ack_Not_Received = "not_received"
+	Payment_Ack_All          = "all"
 )
 
 // OTP Operations
@@ -541,9 +663,10 @@ const (
 	NOTIFICATION_KEY_SERVICE_ID      = "serviceId"
 	NOTIFICATION_KEY_REQUEST_ID      = "requestId"
 	NOTIFICATION_KEY_OCCURRENCE_DATE = "occurrenceDate"
-	NOTIFICATION_KEY_LOCATION        = "location"
-	NOTIFICATION_KEY_LAT             = "lat"
-	NOTIFICATION_KEY_LNG             = "lng"
+	NOTIFICATION_KEY_STOP_SEQUENCE   = "stopSequence"
+	NOTIFICATION_KEY_ANNOUNCEMENT_ID = "announcementId"
+	NOTIFICATION_KEY_MONTH           = "month"
+	NOTIFICATION_KEY_PAYMENT_ID      = "paymentId"
 )
 
 // deep linking url types

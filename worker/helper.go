@@ -319,16 +319,93 @@ func runShiftSchedule(ginCtx *gin.Context, sessionId string) {
 		logger.LogError(sessionId, "failed to retire the finished shifts error: "+err.Error())
 	}
 
-	if err := db.Model(&postgress.ShiftOccurrence{}).
-		Where("status = ?", constants.Occurrence_Status_Scheduled).
-		Where("ends_at <= ?", database.BusinessNowMinute()).
-		Update("status", constants.Occurrence_Status_Completed).Error; err != nil {
-		logger.LogError(sessionId, "failed to complete the finished trips error: "+err.Error())
-	}
+	closeOverdueTrips(ginCtx, sessionId)
 
 	sendShiftReminders(ginCtx, sessionId)
 
 	logger.LogInfo("Response returned from runShiftSchedule", sessionId)
+}
+
+// shiftLabel names a shift in a message, a shift with no name still reads as one.
+func shiftLabel(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return "unnamed shift"
+	}
+
+	return name
+}
+
+// closeOverdueTrips closes the trips still open two hours after their end time. A trip
+// nobody started is missed. A trip its driver started but never brought to its last
+// stop is completed for them, never sooner than two hours after they started it, so a
+// driver who set off late is not cut short. Each trip is claimed by the update that
+// closes it, so its owner hears about it once however often this runs.
+func closeOverdueTrips(ginCtx *gin.Context, sessionId string) {
+	grace := time.Duration(constants.Trip_Close_Grace_Minutes) * time.Minute
+	cutoff := database.BusinessNow().Add(-grace).Format(constants.Minute_Datetime_Layout)
+
+	type closedTrip struct {
+		ID             string
+		ShiftID        string
+		ServiceID      string
+		OwnerID        string
+		DriverID       string
+		DriverName     string
+		ShiftName      string
+		OccurrenceDate string
+		StartTime      string
+		EndTime        string
+	}
+
+	returning := `
+		RETURNING id, shift_id, service_id, driver_id, driver_name, shift_name, occurrence_date, start_time, end_time,
+			COALESCE((SELECT owner_driver_id FROM pick_drop_services WHERE pick_drop_services.id = shift_occurrences.service_id), '') AS owner_id`
+
+	var missed []closedTrip
+	if err := database.DatabaseConn.Postgres.Raw(`
+		UPDATE shift_occurrences
+		SET status = ?, updated_at = now()
+		WHERE status = ? AND ends_at <= ?`+returning,
+		constants.Occurrence_Status_Missed, constants.Occurrence_Status_Scheduled, cutoff).Scan(&missed).Error; err != nil {
+		logger.LogError(sessionId, "failed to close the missed trips error: "+err.Error())
+	}
+
+	var abandoned []closedTrip
+	if err := database.DatabaseConn.Postgres.Raw(`
+		UPDATE shift_occurrences
+		SET status = ?, completed_at = now(), auto_completed = true, updated_at = now()
+		WHERE status = ? AND ends_at <= ? AND started_at <= ?`+returning,
+		constants.Occurrence_Status_Completed, constants.Occurrence_Status_In_Transit, cutoff, time.Now().Add(-grace)).Scan(&abandoned).Error; err != nil {
+		logger.LogError(sessionId, "failed to complete the abandoned trips error: "+err.Error())
+	}
+
+	tellOwners := func(trips []closedTrip, notificationType, title string, message func(closedTrip) string) {
+		for _, trip := range trips {
+			if trip.OwnerID == "" || trip.OwnerID == trip.DriverID {
+				continue
+			}
+
+			utils.SendUserNotification(ginCtx, sessionId, notificationType, trip.OwnerID, constants.Role_Driver, title, message(trip), map[string]string{
+				constants.NOTIFICATION_KEY_SHIFT_ID:        trip.ShiftID,
+				constants.NOTIFICATION_KEY_SERVICE_ID:      trip.ServiceID,
+				constants.NOTIFICATION_KEY_OCCURRENCE_DATE: trip.OccurrenceDate,
+			})
+		}
+	}
+
+	tellOwners(missed, constants.NOTIFICATION_TYPE_SHIFT_TRIP_MISSED, constants.NOTIFICATION_TITLE_SHIFT_TRIP_MISSED, func(trip closedTrip) string {
+		return fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_MISSED, shiftLabel(trip.ShiftName),
+			database.WeekdayDate(trip.OccurrenceDate), trip.StartTime, trip.EndTime, trip.DriverName)
+	})
+
+	tellOwners(abandoned, constants.NOTIFICATION_TYPE_SHIFT_TRIP_COMPLETED, constants.NOTIFICATION_TITLE_SHIFT_TRIP_COMPLETED, func(trip closedTrip) string {
+		return fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_AUTO_COMPLETED, shiftLabel(trip.ShiftName),
+			database.WeekdayDate(trip.OccurrenceDate), trip.DriverName)
+	})
+
+	if len(missed)+len(abandoned) > 0 {
+		logger.LogDebug2("closed overdue trips", sessionId, fmt.Sprintf("missed: %d, auto completed: %d", len(missed), len(abandoned)))
+	}
 }
 
 // sendShiftReminders tells the driver and every passenger travelling that a trip
@@ -400,13 +477,6 @@ func sendShiftReminders(ginCtx *gin.Context, sessionId string) {
 		logger.LogError(sessionId, "failed to claim the passenger reminders error: "+err.Error())
 	}
 
-	shiftName := func(name string) string {
-		if strings.TrimSpace(name) == "" {
-			return "unnamed shift"
-		}
-		return name
-	}
-
 	reminderData := func(shiftId, serviceId, date string) map[string]string {
 		return map[string]string{
 			constants.NOTIFICATION_KEY_SHIFT_ID:        shiftId,
@@ -426,7 +496,7 @@ func sendShiftReminders(ginCtx *gin.Context, sessionId string) {
 		}
 
 		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_REMINDER_DRIVER,
-			shiftName(reminder.ShiftName), reminder.ServiceName, reminder.StartTime, firstStop, reminder.VehicleNumber)
+			shiftLabel(reminder.ShiftName), reminder.ServiceName, reminder.StartTime, firstStop, reminder.VehicleNumber)
 
 		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.DriverID, constants.Role_Driver,
 			constants.NOTIFICATION_TITLE_SHIFT_REMINDER, message, reminderData(reminder.ShiftID, reminder.ServiceID, reminder.OccurrenceDate))
@@ -434,7 +504,7 @@ func sendShiftReminders(ginCtx *gin.Context, sessionId string) {
 
 	for _, reminder := range passengers {
 		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_REMINDER_RIDER,
-			shiftName(reminder.ShiftName), reminder.ServiceName, reminder.StartTime,
+			shiftLabel(reminder.ShiftName), reminder.ServiceName, reminder.StartTime,
 			reminder.Location, reminder.LocationTime, reminder.DriverName, reminder.VehicleNumber)
 
 		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_REMINDER, reminder.PassengerID, constants.Role_Passenger,

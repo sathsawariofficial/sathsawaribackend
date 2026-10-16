@@ -8,8 +8,11 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,9 +53,12 @@ func passengerNotice(passengerId, notificationType, title, message string) notic
 }
 
 func sendNotices(ctx *gin.Context, sessionId, serviceId string, notices []notice) {
-	data := map[string]string{constants.NOTIFICATION_KEY_SERVICE_ID: serviceId}
-
 	for _, item := range notices {
+		data := map[string]string{constants.NOTIFICATION_KEY_SERVICE_ID: serviceId}
+		for key, value := range item.Data {
+			data[key] = value
+		}
+
 		utils.SendUserNotification(ctx, sessionId, item.Type, item.UserId, item.UserType, item.Title, item.Message, data)
 	}
 }
@@ -61,6 +67,26 @@ func sendNotices(ctx *gin.Context, sessionId, serviceId string, notices []notice
 // service, and only the one they run is ever touched.
 func requireOwnedService(ctx *gin.Context, sessionId, driverId string) (service postgress.PickDropService, err error) {
 	service, err = database.GetActiveServiceByOwner(ctx, driverId)
+	if err == nil {
+		return
+	}
+
+	if isNotFound(err) {
+		err = errors.New(constants.Not_Service_Owner)
+	} else {
+		logger.LogError(sessionId, "failed to read the service error: "+err.Error())
+		err = errors.New(constants.Unknown_Error)
+	}
+	logger.LogError(sessionId, err)
+
+	return
+}
+
+// requireHistoryService is the gate of the owner apis that read what already happened:
+// a service id names one they own or owned, in any state, and without one it is their
+// active service or the last one they ran.
+func requireHistoryService(ctx *gin.Context, sessionId, driverId, serviceId string) (service postgress.PickDropService, err error) {
+	service, err = database.GetHistoryServiceByOwner(ctx, driverId, serviceId)
 	if err == nil {
 		return
 	}
@@ -2297,4 +2323,927 @@ func rejoinFrom(status string, decidedAt, endedAt *time.Time) *time.Time {
 
 	until := decided.Add(time.Duration(constants.Rejoin_Cooldown_Days) * 24 * time.Hour)
 	return &until
+}
+
+////////////////////////////// fees and driver payments //////////////////////////////
+
+// memberStatuses are the memberships that were approved at some point, whatever ended
+// them since: the ones a passenger owes a fee under, and a driver can be paid under.
+var memberStatuses = []string{
+	constants.Membership_Status_Approved,
+	constants.Membership_Status_Left,
+	constants.Membership_Status_Removed,
+	constants.Membership_Status_Closed,
+}
+
+func currentMonth() string {
+	return database.BusinessNow().Format(constants.Month_Layout)
+}
+
+func monthStart(month string) time.Time {
+	start, _ := time.ParseInLocation(constants.Month_Layout, month, constants.Business_Location)
+	return start
+}
+
+func addMonths(month string, months int) string {
+	return monthStart(month).AddDate(0, months, 0).Format(constants.Month_Layout)
+}
+
+func monthOf(at time.Time) string {
+	return at.In(constants.Business_Location).Format(constants.Month_Layout)
+}
+
+// monthLabel is a month as a notification says it, October 2026.
+func monthLabel(month string) string {
+	return monthStart(month).Format("January 2006")
+}
+
+// rupees is an amount as a notification says it, Rs 12,500.
+func rupees(amount int64) string {
+	digits := strconv.FormatInt(amount, 10)
+
+	grouped := make([]byte, 0, len(digits)+len(digits)/3)
+	for i := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped = append(grouped, ',')
+		}
+		grouped = append(grouped, digits[i])
+	}
+
+	return "Rs " + string(grouped)
+}
+
+func paidOnLabel(at time.Time) string {
+	return at.In(constants.Business_Location).Format("2 Jan 2006")
+}
+
+// feeStatus is where a month stands: nothing paid is pending, less than a fee that is
+// set is partial, anything else is paid. Disputed payments are never counted in paid.
+// feeRosterSelect says the same in SQL, the two have to agree.
+func feeStatus(fee, paid int64) string {
+	switch {
+	case paid == 0:
+		return constants.Fee_Month_Pending
+	case fee > 0 && paid < fee:
+		return constants.Fee_Month_Partial
+	default:
+		return constants.Fee_Month_Paid
+	}
+}
+
+func feeAmounts(fee, confirmed, claimed, disputed int64) FeeAmounts {
+	paid := confirmed + claimed
+
+	var outstanding int64
+	if fee > paid {
+		outstanding = fee - paid
+	}
+
+	return FeeAmounts{
+		Fee:         fee,
+		Paid:        paid,
+		Confirmed:   confirmed,
+		Unconfirmed: claimed,
+		Disputed:    disputed,
+		Outstanding: outstanding,
+		Status:      feeStatus(fee, paid),
+	}
+}
+
+func feeNotice(passengerId, title, message, month, paymentId string) notice {
+	item := passengerNotice(passengerId, constants.NOTIFICATION_TYPE_PICKDROP_FEE, title, message)
+	item.Data = map[string]string{constants.NOTIFICATION_KEY_MONTH: month}
+	if paymentId != "" {
+		item.Data[constants.NOTIFICATION_KEY_PAYMENT_ID] = paymentId
+	}
+
+	return item
+}
+
+// memberDuring keeps the memberships that were in force at some point between start
+// and end: approved before the end, and not ended before the start.
+func memberDuring(query *gorm.DB, start, end time.Time) *gorm.DB {
+	return query.Where("status IN ?", memberStatuses).
+		Where("decided_at IS NOT NULL").
+		Where("decided_at < ?", end).
+		Where("(ended_at IS NULL OR ended_at >= ?)", start)
+}
+
+// checkFeeMonth refuses a month the passenger did not belong to the service in. A
+// current member can also pay the month after this one, ahead of time, which needs no
+// rule of its own: their membership is still open then.
+func checkFeeMonth(tx *gorm.DB, serviceId, passengerId, name, month string) error {
+	if limit := addMonths(currentMonth(), 1); month > limit {
+		return utils.Refuse(fmt.Sprintf(constants.Fee_Month_Too_Far, monthLabel(limit)))
+	}
+
+	start := monthStart(month)
+
+	var count int64
+	if err := memberDuring(tx.Model(&postgress.PickDropPassenger{}), start, start.AddDate(0, 1, 0)).
+		Where("service_id = ?", serviceId).
+		Where("passenger_id = ?", passengerId).
+		Count(&count).Error; err != nil {
+		return err
+	}
+
+	if count == 0 {
+		return utils.Refuse(fmt.Sprintf(constants.Fee_Month_Not_Member, name, monthLabel(month)))
+	}
+
+	return nil
+}
+
+// recordFeePayment is a passenger telling the owner they paid toward a month. It is
+// written as claimed and is never changed by the passenger again. recordedBy is the
+// parent when a parent pays for a sub account.
+func recordFeePayment(orgCtx *gin.Context, sessionId, passengerId, recordedBy string, request FeePaymentRequest) (
+	service postgress.PickDropService, paymentId string, notices []notice, err error) {
+	logger.LogInfo("Request received in recordFeePayment", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		passenger, e := database.GetActiveUserAccount(tx.Statement.Context, passengerId, constants.Role_Passenger)
+		if e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Passenger_Not_Found)
+			}
+			return e
+		}
+
+		if service, e = getActiveService(tx, request.ServiceId); e != nil {
+			return e
+		}
+
+		if e = checkFeeMonth(tx, service.ID, passengerId, passenger.Name, request.Month); e != nil {
+			return e
+		}
+
+		payment := postgress.PickDropFeePayment{
+			ID:           database.GenerateUUID(),
+			ServiceID:    service.ID,
+			Month:        request.Month,
+			PassengerID:  passengerId,
+			Amount:       request.Amount,
+			PaidAt:       request.paidAt,
+			Note:         request.Note,
+			Status:       constants.Fee_Status_Claimed,
+			RecordedBy:   recordedBy,
+			RecorderRole: constants.Payment_Recorder_Passenger,
+		}
+
+		if e = tx.Create(&payment).Error; e != nil {
+			return e
+		}
+		paymentId = payment.ID
+
+		item := driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_FEE, constants.NOTIFICATION_TITLE_FEE_PAID,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_FEE_PAID, passenger.Name, rupees(payment.Amount), monthLabel(payment.Month)))
+		item.Data = map[string]string{constants.NOTIFICATION_KEY_MONTH: payment.Month, constants.NOTIFICATION_KEY_PAYMENT_ID: payment.ID}
+		notices = append(notices, item)
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from recordFeePayment", sessionId)
+
+	return
+}
+
+// recordOwnerFeePayment is the owner writing down a payment a passenger made to them.
+// The owner saw the money, so it is confirmed from the start.
+func recordOwnerFeePayment(orgCtx *gin.Context, sessionId string, service postgress.PickDropService, ownerId string, request OwnerFeePaymentRequest) (
+	paymentId string, notices []notice, err error) {
+	logger.LogInfo("Request received in recordOwnerFeePayment", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		passenger, e := database.GetUserAccount(tx.Statement.Context, request.PassengerId, constants.Role_Passenger)
+		if e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Passenger_Not_Found)
+			}
+			return e
+		}
+
+		if e = checkFeeMonth(tx, service.ID, request.PassengerId, passenger.Name, request.Month); e != nil {
+			return e
+		}
+
+		now := time.Now()
+		payment := postgress.PickDropFeePayment{
+			ID:           database.GenerateUUID(),
+			ServiceID:    service.ID,
+			Month:        request.Month,
+			PassengerID:  request.PassengerId,
+			Amount:       request.Amount,
+			PaidAt:       request.paidAt,
+			Note:         request.Note,
+			Status:       constants.Fee_Status_Confirmed,
+			RecordedBy:   ownerId,
+			RecorderRole: constants.Payment_Recorder_Owner,
+			DecidedBy:    ownerId,
+			DecidedAt:    &now,
+		}
+
+		if e = tx.Create(&payment).Error; e != nil {
+			return e
+		}
+		paymentId = payment.ID
+
+		notices = append(notices, feeNotice(payment.PassengerID, constants.NOTIFICATION_TITLE_FEE_RECORDED,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_FEE_RECORDED, service.Name, rupees(payment.Amount), monthLabel(payment.Month)),
+			payment.Month, payment.ID))
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from recordOwnerFeePayment", sessionId)
+
+	return
+}
+
+// decideFeePayment confirms or disputes one payment of the owner's service. A claim
+// can go either way, a disputed payment can still be confirmed when the money turns
+// up, and a confirmed one is final.
+func decideFeePayment(orgCtx *gin.Context, service postgress.PickDropService, ownerId string, decision FeeDecision) (notices []notice, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var payment postgress.PickDropFeePayment
+		if e := forUpdate(tx).Where("id = ?", decision.PaymentId).Where("service_id = ?", service.ID).First(&payment).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Payment_Not_Found)
+			}
+			return e
+		}
+
+		status := constants.Fee_Status_Confirmed
+		title := constants.NOTIFICATION_TITLE_FEE_CONFIRMED
+		message := constants.NOTIFICATION_MESSAGE_FEE_CONFIRMED
+
+		switch decision.Action {
+		case constants.Fee_Action_Confirm:
+			if payment.Status == constants.Fee_Status_Confirmed {
+				return utils.Refuse(fmt.Sprintf(constants.Payment_Already_Decided, payment.Status))
+			}
+		default:
+			if payment.Status != constants.Fee_Status_Claimed {
+				return utils.Refuse(fmt.Sprintf(constants.Payment_Already_Decided, payment.Status))
+			}
+
+			status = constants.Fee_Status_Disputed
+			title = constants.NOTIFICATION_TITLE_FEE_DISPUTED
+			message = constants.NOTIFICATION_MESSAGE_FEE_DISPUTED
+		}
+
+		now := time.Now()
+		if e := tx.Model(&postgress.PickDropFeePayment{}).Where("id = ?", payment.ID).Updates(map[string]interface{}{
+			"status":        status,
+			"decided_by":    ownerId,
+			"decided_at":    &now,
+			"decision_note": decision.Note,
+		}).Error; e != nil {
+			return e
+		}
+
+		message = fmt.Sprintf(message, service.Name, rupees(payment.Amount), monthLabel(payment.Month))
+		if decision.Note != "" {
+			message += " " + decision.Note
+		}
+
+		notices = append(notices, feeNotice(payment.PassengerID, title, message, payment.Month, payment.ID))
+
+		return nil
+	})
+
+	return
+}
+
+// setFees writes the monthly fee of several passengers from one month on, all of them
+// or none. Each has to be, or have been, a passenger of the service. Setting a fee
+// again from the same month replaces it.
+func setFees(orgCtx *gin.Context, sessionId string, service postgress.PickDropService, ownerId string, request SetFeesRequest) (err error) {
+	logger.LogInfo("Request received in setFees", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	passengerIds := make([]string, 0, len(request.Fees))
+	for _, fee := range request.Fees {
+		passengerIds = append(passengerIds, fee.PassengerId)
+	}
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var members []string
+		if e := tx.Model(&postgress.PickDropPassenger{}).
+			Where("service_id = ?", service.ID).
+			Where("passenger_id IN ?", passengerIds).
+			Where("status IN ?", memberStatuses).
+			Where("decided_at IS NOT NULL").
+			Distinct().
+			Pluck("passenger_id", &members).Error; e != nil {
+			return e
+		}
+
+		known := make(map[string]bool, len(members))
+		for _, id := range members {
+			known[id] = true
+		}
+
+		for _, id := range passengerIds {
+			if !known[id] {
+				name := id
+				if user, e := database.GetUserById(tx.Statement.Context, id); e == nil {
+					name = user.Name
+				}
+
+				return utils.Refuse(fmt.Sprintf(constants.Fee_Passenger_Never_Member, name))
+			}
+		}
+
+		now := time.Now()
+		rows := make([]postgress.PickDropPassengerFee, 0, len(request.Fees))
+		for _, fee := range request.Fees {
+			rows = append(rows, postgress.PickDropPassengerFee{
+				ID:          database.GenerateUUID(),
+				ServiceID:   service.ID,
+				PassengerID: fee.PassengerId,
+				FromMonth:   request.FromMonth,
+				Amount:      fee.Amount,
+				SetBy:       ownerId,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			})
+		}
+
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "service_id"}, {Name: "passenger_id"}, {Name: "from_month"}},
+			DoUpdates: clause.AssignmentColumns([]string{"amount", "set_by", "updated_at"}),
+		}).Create(&rows).Error
+	})
+
+	logger.LogInfo("Response returned from setFees", sessionId)
+
+	return
+}
+
+// feeRosterSelect is one month of a service as one query: everybody who belonged to
+// it at any point of the month and anybody who paid toward the month, each with the
+// fee in force that month and what they paid, split by where each payment stands. A
+// passenger deleted since keeps their archived name. status follows feeStatus.
+const feeRosterSelect = `
+	WITH roster AS (
+		SELECT passenger_id FROM pick_drop_passengers
+		WHERE service_id = @service
+		  AND status IN @members
+		  AND decided_at IS NOT NULL
+		  AND decided_at < @end
+		  AND (ended_at IS NULL OR ended_at >= @start)
+		UNION
+		SELECT passenger_id FROM pick_drop_fee_payments
+		WHERE service_id = @service AND month = @month
+	),
+	fees AS (
+		SELECT DISTINCT ON (passenger_id) passenger_id, amount
+		FROM pick_drop_passenger_fees
+		WHERE service_id = @service AND from_month <= @month
+		ORDER BY passenger_id, from_month DESC
+	),
+	paid AS (
+		SELECT passenger_id,
+			COALESCE(SUM(amount) FILTER (WHERE status = @confirmed), 0) AS confirmed_amount,
+			COALESCE(SUM(amount) FILTER (WHERE status = @claimed), 0) AS claimed_amount,
+			COALESCE(SUM(amount) FILTER (WHERE status = @disputed), 0) AS disputed_amount,
+			COUNT(*) FILTER (WHERE status = @claimed) AS awaiting_count,
+			MAX(paid_at) FILTER (WHERE status <> @disputed) AS last_paid_at
+		FROM pick_drop_fee_payments
+		WHERE service_id = @service AND month = @month
+		GROUP BY passenger_id
+	),
+	amounts AS (
+		SELECT
+			roster.passenger_id,
+			COALESCE(passengers.name, del_passengers.name, '') AS passenger_name,
+			COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
+			passengers.id IS NULL AS is_deleted,
+			COALESCE(fees.amount, 0) AS fee,
+			COALESCE(paid.confirmed_amount, 0) AS confirmed_amount,
+			COALESCE(paid.claimed_amount, 0) AS claimed_amount,
+			COALESCE(paid.disputed_amount, 0) AS disputed_amount,
+			COALESCE(paid.awaiting_count, 0) AS awaiting_count,
+			paid.last_paid_at
+		FROM roster
+		LEFT JOIN fees ON fees.passenger_id = roster.passenger_id
+		LEFT JOIN paid ON paid.passenger_id = roster.passenger_id
+		LEFT JOIN users AS passengers ON passengers.id = roster.passenger_id
+		LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id
+		LEFT JOIN del_users AS del_passengers ON del_passengers.id = roster.passenger_id
+	)
+	SELECT amounts.*,
+		CASE
+			WHEN confirmed_amount + claimed_amount = 0 THEN @pending
+			WHEN fee > 0 AND confirmed_amount + claimed_amount < fee THEN @partial
+			ELSE @paid
+		END AS status
+	FROM amounts`
+
+func feeRosterParams(serviceId string, filter FeeRosterFilter) map[string]interface{} {
+	start := monthStart(filter.Month)
+
+	return map[string]interface{}{
+		"service":   serviceId,
+		"month":     filter.Month,
+		"start":     start,
+		"end":       start.AddDate(0, 1, 0),
+		"members":   memberStatuses,
+		"confirmed": constants.Fee_Status_Confirmed,
+		"claimed":   constants.Fee_Status_Claimed,
+		"disputed":  constants.Fee_Status_Disputed,
+		"paid":      constants.Fee_Month_Paid,
+		"partial":   constants.Fee_Month_Partial,
+		"pending":   constants.Fee_Month_Pending,
+		"status":    filter.Status,
+		"search":    utils.LikeTerm(filter.Search),
+	}
+}
+
+// feeRosterMatch is the condition the filter puts on a month's rows.
+func feeRosterMatch(filter FeeRosterFilter) string {
+	match := "TRUE"
+
+	switch filter.Status {
+	case constants.Fee_Month_Unconfirmed:
+		match = "awaiting_count > 0"
+	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending:
+		match = "status = @status"
+	}
+
+	if filter.Search != "" {
+		match += " AND passenger_name ILIKE @search"
+	}
+
+	return match
+}
+
+// getFeeRoster reads one page of a month, the totals of the whole month and, in one
+// more query, every payment toward the month of the passengers on the page.
+func getFeeRoster(orgCtx *gin.Context, serviceId string, filter FeeRosterFilter, page int) (
+	rows []postgress.FeeRosterDetails, payments []postgress.FeePaymentDetails, totals feeRosterTotalsRow, err error) {
+	limit, offset := pageBounds(page)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	params := feeRosterParams(serviceId, filter)
+	params["limit"] = limit
+	params["offset"] = offset
+	match := feeRosterMatch(filter)
+
+	if err = db.Raw(`
+		SELECT
+			COUNT(*) AS passengers,
+			COUNT(*) FILTER (WHERE `+match+`) AS matching,
+			COUNT(*) FILTER (WHERE status = @paid) AS paid,
+			COUNT(*) FILTER (WHERE status = @partial) AS partial,
+			COUNT(*) FILTER (WHERE status = @pending) AS pending,
+			COUNT(*) FILTER (WHERE awaiting_count > 0) AS unconfirmed,
+			COALESCE(SUM(fee), 0) AS expected,
+			COALESCE(SUM(confirmed_amount), 0) AS confirmed,
+			COALESCE(SUM(claimed_amount), 0) AS claimed,
+			COALESCE(SUM(GREATEST(fee - confirmed_amount - claimed_amount, 0)), 0) AS outstanding
+		FROM (`+feeRosterSelect+`) AS months`, params).Scan(&totals).Error; err != nil {
+		return
+	}
+
+	if err = db.Raw(`SELECT * FROM (`+feeRosterSelect+`) AS months WHERE `+match+`
+		ORDER BY passenger_name, passenger_id LIMIT @limit OFFSET @offset`, params).Scan(&rows).Error; err != nil {
+		return
+	}
+
+	passengerIds := make([]string, 0, len(rows))
+	for _, row := range rows {
+		passengerIds = append(passengerIds, row.PassengerID)
+	}
+
+	payments, err = getFeePayments(db, serviceId, passengerIds, []string{filter.Month})
+
+	return
+}
+
+// getFeePayments reads the payments of some passengers toward some months, oldest
+// first, each with the name of whoever wrote it down.
+func getFeePayments(db *gorm.DB, serviceId string, passengerIds, months []string) (payments []postgress.FeePaymentDetails, err error) {
+	if len(passengerIds) == 0 || len(months) == 0 {
+		return
+	}
+
+	err = db.Table("pick_drop_fee_payments").
+		Joins("LEFT JOIN users AS recorders ON recorders.id = pick_drop_fee_payments.recorded_by").
+		Joins("LEFT JOIN del_users AS del_recorders ON del_recorders.id = pick_drop_fee_payments.recorded_by").
+		Select(`
+			pick_drop_fee_payments.id,
+			pick_drop_fee_payments.service_id,
+			pick_drop_fee_payments.month,
+			pick_drop_fee_payments.passenger_id,
+			pick_drop_fee_payments.amount,
+			pick_drop_fee_payments.paid_at,
+			pick_drop_fee_payments.note,
+			pick_drop_fee_payments.status,
+			pick_drop_fee_payments.recorded_by,
+			pick_drop_fee_payments.recorder_role,
+			COALESCE(recorders.name, del_recorders.name, '') AS recorder_name,
+			pick_drop_fee_payments.decided_at,
+			pick_drop_fee_payments.decision_note,
+			pick_drop_fee_payments.created_at`).
+		Where("pick_drop_fee_payments.service_id = ?", serviceId).
+		Where("pick_drop_fee_payments.passenger_id IN ?", passengerIds).
+		Where("pick_drop_fee_payments.month IN ?", months).
+		Order("pick_drop_fee_payments.paid_at, pick_drop_fee_payments.created_at").
+		Find(&payments).Error
+
+	return
+}
+
+// remindFees pushes every passenger still owing for a month, partly or wholly, once in
+// a while at most. Passengers deleted since are left alone. The cooldown is taken
+// before anything is read, so two taps cannot both go through, and given back when
+// the reminder could not be worked out.
+func remindFees(orgCtx *gin.Context, sessionId string, service postgress.PickDropService, month string) (notices []notice, err error) {
+	logger.LogInfo("Request received in remindFees", sessionId)
+
+	key := fmt.Sprintf("pickdrop:fee_reminder:%s:%s", service.ID, month)
+	count, err := redis.IncrementWithTTL(database.DatabaseConn.RedisConn, key, constants.Fee_Reminder_Cooldown_Hours*time.Hour)
+	if err != nil {
+		return
+	}
+
+	if count > 1 {
+		err = utils.Refuse(fmt.Sprintf(constants.Fee_Reminder_Too_Soon, monthLabel(month), constants.Fee_Reminder_Cooldown_Hours))
+		return
+	}
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	params := feeRosterParams(service.ID, FeeRosterFilter{Month: month})
+
+	var rows []postgress.FeeRosterDetails
+	if err = database.DatabaseConn.Postgres.WithContext(ctx).Raw(`SELECT * FROM (`+feeRosterSelect+`) AS months
+		WHERE status IN (@pending, @partial) AND NOT is_deleted`, params).Scan(&rows).Error; err != nil {
+		if e := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, key); e != nil {
+			logger.LogError(sessionId, e)
+		}
+		return
+	}
+
+	for _, row := range rows {
+		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_FEE_REMINDER, service.Name, monthLabel(month))
+		if amounts := feeAmounts(row.Fee, row.ConfirmedAmount, row.ClaimedAmount, row.DisputedAmount); amounts.Outstanding > 0 {
+			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_FEE_REMINDER_PARTIAL, rupees(amounts.Outstanding), service.Name, monthLabel(month))
+		}
+
+		notices = append(notices, feeNotice(row.PassengerID, constants.NOTIFICATION_TITLE_FEE_REMINDER, message, month, ""))
+	}
+
+	logger.LogInfo("Response returned from remindFees", sessionId)
+
+	return
+}
+
+// getPassengerFees reads one passenger's months in a service, newest first: every
+// month they belonged to it up to this one, and every month paid toward, the month
+// ahead included. Months are few, a dozen a year, so all of them are worked out for
+// the summary and only the page's payments are read. neverMember is the refusal for
+// somebody with neither a membership nor a payment there.
+func getPassengerFees(orgCtx *gin.Context, service postgress.PickDropService, passengerId, neverMember string, page int) (data passengerFeesData, err error) {
+	limit, offset := pageBounds(page)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	data.Service = service
+	data.Passenger = passengerId
+
+	var memberships []postgress.PickDropPassenger
+	if err = db.Where("service_id = ?", service.ID).
+		Where("passenger_id = ?", passengerId).
+		Where("status IN ?", memberStatuses).
+		Where("decided_at IS NOT NULL").
+		Find(&memberships).Error; err != nil {
+		return
+	}
+
+	var paidMonths []feeMonthRow
+	if err = db.Raw(`
+		SELECT month,
+			COALESCE(SUM(amount) FILTER (WHERE status = @confirmed), 0) AS confirmed,
+			COALESCE(SUM(amount) FILTER (WHERE status = @claimed), 0) AS claimed,
+			COALESCE(SUM(amount) FILTER (WHERE status = @disputed), 0) AS disputed
+		FROM pick_drop_fee_payments
+		WHERE service_id = @service AND passenger_id = @passenger
+		GROUP BY month`, map[string]interface{}{
+		"service":   service.ID,
+		"passenger": passengerId,
+		"confirmed": constants.Fee_Status_Confirmed,
+		"claimed":   constants.Fee_Status_Claimed,
+		"disputed":  constants.Fee_Status_Disputed,
+	}).Scan(&paidMonths).Error; err != nil {
+		return
+	}
+
+	if len(memberships) == 0 && len(paidMonths) == 0 {
+		err = utils.Refuse(neverMember)
+		return
+	}
+
+	var fees []postgress.PickDropPassengerFee
+	if err = db.Where("service_id = ?", service.ID).
+		Where("passenger_id = ?", passengerId).
+		Order("from_month").
+		Find(&fees).Error; err != nil {
+		return
+	}
+
+	if err = db.Raw(`SELECT COALESCE((SELECT name FROM users WHERE id = ?), (SELECT name FROM del_users WHERE id = ?), '')`,
+		passengerId, passengerId).Scan(&data.Name).Error; err != nil {
+		return
+	}
+
+	now := currentMonth()
+	months := map[string]*feeMonth{}
+	for _, membership := range memberships {
+		last := now
+		if membership.EndedAt != nil && monthOf(*membership.EndedAt) < now {
+			last = monthOf(*membership.EndedAt)
+		}
+
+		for month := monthOf(*membership.DecidedAt); month <= last; month = addMonths(month, 1) {
+			months[month] = &feeMonth{Month: month}
+		}
+	}
+
+	for _, row := range paidMonths {
+		if months[row.Month] == nil {
+			months[row.Month] = &feeMonth{Month: row.Month}
+		}
+		months[row.Month].Confirmed = row.Confirmed
+		months[row.Month].Claimed = row.Claimed
+		months[row.Month].Disputed = row.Disputed
+	}
+
+	for _, month := range months {
+		// fees come oldest first, the last one starting by this month is in force
+		for _, fee := range fees {
+			if fee.FromMonth > month.Month {
+				break
+			}
+			month.Fee = fee.Amount
+		}
+
+		data.Months = append(data.Months, *month)
+	}
+
+	sort.Slice(data.Months, func(i, j int) bool { return data.Months[i].Month > data.Months[j].Month })
+
+	data.TotalRows = int64(len(data.Months))
+	if offset < len(data.Months) {
+		data.Page = data.Months[offset:min(offset+limit, len(data.Months))]
+	}
+
+	pageMonths := make([]string, 0, len(data.Page))
+	for _, month := range data.Page {
+		pageMonths = append(pageMonths, month.Month)
+	}
+
+	data.Payments, err = getFeePayments(db, service.ID, []string{passengerId}, pageMonths)
+
+	return
+}
+
+// getPassengerService finds a service a passenger reads their fees in: any service,
+// in any state, since what was paid to one that has closed stays readable.
+func getPassengerService(orgCtx *gin.Context, serviceId string) (service postgress.PickDropService, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Where("id = ?", serviceId).First(&service).Error
+	if isNotFound(err) {
+		err = utils.Refuse(constants.Service_Not_Found)
+	}
+
+	return
+}
+
+// recordDriverPayment is the owner writing down a payment they made to a driver who
+// is, or was, a driver of their service.
+func recordDriverPayment(orgCtx *gin.Context, sessionId string, service postgress.PickDropService, ownerId string, request DriverPaymentRequest) (
+	paymentId string, notices []notice, err error) {
+	logger.LogInfo("Request received in recordDriverPayment", sessionId)
+
+	if request.DriverId == ownerId {
+		err = utils.Refuse(constants.Payment_To_Self)
+		return
+	}
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if _, err = database.GetUserAccount(ctx, request.DriverId, constants.Role_Driver); err != nil {
+		if isNotFound(err) {
+			err = utils.Refuse(constants.Driver_Not_Found)
+		}
+		return
+	}
+
+	var count int64
+	if err = db.Model(&postgress.PickDropDriver{}).
+		Where("service_id = ?", service.ID).
+		Where("driver_id = ?", request.DriverId).
+		Where("status IN ?", memberStatuses).
+		Where("decided_at IS NOT NULL").
+		Count(&count).Error; err != nil {
+		return
+	}
+
+	if count == 0 {
+		err = utils.Refuse(constants.Payment_Driver_Not_Member)
+		return
+	}
+
+	payment := postgress.PickDropDriverPayment{
+		ID:              database.GenerateUUID(),
+		ServiceID:       service.ID,
+		DriverID:        request.DriverId,
+		Amount:          request.Amount,
+		PaidAt:          request.paidAt,
+		Note:            request.Note,
+		RecordedBy:      ownerId,
+		Acknowledgement: constants.Payment_Ack_Pending,
+	}
+
+	if err = db.Create(&payment).Error; err != nil {
+		return
+	}
+	paymentId = payment.ID
+
+	item := driverNotice(payment.DriverID, constants.NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT, constants.NOTIFICATION_TITLE_DRIVER_PAID,
+		fmt.Sprintf(constants.NOTIFICATION_MESSAGE_DRIVER_PAID, service.Name, rupees(payment.Amount), paidOnLabel(payment.PaidAt)))
+	item.Data = map[string]string{constants.NOTIFICATION_KEY_PAYMENT_ID: payment.ID}
+	notices = append(notices, item)
+
+	logger.LogInfo("Response returned from recordDriverPayment", sessionId)
+
+	return
+}
+
+// getDriverPayments reads one page of driver payments, of one service for its owner or
+// of one driver across every service they were paid by, and the totals of everything
+// the filter leaves.
+func getDriverPayments(orgCtx *gin.Context, serviceId, driverId string, filter DriverPaymentFilter, page int) (
+	rows []postgress.DriverPaymentDetails, totals driverPaymentTotalsRow, err error) {
+	limit, offset := pageBounds(page)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("pick_drop_driver_payments").
+		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = pick_drop_driver_payments.service_id").
+		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_driver_payments.driver_id").
+		Joins("LEFT JOIN del_users AS del_drivers ON del_drivers.id = pick_drop_driver_payments.driver_id")
+
+	if serviceId != "" {
+		query = query.Where("pick_drop_driver_payments.service_id = ?", serviceId)
+	}
+
+	if driverId != "" {
+		query = query.Where("pick_drop_driver_payments.driver_id = ?", driverId)
+	}
+
+	if filter.Acknowledgement != constants.Payment_Ack_All {
+		query = query.Where("pick_drop_driver_payments.acknowledgement = ?", filter.Acknowledgement)
+	}
+
+	if filter.StartDate != "" {
+		start, _ := utils.ParseBusinessDate(filter.StartDate, "start date")
+		query = query.Where("pick_drop_driver_payments.paid_at >= ?", start)
+	}
+
+	if filter.EndDate != "" {
+		end, _ := utils.ParseBusinessDate(filter.EndDate, "end date")
+		query = query.Where("pick_drop_driver_payments.paid_at < ?", end.AddDate(0, 0, 1))
+	}
+
+	if err = query.Session(&gorm.Session{}).Select(`
+		COUNT(*) AS payments,
+		COALESCE(SUM(pick_drop_driver_payments.amount), 0) AS total,
+		COALESCE(SUM(pick_drop_driver_payments.amount) FILTER (WHERE pick_drop_driver_payments.acknowledgement = ?), 0) AS received,
+		COALESCE(SUM(pick_drop_driver_payments.amount) FILTER (WHERE pick_drop_driver_payments.acknowledgement = ?), 0) AS not_received,
+		COALESCE(SUM(pick_drop_driver_payments.amount) FILTER (WHERE pick_drop_driver_payments.acknowledgement = ?), 0) AS pending`,
+		constants.Payment_Ack_Received, constants.Payment_Ack_Not_Received, constants.Payment_Ack_Pending).
+		Scan(&totals).Error; err != nil {
+		return
+	}
+
+	err = query.Select(`
+			pick_drop_driver_payments.id,
+			pick_drop_driver_payments.service_id,
+			COALESCE(pick_drop_services.name, '') AS service_name,
+			pick_drop_driver_payments.driver_id,
+			COALESCE(drivers.name, del_drivers.name, '') AS driver_name,
+			COALESCE(drivers.mobile, '') AS driver_mobile,
+			pick_drop_driver_payments.amount,
+			pick_drop_driver_payments.paid_at,
+			pick_drop_driver_payments.note,
+			pick_drop_driver_payments.acknowledgement,
+			pick_drop_driver_payments.acknowledged_at,
+			pick_drop_driver_payments.acknowledgement_note,
+			pick_drop_driver_payments.created_at`).
+		Order("pick_drop_driver_payments.paid_at DESC, pick_drop_driver_payments.created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+
+	return
+}
+
+// acknowledgePayment is a driver saying whether a payment the owner recorded reached
+// them. Not received can turn into received when the money turns up, received is
+// final, and saying the same thing twice is refused rather than pushing the owner again.
+func acknowledgePayment(orgCtx *gin.Context, sessionId, driverId string, request AcknowledgePaymentRequest) (
+	service postgress.PickDropService, notices []notice, err error) {
+	logger.LogInfo("Request received in acknowledgePayment", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var payment postgress.PickDropDriverPayment
+		if e := forUpdate(tx).Where("id = ?", request.PaymentId).Where("driver_id = ?", driverId).First(&payment).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Payment_Not_Found)
+			}
+			return e
+		}
+
+		switch payment.Acknowledgement {
+		case constants.Payment_Ack_Received:
+			return utils.Refuse(constants.Payment_Already_Received)
+		case constants.Payment_Ack_Not_Received:
+			if request.Acknowledgement == constants.Payment_Ack_Not_Received {
+				return utils.Refuse(constants.Payment_Already_Missing)
+			}
+		}
+
+		now := time.Now()
+		if e := tx.Model(&postgress.PickDropDriverPayment{}).Where("id = ?", payment.ID).Updates(map[string]interface{}{
+			"acknowledgement":      request.Acknowledgement,
+			"acknowledged_at":      &now,
+			"acknowledgement_note": request.Note,
+		}).Error; e != nil {
+			return e
+		}
+
+		if e := tx.Where("id = ?", payment.ServiceID).First(&service).Error; e != nil {
+			return e
+		}
+
+		driver, e := database.GetUserById(tx.Statement.Context, driverId)
+		if e != nil {
+			return e
+		}
+
+		title := constants.NOTIFICATION_TITLE_PAYMENT_RECEIVED
+		message := constants.NOTIFICATION_MESSAGE_PAYMENT_RECEIVED
+		if request.Acknowledgement == constants.Payment_Ack_Not_Received {
+			title = constants.NOTIFICATION_TITLE_PAYMENT_MISSING
+			message = constants.NOTIFICATION_MESSAGE_PAYMENT_MISSING
+		}
+
+		message = fmt.Sprintf(message, driver.Name, rupees(payment.Amount), paidOnLabel(payment.PaidAt))
+		if request.Note != "" {
+			message += " " + request.Note
+		}
+
+		item := driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT, title, message)
+		item.Data = map[string]string{constants.NOTIFICATION_KEY_PAYMENT_ID: payment.ID}
+		notices = append(notices, item)
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from acknowledgePayment", sessionId)
+
+	return
 }

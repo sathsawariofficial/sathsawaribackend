@@ -1,0 +1,585 @@
+# Backend changes: trip tracking, shift announcements, passenger fees and driver payments
+
+You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
+
+This prompt covers two changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11.
+
+The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
+
+---
+
+## 1. What changed, in one minute
+
+- **Trips are tracked live.** A shift repeats on its days (for example Mon–Fri, 07:00–08:00), and each day it runs is a **trip**. The driver presses **Start**, then marks each stop **Reached** in route order. The last stop completes the trip.
+- **Passengers are told as it happens.** When the trip starts, everybody travelling is told. When a stop is reached, its passengers are told the driver has arrived, and the passengers of the next stop with somebody waiting are told the driver is coming to them next. The owner is told when the trip starts and when it ends.
+- **Trips nobody finished are closed.** Two hours after a trip's scheduled end, a trip that was never started becomes `missed`, and one that was started but not finished is completed automatically (`autoCompleted: true`). The owner is told either way.
+- **New trip lists.** Drivers list the trips they drive. Owners list their service's trips day by day. Passengers list the trips they are on. Each list filters by status: upcoming (`scheduled`), current (`in_transit`), `completed` and `missed`.
+- **Shift announcements.** The owner, or the shift's driver, can post a message to everybody on a shift. Announcements are kept, and returned with the shift detail and the trip detail in their own section.
+- **Notifications carry their type.** Every Pick & Drop and shift push now carries `data.type`, so the app can open the right screen without reading the title.
+
+---
+
+## 2. Breaking changes (remove these)
+
+| Removed | Use instead |
+|---|---|
+| `POST /api/v1/shift/location` (driver update) | `POST /api/v1/shift/announcement` |
+| `GET /api/v1/shift/occurrences` | `GET /api/v1/shift/service/trips`. The list key is now `trips` (was `occurrences`). It is owner-only; a driver uses `GET /api/v1/shift/trips`. |
+| `GET /api/v1/shift/attendance?shift_id=&date=` | `GET /api/v1/shift/trip?shift_id=&date=`. Attendance is in `stops[].passengers[]`. |
+| `GET /api/v1/passenger/shift/attendance?shift_id=&date=` | `GET /api/v1/passenger/shift/trip?shift_id=&date=` |
+| `GET /api/v1/passenger/shift/history` (travel history) | `GET /api/v1/passenger/shift/trips?status=completed` (and `missed`, or `all`). Field renames: `attendance` → `myAttendance`, `tripStatus` → `status`. The full `route` is no longer on list items; open the trip detail for it. |
+| Notification type `shift_driver_update` | Gone. See section 6. |
+
+Unchanged endpoints with changed behaviour:
+- `PATCH /api/v1/passenger/shift/attendance` (mark absent or present) is now refused as soon as the driver starts the trip, even before its scheduled time. The refusal is `This trip has already started`.
+- `GET /api/v1/shift/detail` and `GET /api/v1/passenger/shift/detail` now also return `announcements` and `announcementPages`.
+- `POST /api/v1/passenger/shift/rating` is accepted as soon as the driver starts the trip. Before, it was only accepted from the scheduled start time.
+
+---
+
+## 3. Conventions (unchanged, for reference)
+
+- Base path `{{base-url}}/api/v1`. Auth header: `Authorization: Bearer <sessionId>`.
+- Every response is `{ "code": 200, "message": "...", "data": { ... } }`.
+- A refused action is HTTP **400** with a human-readable `message`, for example `{ "code": 400, "message": "This trip is already under way", "data": null }`. **Show `message` to the user as it is.** HTTP 401 means the session is invalid; HTTP 403 means the wrong role, or a bad `X-Sub-Account`.
+- Lists take `page` (1-based) and return `totalPages`, which is at least 1 even when the list is empty. The page size is 10.
+- **Pakistan time (UTC+5) everywhere.** `date` is `YYYY-MM-DD`. `startTime`, `endTime` and a stop's `time` are `HH:MM` in 24-hour PKT. Timestamps (`startedAt`, `completedAt`, `reachedAt`, `markedAt`, `createdAt`) are RFC 3339 with offset, for example `2026-10-14T10:55:14.29+05:00`.
+- A shift's name is its vehicle number, so `shiftName` is a plate like `LEA-1234`.
+- **Sub accounts:** every `/api/v1/passenger/...` endpoint below accepts `X-Sub-Account: <subAccountId>` so a parent acts as their child.
+
+---
+
+## 4. Data model
+
+### 4.1 Trip status
+
+| `status` | Meaning | Who changes it |
+|---|---|---|
+| `scheduled` | Upcoming, not started yet | Created by the server ahead of the day |
+| `in_transit` | The driver started it and is marking stops | Driver: Start |
+| `completed` | The driver reached the last stop, or the system closed it (`autoCompleted: true`) | Driver: last stop, or the system |
+| `missed` | Nobody started it by 2 hours after its scheduled end | System |
+
+Stop status (per stop of a trip): `pending` (not reached yet), `reached`, or `skipped` (the driver went past it with nobody travelling from it).
+
+Attendance (per passenger per trip): `present` (the default) or `absent`.
+
+### 4.2 `TripSummary`: list items, and `trip` inside the trip detail
+
+| Field | Type | Notes |
+|---|---|---|
+| `occurrenceId` | string | The trip's id |
+| `shiftId` | string | A trip is addressed by `shiftId` + `date` |
+| `shiftName` | string | Vehicle number |
+| `serviceId`, `serviceName` | string | |
+| `date` | `YYYY-MM-DD` | |
+| `startTime`, `endTime` | `HH:MM` | Scheduled times |
+| `driverId`, `driverName`, `driverMobile` | string | `driverMobile` is visible to passengers too, so you can show a call button |
+| `vehicleNumber` | string | |
+| `status` | string | See 4.1 |
+| `startedAt`, `completedAt` | timestamp or `null` | |
+| `autoCompleted` | bool | `true` when the system completed it |
+| `stopCount` | int | Number of stops on the route |
+| `reachedSequence` | int | The last stop the driver reached; `0` before the first |
+| `reachedStop` | `RouteStop` or `null` | That stop |
+| `nextStop` | `RouteStop` or `null` | Only while `scheduled`/`in_transit`. It is the next stop with a passenger travelling from it, or the last stop when nobody is left to pick up. |
+| `presentCount`, `absentCount` | int | Attendance on this trip |
+| `myStop` | object | **Passenger lists only.** Use `locationSequence`, `location` and `time`; ignore the empty `passengerId`/`passengerName`. |
+| `myAttendance` | `present` or `absent` | Passenger lists only |
+| `myRating` | int | Passenger lists only; `0` means not rated yet |
+
+`RouteStop` = `{ "sequence": 1, "location": "Gulberg Greens", "lat": 33.618, "lng": 73.156, "time": "10:57" }`
+
+### 4.3 `TripDetailResponse`
+
+```json
+{
+  "trip": { "...TripSummary..." },
+  "stops": [
+    {
+      "sequence": 1, "location": "Blue Area", "lat": 33.71, "lng": 73.06, "time": "10:59",
+      "status": "reached", "reachedAt": "2026-10-14T10:55:14.42+05:00",
+      "passengers": [
+        { "passengerId": "001b…", "passengerName": "Bilal", "passengerMobile": "+923401055084",
+          "locationSequence": 1, "location": "Blue Area", "time": "10:59",
+          "status": "present", "markedAt": null }
+      ]
+    },
+    { "sequence": 2, "location": "G-11 Markaz", "time": "11:00", "status": "skipped", "reachedAt": "…", "passengers": [] },
+    { "sequence": 3, "location": "F-8 Markaz", "time": "11:01", "status": "reached", "reachedAt": "…", "passengers": [ "…" ] },
+    { "sequence": 4, "location": "Roots School F-8", "time": "11:03", "status": "pending", "reachedAt": null, "passengers": [] }
+  ],
+  "announcements": [ "…AnnouncementItem, newest first, first page only…" ],
+  "announcementPages": 1
+}
+```
+
+- `stops` is always the whole route, in order. A stop's `passengers` are the people who travel from it that day, with their `status` (present or absent).
+- `passengerMobile` is **only** in the owner and driver views. In the passenger view it is omitted, and the caller's own entry has `"isMe": true`.
+
+### 4.4 `AnnouncementItem`
+
+```json
+{ "id": "87e2…", "message": "I will be five minutes late tomorrow",
+  "authorId": "7791…", "authorName": "Second Driver", "authorRole": "driver",
+  "createdAt": "2026-10-14T10:55:11.01+05:00" }
+```
+`authorRole` is `owner` or `driver`. When the owner drives their own shift, it is `owner`.
+
+---
+
+## 5. Endpoints
+
+### 5.1 Driver: drive a trip (driver token)
+
+**Start the trip.** `POST /api/v1/shift/trip/start`
+```json
+{ "shiftId": "af0a64b1-…" }
+```
+- Starts the shift's trip that is due now. Send only `shiftId`; the server finds the trip, even tomorrow's when it starts just after midnight.
+- The trip can be started from **60 minutes before** its start time until it is closed, 2 hours after its end time.
+- The response is a full **`TripDetailResponse`** (message `Trip started successfully`). Render it directly; there is no need to fetch again.
+
+**Mark a stop reached.** `POST /api/v1/shift/trip/reached`
+```json
+{ "shiftId": "af0a64b1-…", "sequence": 1 }
+```
+- Stops are marked in route order. A stop where nobody is travelling that day may be gone past; it becomes `skipped`. A stop where a passenger is `present` must be reached before any later stop.
+- Reaching the **last** stop completes the trip.
+- The response is a full **`TripDetailResponse`** (message `Stop reached successfully`).
+
+**Trip detail.** `GET /api/v1/shift/trip?shift_id=…&date=YYYY-MM-DD`
+- Readable by the service owner, the driver of that trip, and the owner of the vehicle (a member who joined with vehicles only).
+- `date` can be any past day with a trip, or up to 90 days ahead.
+
+**My trips (the ones I drive).** `GET /api/v1/shift/trips?status=&date=&shift_id=&page=1` → `{ "totalPages": 1, "trips": [TripSummary…] }`
+
+### 5.2 Owner: follow the service (driver token, service owner)
+
+**Trips by day.** `GET /api/v1/shift/service/trips?date=YYYY-MM-DD&status=&shift_id=&service_id=&page=1` → `{ "totalPages", "trips": [TripSummary…] }`
+- Pass `date` for a day view; the trips come in the order they run. Use `status` for the filter chips.
+- Without `service_id` it reads the owner's active service, or the last one they ran if it has been disabled. Use `service_id` for an older service (its id is in `pastServices` on `GET /api/v1/pickdrop`).
+- Trip detail: `GET /api/v1/shift/trip` (5.1). The owner reads it but cannot start or mark a trip unless they are its driver.
+
+### 5.3 Passenger (passenger token, `X-Sub-Account` allowed)
+
+**My trips.** `GET /api/v1/passenger/shift/trips?status=&date=&shift_id=&page=1` → `{ "totalPages", "trips": [TripSummary + myStop, myAttendance, myRating] }`
+- This is also the passenger's **travel history**. It survives leaving a service and the shift being deleted.
+
+**Trip detail.** `GET /api/v1/passenger/shift/trip?shift_id=…&date=…` returns `TripDetailResponse`. Other passengers are shown by name only, and the caller's own entry has `isMe: true`.
+
+**Mark absent or present (unchanged).** `PATCH /api/v1/passenger/shift/attendance` `{ "shiftId", "date", "status": "absent" | "present" }`. Allowed until the trip starts, meaning the driver starts it or its start time passes, whichever comes first, and at most 90 days ahead.
+
+### 5.4 Trip list parameters (all three lists)
+
+| Param | Values | Default |
+|---|---|---|
+| `status` | `scheduled`, `in_transit`, `completed`, `missed`, `all` | `all` |
+| `date` | `YYYY-MM-DD`, up to 90 days ahead; past days allowed | none |
+| `shift_id` | a shift id | none |
+| `page` | 1… | 1 |
+
+Ordering:
+- With `date`: the day in the order the trips run.
+- Without `date`: `scheduled` and `in_transit` come soonest first; `completed`, `missed` and `all` come newest first.
+- Without `date`, a list reaches at most one week ahead. Use `date` to look further.
+
+### 5.5 Announcements
+
+**Post.** `POST /api/v1/shift/announcement` (driver token) `{ "shiftId": "…", "message": "No service on Friday, the school is closed" }` → `{ "announcementId": "…", "recipients": 2 }`
+- Allowed for the **service owner** and the **shift's driver**. The message is 1–500 characters with no `<` or `>`, and the shift must be active.
+- It is pushed to every passenger on the shift (travelling that day or not). It also goes to the driver when the owner posts, or to the owner when the driver posts, and to nobody twice when they are the same person.
+
+**Read.**
+- Owner, driver or vehicle owner: `GET /api/v1/shift/announcements?shift_id=…&page=1`
+- Passenger: `GET /api/v1/passenger/shift/announcements?shift_id=…&page=1`
+- Both return `{ "totalPages", "announcements": [AnnouncementItem…] }`, newest first.
+- The first page is also embedded in both shift detail endpoints and both trip detail endpoints (`announcements`, `announcementPages`). Use the list endpoint for **Load more**.
+
+---
+
+## 6. Push notifications
+
+Each push has a title and a body (the `message`), plus `data`. **All `data` values are strings**, so parse `stopSequence` as an int.
+
+| `data.type` | Title | Sent to | When | Extra `data` keys |
+|---|---|---|---|---|
+| `shift_trip_started` | Trip Started | Every passenger travelling (except those at the first stop with passengers, see the next row), and the owner | Driver starts the trip | `occurrenceDate` |
+| `shift_stop_next` | Driver On The Way | Passengers of the next stop with someone travelling (on start: the first such stop) | Start, and each reached stop | `occurrenceDate`, `stopSequence` (their stop) |
+| `shift_stop_reached` | Driver Has Arrived | Passengers of the stop just reached | Stop reached | `occurrenceDate`, `stopSequence` |
+| `shift_trip_completed` | Trip Completed | Owner | Last stop reached, or the system completed it | `occurrenceDate` |
+| `shift_trip_missed` | Trip Missed | Owner | The system closed a trip nobody started | `occurrenceDate` |
+| `shift_announcement` | Shift Announcement | Passengers on the shift, plus the driver or owner (see 5.5) | Announcement posted | `announcementId` |
+
+- Every row also carries `shiftId` and `serviceId`.
+- The owner is never sent a trip push about a trip they drove themselves.
+- Example bodies:
+  - `Second Driver has reached your stop F-8 Markaz, shift PD-105508B, vehicle PD-105508B.`
+  - `Second Driver has left Blue Area and is coming to your stop F-8 Markaz next, shift PD-105508B, vehicle PD-105508B.`
+  - `Owner Driver, owner of Islamabad School Run, about the shift PD-105508A: No service on Friday, the school is closed`
+
+`data.type` is now present on **every** Pick & Drop and shift notification, so route on it:
+- Pick & Drop types: `pickdrop_request`, `pickdrop_decision`, `pickdrop_update`.
+- Shift types: `shift_created`, `shift_updated`, `shift_deleted`, `shift_assigned`, `shift_passenger`, `shift_absence`, `shift_reminder`, plus the six above.
+
+**Sub accounts:** a push for a parent's sub account has the sub account's name in front of the title (`Zainab: Driver Has Arrived`) and `data.subAccountId`. Switch to that sub account (send `X-Sub-Account`) before opening the screen.
+
+**Inbox:** `GET /api/v1/user/notifications` returns the same items, `{ id, userId, userType, title, message, data, createdAt }`, with `data.type` filled in.
+
+Suggested tap actions:
+- Trip types → the trip screen for `shiftId` + `occurrenceDate` (driver, owner or passenger view by role).
+- `shift_announcement` → the shift detail, scrolled to the Announcements section.
+- `shift_trip_missed` and `shift_trip_completed` (owner) → the owner's trips-by-day for `occurrenceDate`.
+
+---
+
+## 7. Screens and behaviour
+
+### 7.1 Driver app: driver
+
+1. **Trips tab** using `GET /shift/trips`: segments **Upcoming** (`scheduled`), **Current** (`in_transit`), **Completed** and **Missed**. Each row shows the date, times, shift/vehicle, service, status chip, progress (`reachedSequence`/`stopCount`), next stop, and `presentCount` (with absences).
+2. **Trip screen** using `GET /shift/trip`:
+   - Header: shift/vehicle, service, date, scheduled times, status chip, and `startedAt`/`completedAt`.
+   - **Start trip**, shown while `scheduled`. Call it and show the server's message on refusal. A friendly hint is fine (“available from 06:00”), but **don't block on the client clock**; the server decides.
+   - **Stops timeline**: each stop shows its time, a status chip (pending/reached/skipped with `reachedAt`) and its passengers (name, present/absent, a call button from `passengerMobile`).
+   - **Reached** button: on the stop `trip.nextStop` points to. Also allow it on any later stop when every stop in between has no `present` passenger; that is the skip. If the server refuses, show its message.
+   - After each action, re-render from the returned `TripDetailResponse`.
+   - When `status` becomes `completed`, show a done state and disable the actions.
+3. **Shift detail**: the existing content, plus an **Announcements** section (list, Load more, and a composer for shifts they drive).
+
+### 7.2 Driver app: owner (a driver who owns the service)
+
+1. **Trips by day** using `GET /shift/service/trips?date=`: a date picker (default today), status filter chips (All / Upcoming / Current / Completed / Missed), and rows like the driver's plus the driver's name.
+   - Show `autoCompleted` as “closed automatically”.
+   - Show `missed` as a warning.
+2. **Trip screen** in read-only mode for trips they don't drive. If the owner is the trip's driver (`trip.driverId` equals their own id), show the driver actions.
+3. **Shift detail**: an **Announcements** section with a composer, on every shift of the service.
+
+Owners who drive see their own trips under the driver Trips tab too.
+
+### 7.3 Passenger app
+
+1. **My trips** using `GET /passenger/shift/trips`: **Upcoming** / **Current** / **Completed** / **Missed**. Each row shows date and times, shift/vehicle, driver, my stop (`myStop.location` at `myStop.time`), my attendance, and the status.
+2. **Live trip screen** using `GET /passenger/shift/trip`, with a progress timeline of all stops, my stop highlighted (`isMe`) and banners:
+   - `trip.status == scheduled`: “Trip starts at {startTime}; be at {myStop.location} by {myStop.time}”.
+   - `in_transit` and `nextStop.sequence == myStop.locationSequence`: “Driver is coming to your stop next”.
+   - `in_transit` and `reachedStop.sequence == myStop.locationSequence`: “Driver has arrived at your stop”.
+   - `reachedSequence > myStop.locationSequence`: “Picked up / passed your stop”.
+   - `completed` or `missed`: a final state.
+3. **Mark absent / present** (existing PATCH): offer it only while the trip is `scheduled` and its start time has not passed, and still handle the refusal.
+4. **Rate the driver** (existing `POST /passenger/shift/rating`): offer it on completed trips where `myAttendance == present` and `myRating == 0`.
+5. **Shift detail**: a read-only **Announcements** section with Load more.
+6. Everything works under a sub account with `X-Sub-Account`.
+
+### 7.4 Keeping screens fresh
+
+There is no live socket for trips. Use pushes as the trigger, plus light polling:
+- When a trip push arrives for the trip on screen, refetch it.
+- While a trip screen shows an `in_transit` trip and the app is in the foreground, poll its trip detail every 20–30 seconds.
+- Refetch lists when a tab gains focus, and on pull-to-refresh.
+
+---
+
+## 8. Refusal messages you will see (shown as-is)
+
+| Action | `message` |
+|---|---|
+| Start, not the driver | `You are not the driver of this shift` |
+| Start, too early | `This trip can be started from Friday 2026-10-16 07:00` (or just `07:00` when it's today) |
+| Start, already started | `This trip is already under way` |
+| Start, driver busy | `You are still on the trip of the shift PD-105508B, finish it first` |
+| Start, van busy | `Vehicle PD-105508B is still on the trip of the shift PD-105508A, it has to be finished first` |
+| Start or reach, trip over | `This trip is already completed`, `This trip was never started and has been closed as missed` |
+| Start, shift does not run today | `This shift does not run on 2026-10-14` |
+| Reach, before start | `This trip has not been started, start it first` |
+| Reach, skipping a waiting passenger | `Mark stop 1 (Gulberg Greens) first, 1 passenger(s) travel from it today` |
+| Reach, going back | `Stop 1 has already been passed, a trip only moves forward` |
+| Reach, bad stop | `sequence, the route has 2 stop(s) is invalid` |
+| Trip detail, not allowed | `Operation is not permitted` (owner/driver side), `You are not a passenger of this shift` (passenger side) |
+| Trip detail, no trip that day | `This shift does not run on 2026-10-15` |
+| Lists, too far ahead | `Trips can be looked up at most 90 days ahead` |
+| Lists, bad status | `status, use scheduled, in_transit, completed, missed or all is invalid` |
+| Owner list, not an owner | `Only the owner of a Pick & Drop service can do this` |
+| Announcement, not allowed | `Only the owner or the driver of this shift can make an announcement` |
+| Announcement, empty or markup | `Message is missing`, `Message cannot contain < or >` |
+| Announcements, passenger not on shift | `You are not a passenger of this shift` |
+| Mark absent after the start | `This trip has already started` |
+
+---
+
+## 9. Postman collection
+
+- **File:** `SathSawari-ShiftManagement.postman_collection.json` (collection **SathSawari API**), in the backend repository root. On the developer machine that is `/home/raotalha/Code/PersonalCode/sathsawaribackend/SathSawari-ShiftManagement.postman_collection.json`. It uses the same environment as before: `base-url` and `open_token`. Run the folders top to bottom; ids chain through test scripts.
+- **5 · Shifts · Owner** (new and changed requests):
+  - **Create Today's Shift**: its pre-request script sets `today`, `today_dow` and `trip_t1`–`trip_t3` (5, 10 and 20 minutes from now, PKT), and it saves `shift_today_id`.
+  - **Make An Announcement**
+  - **Trips By Day** (`/shift/service/trips`)
+- **6 · Shifts · Driver**: **Make An Announcement**, **Announcements Of A Shift**, **Start Trip**, **Mark Stop Reached**, **Trip Detail**, **My Trips**.
+- **7 · Shifts · Passenger**: **Shift Announcements**, **My Trips**, **Trip Detail**. The old Travel History and Trip Attendance requests are gone.
+- **Live run:** to drive a trip live, run Create Today's Shift, then in folder 6 Start Trip, then Mark Stop Reached with `sequence` 1, 2 and 3. Open folder 7's Trip Detail as the passenger between steps.
+- Each request lists the real recorded examples, success and refusals. Use them as fixtures.
+
+---
+
+## 10. Done when
+
+- [ ] No call remains to `/shift/location`, `/shift/occurrences`, `GET /shift/attendance`, `GET /passenger/shift/attendance` or `/passenger/shift/history`.
+- [ ] The driver can see Upcoming/Current/Completed/Missed trips, start a trip, mark stops (including skipping empty ones) and finish it, and refusals show the server message.
+- [ ] The owner sees the service's trips by day with status filters, and opens any trip read-only.
+- [ ] The passenger sees Upcoming/Current/Completed/Missed trips and a live trip screen that updates on push and while polling.
+- [ ] Shift detail (all roles) has an Announcements section with Load more; the owner and the shift's driver can post.
+- [ ] Notifications route on `data.type` (all types in section 6), including sub-account pushes.
+- [ ] Mark absent is offered only on `scheduled` trips; rating is offered on completed trips with `myRating == 0`.
+- [ ] Times are shown as PKT, and `stopSequence` is parsed as an int.
+
+---
+
+## 11. Part B: fees and driver payments, in one minute
+
+- **Money is paid outside the app** (cash, bank transfer, a wallet). The app only keeps track of it, so an owner can see each month at a glance.
+- **The owner sets each passenger's monthly fee** in whole rupees, for many passengers at once. A fee applies from a month on until it is set again from a later month, so changing it never rewrites an earlier month. A fee is optional.
+- **A passenger says what they paid** toward a month: amount, when it was paid, and an optional note (up to 200 characters). A parent does this for a sub account with `X-Sub-Account`. **A payment can never be edited or deleted.** Paying in parts means sending one payment per part.
+- **The owner confirms or disputes each claim**, many at once. A disputed payment can still be confirmed later, when the money turns up. A confirmed payment is final. The owner can also record cash handed to them; it is confirmed at once.
+- **The owner sees each month**: who paid, who paid part, who owes, and whose claims are waiting, with totals. One action reminds everyone still owing, at most once a day per month.
+- **Driver payments.** The owner records what they paid a driver, on any date, not tied to a month. The driver sees every payment from every owner and says **received** or **not received**. Not received can still change to received; received is final.
+
+---
+
+## 12. Data model (fees and driver payments)
+
+### 12.1 Conventions
+
+- `month` is `YYYY-MM`, for example `2026-10`.
+- Amounts are **integers in whole rupees**, from 1 to 10,000,000. A fee may be 0, which removes it.
+- `paidAt` in a request is optional, `YYYY-MM-DD HH:MM` in PKT, and cannot be in the future. When it is left out, the server uses the current time. In responses it is an RFC 3339 timestamp like the others.
+- `note` is optional, at most 200 characters, with no `<` or `>`.
+
+### 12.2 A fee payment's `status`
+
+| `status` | Meaning | Who sets it |
+|---|---|---|
+| `claimed` | The passenger says they paid; the owner hasn't decided yet | Passenger (or parent) |
+| `confirmed` | The owner received it. Final. | Owner, or set at once when the owner records the payment |
+| `disputed` | The owner says it never arrived (with an optional note). It can still be confirmed later. | Owner |
+
+`recordedBy` is `passenger` or `owner`, and `recorderName` is the person who recorded it: the parent when a parent paid for a sub account.
+
+### 12.3 Where a month stands (`FeeAmounts`, on every month and every roster row)
+
+| Field | Meaning |
+|---|---|
+| `fee` | The fee in force that month; `0` when none is set |
+| `paid` | Every payment that is not disputed, confirmed or not |
+| `confirmed` | The confirmed part of `paid` |
+| `unconfirmed` | The part of `paid` still `claimed` |
+| `disputed` | Disputed payments, not counted in `paid` |
+| `outstanding` | `fee - paid` when above zero, else `0` |
+| `status` | `paid` when `paid >= fee` (with no fee set, any payment counts as paid), `partial` when `0 < paid < fee`, `pending` when nothing is paid |
+
+**Which months are listed:** every month the passenger belonged to the service at any point (worked out in PKT), up to the current month, plus any month with a payment. A current member may pay **one month ahead**. Someone who left can still pay the months they belonged to the service.
+
+### 12.4 `FeePaymentItem`
+
+```json
+{ "paymentId": "b6a1…", "month": "2026-10", "amount": 3000,
+  "paidAt": "2026-10-16T10:19:00+05:00", "note": "Bank transfer, reference 4471",
+  "status": "confirmed", "recordedBy": "passenger", "recorderName": "Ayesha",
+  "decidedAt": "2026-10-16T11:19:38+05:00", "decisionNote": "",
+  "createdAt": "2026-10-16T11:19:37+05:00" }
+```
+`decisionNote` is the note the owner added to their latest decision; it explains a dispute.
+
+### 12.5 `DriverPaymentItem`
+
+```json
+{ "paymentId": "4c5f…", "serviceId": "7384…", "serviceName": "Islamabad School Run",
+  "driverId": "cbac…", "driverName": "Second Driver", "driverMobile": "+92340…",
+  "amount": 25000, "paidAt": "2026-10-16T10:19:00+05:00", "note": "October salary",
+  "acknowledgement": "pending", "acknowledgedAt": null, "acknowledgementNote": "",
+  "createdAt": "2026-10-16T11:19:38+05:00" }
+```
+`acknowledgement` is `pending`, `received` or `not_received`.
+
+---
+
+## 13. Endpoints (fees and driver payments)
+
+### 13.1 Passenger (passenger token, `X-Sub-Account` allowed)
+
+**Say a payment was made.** `POST /api/v1/passenger/pickdrop/fee/payment`
+```json
+{ "serviceId": "7384…", "month": "2026-10", "amount": 3000, "paidAt": "2026-10-16 10:19", "note": "Bank transfer, reference 4471" }
+```
+→ `{ "paymentId": "…" }`. The new payment is `claimed`, and the owner gets a push. The service must still be enabled.
+
+**My fees in one service.** `GET /api/v1/passenger/pickdrop/fees?service_id=…&page=1`
+```json
+{ "totalPages": 1, "serviceId": "7384…", "serviceName": "Islamabad School Run",
+  "passengerId": "7e08…", "passengerName": "Ayesha",
+  "summary": { "months": 2, "pendingMonths": 1, "paidAmount": 10000, "outstandingAmount": 1000 },
+  "months": [
+    { "month": "2026-11", "fee": 6000, "paid": 5000, "confirmed": 0, "unconfirmed": 5000, "disputed": 0,
+      "outstanding": 1000, "status": "partial", "payments": [ FeePaymentItem… ] },
+    { "month": "2026-10", "fee": 5000, "paid": 5000, "confirmed": 5000, "unconfirmed": 0, "disputed": 0,
+      "outstanding": 0, "status": "paid", "payments": [ FeePaymentItem… ] } ] }
+```
+- Months come newest first. `summary` covers every month, not only the current page.
+- It still works after the passenger has left the service, or after the service is disabled. The service ids are in `GET /api/v1/passenger/pickdrop`.
+
+### 13.2 Owner: fees (driver token, service owner)
+
+| Call | Body or query | Returns |
+|---|---|---|
+| `PUT /api/v1/pickdrop/fees` | `{ "fromMonth": "2026-10", "fees": [{ "passengerId": "…", "amount": 5000 }] }` (up to 100 passengers; `fromMonth` defaults to this month; all or none) | `{ "fromMonth", "updated" }` |
+| `GET /api/v1/pickdrop/fees` | `month` (default this month), `status` = `paid`/`partial`/`pending`/`unconfirmed`/`all`, `search` (name), `service_id` (an older service), `page` | the month, below |
+| `GET /api/v1/pickdrop/fees/passenger` | `passenger_id`, `service_id`, `page` | the same shape as 13.1 "My fees" |
+| `POST /api/v1/pickdrop/fee/payment` | `{ "passengerId", "month", "amount", "paidAt"?, "note"? }`: cash handed to the owner | `{ "paymentId" }`, already `confirmed` |
+| `PATCH /api/v1/pickdrop/fee/payments` | `{ "decisions": [{ "paymentId", "action": "confirm" \| "dispute", "note"? }] }` (up to 100) | `{ "applied": [...], "skipped": [{ "paymentId", "action", "applied": false, "reason" }] }` |
+| `POST /api/v1/pickdrop/fees/remind` | `{ "month": "2026-10" }` (this month or earlier) | `{ "month", "reminded": 3 }` |
+
+The month (`GET /pickdrop/fees`):
+```json
+{ "totalPages": 1, "serviceId": "7384…", "month": "2026-10",
+  "summary": { "passengers": 5, "paid": 2, "partial": 0, "pending": 3, "unconfirmed": 2,
+               "expectedAmount": 9000, "confirmedAmount": 0, "unconfirmedAmount": 8500, "outstandingAmount": 4000 },
+  "passengers": [
+    { "passengerId": "5665…", "passengerName": "Bilal", "passengerMobile": "+92340…", "isDeleted": false,
+      "fee": 4000, "paid": 0, "confirmed": 0, "unconfirmed": 0, "disputed": 0, "outstanding": 4000, "status": "pending",
+      "awaitingConfirmation": 0, "lastPaidAt": null, "payments": [] } ] }
+```
+- The list includes everyone who belonged to the service at any point in the month, sorted by name. A passenger whose account was deleted keeps their name and has `isDeleted: true`; show them greyed out.
+- `summary` counts the whole month, whatever the filter. `unconfirmed` (the count) is how many passengers have claims waiting.
+- A sub account appears under its own name, reachable on its parent's number.
+- `skipped` lines in the decide call are not errors: show each `reason`, for example `This payment is already confirmed`.
+
+### 13.3 Owner: driver payments (driver token, service owner)
+
+| Call | Body or query | Returns |
+|---|---|---|
+| `POST /api/v1/pickdrop/driver/payment` | `{ "driverId", "amount", "paidAt"?, "note"? }` | `{ "paymentId" }` |
+| `GET /api/v1/pickdrop/driver/payments` | `driver_id`, `status` = `pending`/`received`/`not_received`/`all`, `start_date`, `end_date` (`YYYY-MM-DD`, both included, filter on the paid date), `service_id`, `page` | `{ "totalPages", "summary", "payments": [DriverPaymentItem…] }` |
+
+`summary` = `{ "payments": 2, "totalAmount": 30000, "receivedAmount": 0, "notReceivedAmount": 0, "pendingAmount": 30000 }`, covering everything the filter leaves.
+
+The driver must be, or must have been, a driver of the service. That includes members who joined with vehicles only, so for the picker use `GET /api/v1/pickdrop/requests?type=driver&status=approved` (or `status=all` to include former drivers who may still be owed). Don't use `/pickdrop/drivers/available`: it leaves out vehicles-only members.
+
+### 13.4 Driver (driver token)
+
+- **My payments.** `GET /api/v1/pickdrop/payments/mine?status=&start_date=&end_date=&page=1` returns the same shape as 13.3, across every owner they drove for, newest first.
+- **Acknowledge a payment.** `PATCH /api/v1/pickdrop/payment/acknowledge` `{ "paymentId", "acknowledgement": "received" | "not_received", "note"? }`. The owner gets a push.
+
+---
+
+## 14. Push notifications (fees and driver payments)
+
+| `data.type` | Title | Sent to | When | Extra `data` keys |
+|---|---|---|---|---|
+| `pickdrop_fee` | Fee Paid | Owner | A passenger says they paid | `month`, `paymentId` |
+| `pickdrop_fee` | Fee Confirmed | Passenger | The owner confirms | `month`, `paymentId` |
+| `pickdrop_fee` | Fee Not Received | Passenger | The owner disputes (their note is appended to the body) | `month`, `paymentId` |
+| `pickdrop_fee` | Fee Recorded | Passenger | The owner records a payment for them | `month`, `paymentId` |
+| `pickdrop_fee` | Fee Reminder | Passengers still owing | The owner sends a reminder | `month` |
+| `pickdrop_driver_payment` | Payment Recorded | Driver | The owner records a payment to them | `paymentId` |
+| `pickdrop_driver_payment` | Payment Received / Payment Not Received | Owner | The driver acknowledges (their note is appended) | `paymentId` |
+
+- Every row also carries `serviceId`. A sub account's push goes to its parent's phone with the name in front, as in section 6.
+- Example bodies:
+  - `Ayesha says they paid Rs 3,000 for October 2026.`
+  - `Islamabad School Run says your payment of Rs 2,000 for October 2026 was not received. Not in my account yet`
+  - `Rs 2,500 of your Islamabad School Run fee for October 2026 is still due.`
+  - `Islamabad School Run recorded a payment of Rs 25,000 to you on 16 Oct 2026.`
+  - `Second Driver says they did not receive the Rs 5,000 you paid on 16 Oct 2026. Nothing in my account`
+
+Suggested tap actions:
+- `pickdrop_fee` for the owner → the month (`data.month`) in the owner's Fees screen, filtered to `unconfirmed`.
+- `pickdrop_fee` for a passenger → that service's fees, scrolled to `data.month`.
+- `pickdrop_driver_payment` → the driver's payments (driver) or the service's driver payments (owner).
+
+---
+
+## 15. Screens and behaviour (fees and driver payments)
+
+### 15.1 Passenger app
+
+1. **Fees**, opened per service from the memberships list (former services too):
+   - A summary header: paid amount, amount outstanding, months pending.
+   - A month list with a status chip (paid / partial / pending), and fee, paid and outstanding amounts.
+   - Each month expands to show its payments, each with a status chip (claimed / confirmed / disputed). Show `decisionNote` on a disputed payment.
+2. **"I've paid" form**:
+   - Month (any listed month, plus next month while a member), amount, paid at (defaults to now) and note (with a 200-character counter).
+   - Before sending, warn: "This can't be changed after you send it."
+   - On a refusal, show the server's message.
+3. There is no edit or delete action anywhere. To correct a mistake, the passenger asks the owner to dispute the payment, then sends a new one.
+4. Everything works under a sub account with `X-Sub-Account`.
+
+### 15.2 Driver app: owner, Fees
+
+1. **The month** using `GET /pickdrop/fees`:
+   - A month picker (default this month) and a summary header with counts and amounts.
+   - Filter chips (All / Paid / Partial / Pending / Waiting for me = `unconfirmed`) and a name search.
+   - Each row shows the name and mobile (with a call button), a status chip, the fee, paid and outstanding amounts, and a "waiting" badge when `awaitingConfirmation > 0`.
+2. **Confirm or dispute**: select one or many `claimed` payments. Dispute asks for an optional note. A disputed payment can be confirmed later. Use one PATCH call for the whole selection, then show any `skipped` reasons.
+3. **Record cash** for a passenger and month, which is confirmed at once.
+4. **Set fees**: a bulk editor (passenger, amount) with a "from month" picker. Explain that earlier months keep their old fee.
+5. **Remind everyone owing** for the selected month. Show the `reminded` count, and the server's message if it was already sent today.
+6. Tapping a passenger opens their months (`GET /pickdrop/fees/passenger`).
+
+### 15.3 Driver app: owner, Driver payments
+
+- A list with filters for driver, status (Pending / Received / Not received) and a date range, with the totals from `summary`.
+- A **Pay driver** form (driver picker as in 13.3, amount, paid at, note).
+- Highlight `not_received` rows with the driver's note.
+
+### 15.4 Driver app: driver, My payments
+
+- A list across services with the totals.
+- On a `pending` payment, show **Received** and **Not received** (with an optional note).
+- On `not_received`, still offer **Received**.
+- A `received` payment is final; hide the buttons.
+
+### 15.5 Keeping screens fresh
+
+Refetch the open fees or payments screen when a `pickdrop_fee` or `pickdrop_driver_payment` push arrives. Also refetch on focus and on pull-to-refresh.
+
+---
+
+## 16. Refusal messages (fees and driver payments)
+
+| Action | `message` |
+|---|---|
+| Pay or record for a month the passenger wasn't a member | `Ayesha was not a passenger of this Pick & Drop service in September 2026` |
+| Pay more than one month ahead | `A fee can be paid at most one month ahead, for November 2026` |
+| `paidAt` in the future | `paidAt cannot be in the future` |
+| Bad amount | `amount should be between 1 and 10000000 rupees` |
+| Bad month | `month, use YYYY-MM is invalid` |
+| Note too long | `length of the note should not be more than 200 characters` |
+| Service disabled since | `Pick & Drop service not found` |
+| Fees of a service never joined | `You have never been a passenger of this Pick & Drop service` |
+| Set a fee for someone never a member | `Sana has never been a passenger of your Pick & Drop service` |
+| Owner-only call by a non-owner | `Only the owner of a Pick & Drop service can do this` |
+| Decide (as a `skipped` reason) | `This payment is already confirmed`, `This payment is already disputed`, `Payment not found` |
+| Remind twice in a day | `Passengers were already reminded about October 2026 in the last 24 hours` |
+| Remind a future month | `Reminders can only be sent for this month or a month before it` |
+| Pay yourself | `You cannot record a payment to yourself` |
+| Pay someone who never drove for you | `This driver has never been a driver of your Pick & Drop service` |
+| Acknowledge twice | `You have already said you received this payment`, `You have already said this payment did not reach you` |
+| Acknowledge someone else's payment | `Payment not found` |
+| Bad filters | `status, use paid, partial, pending, unconfirmed or all is invalid`, `end date, it cannot be before the start date is invalid` |
+
+---
+
+## 17. Postman collection: folder 11
+
+**11 · Fees & Driver Payments**: Set Monthly Fees (its pre-request script sets `this_month`, `next_month` and `an_hour_ago`), Passenger Says They Paid (saves `fee_payment_id`), Parent Pays For A Sub Account, My Fees, Fees Of A Month, Confirm Or Dispute Payments, Record A Passenger's Payment, One Passenger's Months, Remind Who Still Owes, Pay A Driver (saves `driver_payment_id`), Driver Payments Of The Service, My Payments As A Driver, Acknowledge A Payment. Run it after folders 1–10. Each request carries real recorded examples of the success and every refusal.
+
+---
+
+## 18. Done when (Part B)
+
+- [ ] A passenger (and a parent, for each sub account) can see each service's months and say a payment was made, with amount, time and note. Nothing lets them edit or delete one.
+- [ ] The owner sees any month with the summary, status filters and search; can confirm or dispute many claims at once (with a note on disputes); can record cash; can set fees in bulk from a month; and can remind everyone owing.
+- [ ] Deleted passengers show greyed out (`isDeleted`), and sub accounts show by name.
+- [ ] The owner can record driver payments and filter them by driver, status and dates, with totals.
+- [ ] A driver sees every payment received and can mark it received or not received. Not received can still become received; received is final.
+- [ ] Pushes of type `pickdrop_fee` and `pickdrop_driver_payment` open the right screen.
+- [ ] Amounts show as whole rupees (`Rs 12,500`), months as names (`October 2026`), and times in PKT.

@@ -89,6 +89,9 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&PickDropPassenger{},
 		&PickDropAdvertisement{},
 		&PickDropAdvertisementLocation{},
+		&PickDropPassengerFee{},
+		&PickDropFeePayment{},
+		&PickDropDriverPayment{},
 
 		&ShiftRequest{},
 		&ShiftRequestLocation{},
@@ -97,7 +100,8 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&ShiftPassenger{},
 		&ShiftOccurrence{},
 		&ShiftAttendance{},
-		&ShiftDriverUpdate{},
+		&ShiftOccurrenceStop{},
+		&ShiftAnnouncement{},
 
 		&DELVehicle{},
 		&DELRide{},
@@ -286,6 +290,12 @@ func NewPortgress() (db *gorm.DB, err error) {
 		panic("failed to create the pick & drop constraints: " + err.Error())
 	}
 
+	// the driver's location update became shift announcements while shifts were
+	// still in development, so its table goes and nothing in it is kept
+	if err = db.Exec(`DROP TABLE IF EXISTS shift_driver_updates`).Error; err != nil {
+		panic("failed to drop the retired driver updates: " + err.Error())
+	}
+
 	// a place alert looks settings up by any one of their places
 	db.Exec(`
 		CREATE INDEX IF NOT EXISTS idx_place_notification_settings_places
@@ -343,7 +353,9 @@ func dropLegacyFleetTables(db *gorm.DB) error {
 // one open membership per driver and vehicle, one open membership per passenger per
 // service (a passenger is free to belong to several services at once, just not to
 // the same one twice), one active service per owner, one active place per passenger
-// per shift, and never more passengers than seats. Everything here is idempotent.
+// per shift, never more passengers than seats, one trip under way at a time for a
+// driver, a vehicle and a shift, and no payment of nothing. Everything here is
+// idempotent.
 func createPickDropConstraints(db *gorm.DB) error {
 	statements := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_services_active_owner
@@ -360,6 +372,12 @@ func createPickDropConstraints(db *gorm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_passengers_active
 			ON shift_passengers (shift_id, passenger_id) WHERE status = 'active'`,
 		`CREATE INDEX IF NOT EXISTS idx_shifts_days_of_week ON shifts USING gin (days_of_week)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_occurrences_in_transit_driver
+			ON shift_occurrences (driver_id) WHERE status = 'in_transit'`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_occurrences_in_transit_vehicle
+			ON shift_occurrences (vehicle_id) WHERE status = 'in_transit'`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_occurrences_in_transit_shift
+			ON shift_occurrences (shift_id) WHERE status = 'in_transit'`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_route_points ON pick_drop_advertisements USING gin (route_points)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_start_loc ON pick_drop_advertisements USING gin (start_location gin_trgm_ops)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_end_loc ON pick_drop_advertisements USING gin (end_location gin_trgm_ops)`,
@@ -371,6 +389,19 @@ func createPickDropConstraints(db *gorm.DB) error {
 			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_shifts_occupied_seats') THEN
 				ALTER TABLE shifts ADD CONSTRAINT chk_shifts_occupied_seats
 					CHECK (occupied_seats >= 0 AND occupied_seats <= seat_capacity);
+			END IF;
+		END $$`,
+		// a payment is always some money, a fee may be zero to say there is none
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_pick_drop_fee_payments_amount') THEN
+				ALTER TABLE pick_drop_fee_payments ADD CONSTRAINT chk_pick_drop_fee_payments_amount CHECK (amount > 0);
+			END IF;
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_pick_drop_driver_payments_amount') THEN
+				ALTER TABLE pick_drop_driver_payments ADD CONSTRAINT chk_pick_drop_driver_payments_amount CHECK (amount > 0);
+			END IF;
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_pick_drop_passenger_fees_amount') THEN
+				ALTER TABLE pick_drop_passenger_fees ADD CONSTRAINT chk_pick_drop_passenger_fees_amount CHECK (amount >= 0);
 			END IF;
 		END $$`,
 	}

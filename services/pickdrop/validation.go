@@ -6,6 +6,8 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 func ValidateId(id, key string) error {
@@ -319,4 +321,258 @@ func ParseAdvertisementSearch(search, dayOfWeek, startTime, endTime string) (fil
 	}
 
 	return filter, nil
+}
+
+// thisMonth is the current month in Pakistan time.
+func thisMonth() string {
+	return time.Now().In(constants.Business_Location).Format(constants.Month_Layout)
+}
+
+// ValidateMonth reads a YYYY-MM month. An empty one is the current month when
+// defaultToNow is set, and missing otherwise.
+func ValidateMonth(month, key string, defaultToNow bool) (string, error) {
+	month = strings.TrimSpace(month)
+	if month == "" {
+		if defaultToNow {
+			return thisMonth(), nil
+		}
+
+		return "", fmt.Errorf(constants.Missing_Data, key)
+	}
+
+	parsed, err := time.Parse(constants.Month_Layout, month)
+	if err != nil || parsed.Format(constants.Month_Layout) != month {
+		return "", fmt.Errorf(constants.Invalid_Data, key+", use YYYY-MM")
+	}
+
+	return month, nil
+}
+
+func validatePaymentNote(note *string) error {
+	*note = strings.TrimSpace(*note)
+	if utf8.RuneCountInString(*note) > constants.Payment_Note_Max_Len {
+		return fmt.Errorf("length of the note should not be more than %v characters", constants.Payment_Note_Max_Len)
+	}
+
+	return utils.RefuseMarkup("Note", *note)
+}
+
+// validatePaymentInput checks the amount, reads when the money changed hands, now
+// when it is left out, and trims the note. A few minutes of a phone clock running
+// ahead are let through rather than refusing a payment made just now.
+func validatePaymentInput(input *PaymentInput) error {
+	if input.Amount < constants.Payment_Amount_Min || input.Amount > constants.Payment_Amount_Max {
+		return fmt.Errorf("amount should be between %v and %v rupees", constants.Payment_Amount_Min, constants.Payment_Amount_Max)
+	}
+
+	now := time.Now().In(constants.Business_Location)
+
+	input.PaidAt = strings.TrimSpace(input.PaidAt)
+	if input.PaidAt == "" {
+		input.paidAt = now
+	} else {
+		paidAt, err := time.ParseInLocation(constants.Minute_Datetime_Layout, input.PaidAt, constants.Business_Location)
+		if err != nil {
+			return fmt.Errorf(constants.Invalid_Data, "paidAt, use YYYY-MM-DD HH:MM")
+		}
+
+		if paidAt.After(now.Add(5 * time.Minute)) {
+			return errors.New(constants.Payment_In_The_Future)
+		}
+
+		input.paidAt = paidAt
+	}
+
+	return validatePaymentNote(&input.Note)
+}
+
+func ValidateFeePayment(request *FeePaymentRequest) (err error) {
+	if err = ValidateId(request.ServiceId, "service id"); err != nil {
+		return
+	}
+
+	if request.Month, err = ValidateMonth(request.Month, "month", false); err != nil {
+		return
+	}
+
+	return validatePaymentInput(&request.PaymentInput)
+}
+
+func ValidateOwnerFeePayment(request *OwnerFeePaymentRequest) (err error) {
+	if err = ValidateId(request.PassengerId, "passenger id"); err != nil {
+		return
+	}
+
+	if request.Month, err = ValidateMonth(request.Month, "month", false); err != nil {
+		return
+	}
+
+	return validatePaymentInput(&request.PaymentInput)
+}
+
+func ValidateDriverPayment(request *DriverPaymentRequest) error {
+	if err := ValidateId(request.DriverId, "driver id"); err != nil {
+		return err
+	}
+
+	return validatePaymentInput(&request.PaymentInput)
+}
+
+func ValidateSetFees(request *SetFeesRequest) (err error) {
+	if request.FromMonth, err = ValidateMonth(request.FromMonth, "fromMonth", true); err != nil {
+		return
+	}
+
+	if len(request.Fees) == 0 {
+		return fmt.Errorf(constants.Missing_Data, "Fees")
+	}
+
+	if len(request.Fees) > constants.Bulk_Request_Max_Len {
+		return fmt.Errorf("no more than %v fees can be set in one call", constants.Bulk_Request_Max_Len)
+	}
+
+	seen := map[string]bool{}
+	for _, fee := range request.Fees {
+		if err = ValidateId(fee.PassengerId, "passenger id"); err != nil {
+			return
+		}
+
+		if seen[fee.PassengerId] {
+			return fmt.Errorf(constants.Invalid_Data, "fees, a passenger is listed twice")
+		}
+		seen[fee.PassengerId] = true
+
+		if fee.Amount < 0 || fee.Amount > constants.Payment_Amount_Max {
+			return fmt.Errorf("a fee should be between 0 and %v rupees, 0 takes it away", constants.Payment_Amount_Max)
+		}
+	}
+
+	return nil
+}
+
+func ValidateDecideFees(request *DecideFeesRequest) error {
+	if len(request.Decisions) == 0 {
+		return fmt.Errorf(constants.Missing_Data, "Decisions")
+	}
+
+	if len(request.Decisions) > constants.Bulk_Request_Max_Len {
+		return fmt.Errorf("no more than %v decisions can be sent in one call", constants.Bulk_Request_Max_Len)
+	}
+
+	seen := map[string]bool{}
+	for i := range request.Decisions {
+		decision := &request.Decisions[i]
+
+		if err := ValidateId(decision.PaymentId, "payment id"); err != nil {
+			return err
+		}
+
+		if seen[decision.PaymentId] {
+			return fmt.Errorf(constants.Invalid_Data, "decisions, a payment is listed twice")
+		}
+		seen[decision.PaymentId] = true
+
+		switch decision.Action {
+		case constants.Fee_Action_Confirm, constants.Fee_Action_Dispute:
+		default:
+			return fmt.Errorf(constants.Invalid_Data, "action, use confirm or dispute")
+		}
+
+		if err := validatePaymentNote(&decision.Note); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// ValidateFeeReminder accepts this month or one before it, a month still to come is
+// not owed yet.
+func ValidateFeeReminder(request *FeeReminderRequest) (err error) {
+	if request.Month, err = ValidateMonth(request.Month, "month", true); err != nil {
+		return
+	}
+
+	if request.Month > thisMonth() {
+		return errors.New(constants.Fee_Reminder_Future_Month)
+	}
+
+	return nil
+}
+
+func ValidateAcknowledgePayment(request *AcknowledgePaymentRequest) error {
+	if err := ValidateId(request.PaymentId, "payment id"); err != nil {
+		return err
+	}
+
+	switch request.Acknowledgement {
+	case constants.Payment_Ack_Received, constants.Payment_Ack_Not_Received:
+	default:
+		return fmt.Errorf(constants.Invalid_Data, "acknowledgement, use received or not_received")
+	}
+
+	return validatePaymentNote(&request.Note)
+}
+
+// ParseFeeRosterFilter reads the owner's list of a month: the month, this one when
+// none is given, an optional standing and an optional name to look for.
+func ParseFeeRosterFilter(month, status, search string) (filter FeeRosterFilter, err error) {
+	if filter.Month, err = ValidateMonth(month, "month", true); err != nil {
+		return
+	}
+
+	switch status {
+	case "", constants.Fee_Month_All:
+		filter.Status = constants.Fee_Month_All
+	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending, constants.Fee_Month_Unconfirmed:
+		filter.Status = status
+	default:
+		return filter, fmt.Errorf(constants.Invalid_Data, "status, use paid, partial, pending, unconfirmed or all")
+	}
+
+	filter.Search = strings.TrimSpace(search)
+	if len(filter.Search) > constants.General_Max_Len {
+		return filter, fmt.Errorf("length of the search should not be more than %v characters", constants.General_Max_Len)
+	}
+
+	return
+}
+
+// ParseDriverPaymentFilter reads the optional narrowing of a driver payment list.
+func ParseDriverPaymentFilter(driverId, acknowledgement, startDate, endDate string) (filter DriverPaymentFilter, err error) {
+	if !utils.IsStringEmpty(driverId) {
+		if err = ValidateId(driverId, "driver id"); err != nil {
+			return
+		}
+		filter.DriverId = driverId
+	}
+
+	switch acknowledgement {
+	case "", constants.Payment_Ack_All:
+		filter.Acknowledgement = constants.Payment_Ack_All
+	case constants.Payment_Ack_Pending, constants.Payment_Ack_Received, constants.Payment_Ack_Not_Received:
+		filter.Acknowledgement = acknowledgement
+	default:
+		return filter, fmt.Errorf(constants.Invalid_Data, "status, use pending, received, not_received or all")
+	}
+
+	if !utils.IsStringEmpty(startDate) {
+		if _, err = utils.ParseBusinessDate(startDate, "start date"); err != nil {
+			return
+		}
+		filter.StartDate = strings.TrimSpace(startDate)
+	}
+
+	if !utils.IsStringEmpty(endDate) {
+		if _, err = utils.ParseBusinessDate(endDate, "end date"); err != nil {
+			return
+		}
+		filter.EndDate = strings.TrimSpace(endDate)
+	}
+
+	if filter.StartDate != "" && filter.EndDate != "" && filter.EndDate < filter.StartDate {
+		return filter, fmt.Errorf(constants.Invalid_Data, "end date, it cannot be before the start date")
+	}
+
+	return
 }

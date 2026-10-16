@@ -130,7 +130,7 @@ type MyServiceResponse struct {
 	Membership *MembershipInfo `json:"membership,omitempty"`
 	Vehicles   []MemberVehicle `json:"vehicles"`
 	// services the driver owned and disabled; their history stays readable by passing
-	// the id as service_id to /shift/history, /shift/passengers/history and /shift/occurrences
+	// the id as service_id to /shift/history, /shift/passengers/history and /shift/service/trips
 	PastServices []PastService `json:"pastServices"`
 	// for a driver who belongs nowhere: services that turned them down or removed them
 	// and cannot be asked again before canRequestAgainFrom
@@ -376,14 +376,251 @@ type AdvertisementSearchResponse struct {
 	Advertisements []AdvertisementItem `json:"advertisements"`
 }
 
+// PaymentInput is what every recorded payment carries: whole rupees, when it was paid
+// as "YYYY-MM-DD HH:MM" in Pakistan time (now when left out, never in the future) and
+// an optional note of up to 200 characters.
+type PaymentInput struct {
+	Amount int64  `json:"amount"`
+	PaidAt string `json:"paidAt"`
+	Note   string `json:"note"`
+	// PaidAt read by the validation
+	paidAt time.Time
+}
+
+// FeePaymentRequest is a passenger, or a parent for a sub account, telling the owner
+// they paid toward a month's fee. It can never be changed afterwards, paying in parts
+// is one request per part.
+type FeePaymentRequest struct {
+	ServiceId string `json:"serviceId"`
+	Month     string `json:"month"`
+	PaymentInput
+}
+
+// OwnerFeePaymentRequest is the owner writing down a payment a passenger made to them,
+// cash in hand for instance. It is confirmed from the start.
+type OwnerFeePaymentRequest struct {
+	PassengerId string `json:"passengerId"`
+	Month       string `json:"month"`
+	PaymentInput
+}
+
+// DriverPaymentRequest is the owner writing down a payment they made to a driver.
+type DriverPaymentRequest struct {
+	DriverId string `json:"driverId"`
+	PaymentInput
+}
+
+type PaymentRecordedResponse struct {
+	PaymentId string `json:"paymentId"`
+}
+
+// PassengerFee is one passenger's monthly fee. Zero takes the fee away.
+type PassengerFee struct {
+	PassengerId string `json:"passengerId"`
+	Amount      int64  `json:"amount"`
+}
+
+// SetFeesRequest sets the monthly fee of several passengers at once, in force from
+// fromMonth (this month when left out) until it is set again from a later month.
+type SetFeesRequest struct {
+	FromMonth string         `json:"fromMonth"`
+	Fees      []PassengerFee `json:"fees"`
+}
+
+type SetFeesResponse struct {
+	FromMonth string `json:"fromMonth"`
+	Updated   int    `json:"updated"`
+}
+
+// FeeDecision is the owner confirming a payment a passenger claimed, or disputing it
+// with an optional note saying why.
+type FeeDecision struct {
+	PaymentId string `json:"paymentId"`
+	Action    string `json:"action"`
+	Note      string `json:"note"`
+}
+
+type DecideFeesRequest struct {
+	Decisions []FeeDecision `json:"decisions"`
+}
+
+type FeeDecisionResult struct {
+	PaymentId string `json:"paymentId"`
+	Action    string `json:"action"`
+	Applied   bool   `json:"applied"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+type DecideFeesResponse struct {
+	Applied []FeeDecisionResult `json:"applied"`
+	Skipped []FeeDecisionResult `json:"skipped"`
+}
+
+type FeeReminderRequest struct {
+	Month string `json:"month"`
+}
+
+type FeeReminderResponse struct {
+	Month    string `json:"month"`
+	Reminded int    `json:"reminded"`
+}
+
+// AcknowledgePaymentRequest is a driver saying whether a payment the owner recorded
+// reached them, with an optional note.
+type AcknowledgePaymentRequest struct {
+	PaymentId       string `json:"paymentId"`
+	Acknowledgement string `json:"acknowledgement"`
+	Note            string `json:"note"`
+}
+
+// FeePaymentItem is one payment toward a month's fee. recordedBy says who wrote it
+// down, the passenger or the owner, and recorderName who that was, the parent when
+// they paid for a sub account.
+type FeePaymentItem struct {
+	PaymentId    string     `json:"paymentId"`
+	Month        string     `json:"month"`
+	Amount       int64      `json:"amount"`
+	PaidAt       time.Time  `json:"paidAt"`
+	Note         string     `json:"note"`
+	Status       string     `json:"status"`
+	RecordedBy   string     `json:"recordedBy"`
+	RecorderName string     `json:"recorderName"`
+	DecidedAt    *time.Time `json:"decidedAt"`
+	DecisionNote string     `json:"decisionNote"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+// FeeAmounts is where one passenger's month stands. paid counts every payment not
+// disputed, confirmed or not; unconfirmed is the part of it still waiting on the
+// owner. outstanding is what is left of the fee, zero when no fee is set.
+type FeeAmounts struct {
+	Fee         int64  `json:"fee"`
+	Paid        int64  `json:"paid"`
+	Confirmed   int64  `json:"confirmed"`
+	Unconfirmed int64  `json:"unconfirmed"`
+	Disputed    int64  `json:"disputed"`
+	Outstanding int64  `json:"outstanding"`
+	Status      string `json:"status"`
+}
+
+// FeeRosterItem is one passenger in the owner's list of a month.
+type FeeRosterItem struct {
+	PassengerId     string `json:"passengerId"`
+	PassengerName   string `json:"passengerName"`
+	PassengerMobile string `json:"passengerMobile"`
+	IsDeleted       bool   `json:"isDeleted"`
+	FeeAmounts
+	AwaitingConfirmation int64            `json:"awaitingConfirmation"`
+	LastPaidAt           *time.Time       `json:"lastPaidAt"`
+	Payments             []FeePaymentItem `json:"payments"`
+}
+
+// FeeRosterSummary counts the whole month, whatever filter the page was read with.
+type FeeRosterSummary struct {
+	Passengers  int64 `json:"passengers"`
+	Paid        int64 `json:"paid"`
+	Partial     int64 `json:"partial"`
+	Pending     int64 `json:"pending"`
+	Unconfirmed int64 `json:"unconfirmed"`
+	Expected    int64 `json:"expectedAmount"`
+	Collected   int64 `json:"confirmedAmount"`
+	Claimed     int64 `json:"unconfirmedAmount"`
+	Outstanding int64 `json:"outstandingAmount"`
+}
+
+type FeeRosterResponse struct {
+	TotalPages int              `json:"totalPages"`
+	ServiceId  string           `json:"serviceId"`
+	Month      string           `json:"month"`
+	Summary    FeeRosterSummary `json:"summary"`
+	Passengers []FeeRosterItem  `json:"passengers"`
+}
+
+// FeeMonthItem is one month of one passenger's fees, newest first.
+type FeeMonthItem struct {
+	Month string `json:"month"`
+	FeeAmounts
+	Payments []FeePaymentItem `json:"payments"`
+}
+
+// PassengerFeesSummary adds up every month, not only the page.
+type PassengerFeesSummary struct {
+	Months        int   `json:"months"`
+	PendingMonths int   `json:"pendingMonths"`
+	Paid          int64 `json:"paidAmount"`
+	Outstanding   int64 `json:"outstandingAmount"`
+}
+
+// PassengerFeesResponse is one passenger's months in one service, what the passenger
+// reads about themselves and what the owner reads about one passenger.
+type PassengerFeesResponse struct {
+	TotalPages    int                  `json:"totalPages"`
+	ServiceId     string               `json:"serviceId"`
+	ServiceName   string               `json:"serviceName"`
+	PassengerId   string               `json:"passengerId"`
+	PassengerName string               `json:"passengerName"`
+	Summary       PassengerFeesSummary `json:"summary"`
+	Months        []FeeMonthItem       `json:"months"`
+}
+
+type DriverPaymentItem struct {
+	PaymentId           string     `json:"paymentId"`
+	ServiceId           string     `json:"serviceId"`
+	ServiceName         string     `json:"serviceName"`
+	DriverId            string     `json:"driverId"`
+	DriverName          string     `json:"driverName"`
+	DriverMobile        string     `json:"driverMobile"`
+	Amount              int64      `json:"amount"`
+	PaidAt              time.Time  `json:"paidAt"`
+	Note                string     `json:"note"`
+	Acknowledgement     string     `json:"acknowledgement"`
+	AcknowledgedAt      *time.Time `json:"acknowledgedAt"`
+	AcknowledgementNote string     `json:"acknowledgementNote"`
+	CreatedAt           time.Time  `json:"createdAt"`
+}
+
+// DriverPaymentsSummary adds up every payment the list was filtered to, not only the
+// page: how many there are, how much they come to, and how much of it the driver has
+// said reached them, did not reach them, or has said nothing about yet.
+type DriverPaymentsSummary struct {
+	Payments    int64 `json:"payments"`
+	Total       int64 `json:"totalAmount"`
+	Received    int64 `json:"receivedAmount"`
+	NotReceived int64 `json:"notReceivedAmount"`
+	Pending     int64 `json:"pendingAmount"`
+}
+
+type DriverPaymentsResponse struct {
+	TotalPages int                   `json:"totalPages"`
+	Summary    DriverPaymentsSummary `json:"summary"`
+	Payments   []DriverPaymentItem   `json:"payments"`
+}
+
+// FeeRosterFilter narrows the owner's list of a month to one standing and a name.
+type FeeRosterFilter struct {
+	Month  string
+	Status string
+	Search string
+}
+
+// DriverPaymentFilter narrows a list of driver payments to one driver, what they said
+// about it, and the days it was paid on, both ends included.
+type DriverPaymentFilter struct {
+	DriverId        string
+	Acknowledgement string
+	StartDate       string
+	EndDate         string
+}
+
 // notice is a notification worked out inside a transaction, sent only once that
-// transaction has committed.
+// transaction has committed. Data is added to the service id every notice carries.
 type notice struct {
 	UserId   string
 	UserType string
 	Type     string
 	Title    string
 	Message  string
+	Data     map[string]string
 }
 
 // serviceCountsRow is the scan target of the single counting query behind an
@@ -423,4 +660,55 @@ type passengerMembershipData struct {
 	Membership *postgress.PickDropPassenger
 	// set on a rejected or removed membership still inside its cooldown
 	RejoinAllowed *time.Time
+}
+
+// feeRosterTotalsRow is the scan target of the query counting a whole month, matching
+// is how many passengers the page's filter leaves.
+type feeRosterTotalsRow struct {
+	Passengers  int64
+	Matching    int64
+	Paid        int64
+	Partial     int64
+	Pending     int64
+	Unconfirmed int64
+	Expected    int64
+	Confirmed   int64
+	Claimed     int64
+	Outstanding int64
+}
+
+// feeMonthRow is what one passenger paid toward one month, by where it stands.
+type feeMonthRow struct {
+	Month     string
+	Confirmed int64
+	Claimed   int64
+	Disputed  int64
+}
+
+type driverPaymentTotalsRow struct {
+	Payments    int64
+	Total       int64
+	Received    int64
+	NotReceived int64
+	Pending     int64
+}
+
+type passengerFeesData struct {
+	Service   postgress.PickDropService
+	Passenger string
+	Name      string
+	Months    []feeMonth
+	Page      []feeMonth
+	Payments  []postgress.FeePaymentDetails
+	TotalRows int64
+}
+
+// feeMonth is one month of a passenger, worked out from the fee in force and the
+// payment totals of that month.
+type feeMonth struct {
+	Month     string
+	Fee       int64
+	Confirmed int64
+	Claimed   int64
+	Disputed  int64
 }

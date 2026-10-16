@@ -568,3 +568,271 @@ func SearchAdvertisements(ctx *gin.Context, sessionId string, filter Advertiseme
 
 	return
 }
+
+// RecordFeePayment is a passenger, or a parent for one of their sub accounts, telling
+// the owner they paid toward a month's fee outside the app.
+func RecordFeePayment(ctx *gin.Context, sessionId, passengerId, recordedBy string, request FeePaymentRequest) (paymentId string, err error) {
+	logger.LogInfo("Request received in RecordFeePayment", sessionId)
+
+	service, paymentId, notices, err := recordFeePayment(ctx, sessionId, passengerId, recordedBy, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from RecordFeePayment", sessionId)
+
+	return
+}
+
+// GetMyFees lists the months a passenger owes or paid a service, newest first.
+func GetMyFees(ctx *gin.Context, sessionId, passengerId, serviceId string, page int) (resp PassengerFeesResponse, err error) {
+	logger.LogInfo("Request received in GetMyFees", sessionId)
+
+	service, err := getPassengerService(ctx, serviceId)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the fees"))
+		return
+	}
+
+	data, err := getPassengerFees(ctx, service, passengerId, constants.Fee_Never_Member, page)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the fees"))
+		return
+	}
+
+	resp = passengerFeesPage(data)
+
+	logger.LogInfo("Response returned from GetMyFees", sessionId)
+
+	return
+}
+
+// SetFees sets the monthly fee of several passengers of the owner's service at once.
+func SetFees(ctx *gin.Context, sessionId, driverId string, request SetFeesRequest) (err error) {
+	logger.LogInfo("Request received in SetFees", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	if err = setFees(ctx, sessionId, service, driverId, request); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "set the fees"))
+		return
+	}
+
+	logger.LogInfo("Response returned from SetFees", sessionId)
+
+	return
+}
+
+// GetFeeRoster lists who has paid a month and who still owes, with the totals of the
+// month. It reads a service the owner ran before too, so disabling one never hides
+// what was paid to it.
+func GetFeeRoster(ctx *gin.Context, sessionId, driverId, serviceId string, filter FeeRosterFilter, page int) (resp FeeRosterResponse, err error) {
+	logger.LogInfo("Request received in GetFeeRoster", sessionId)
+
+	service, err := requireHistoryService(ctx, sessionId, driverId, serviceId)
+	if err != nil {
+		return
+	}
+
+	rows, payments, totals, err := getFeeRoster(ctx, service.ID, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the fees error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the fees")
+		return
+	}
+
+	resp = feeRosterPage(service.ID, filter.Month, rows, payments, totals)
+
+	logger.LogInfo("Response returned from GetFeeRoster", sessionId)
+
+	return
+}
+
+// GetPassengerFees lists one passenger's months for the owner, what the passenger
+// sees about themselves.
+func GetPassengerFees(ctx *gin.Context, sessionId, driverId, serviceId, passengerId string, page int) (resp PassengerFeesResponse, err error) {
+	logger.LogInfo("Request received in GetPassengerFees", sessionId)
+
+	service, err := requireHistoryService(ctx, sessionId, driverId, serviceId)
+	if err != nil {
+		return
+	}
+
+	data, err := getPassengerFees(ctx, service, passengerId, fmt.Sprintf(constants.Fee_Passenger_Never_Member, "This passenger"), page)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the fees"))
+		return
+	}
+
+	resp = passengerFeesPage(data)
+
+	logger.LogInfo("Response returned from GetPassengerFees", sessionId)
+
+	return
+}
+
+// RecordOwnerFeePayment is the owner writing down a payment a passenger made to them.
+func RecordOwnerFeePayment(ctx *gin.Context, sessionId, driverId string, request OwnerFeePaymentRequest) (paymentId string, err error) {
+	logger.LogInfo("Request received in RecordOwnerFeePayment", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	paymentId, notices, err := recordOwnerFeePayment(ctx, sessionId, service, driverId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from RecordOwnerFeePayment", sessionId)
+
+	return
+}
+
+// DecideFeePayments confirms or disputes a batch of payments. Every line runs in its
+// own transaction, so one refusal never undoes the rest of the batch.
+func DecideFeePayments(ctx *gin.Context, sessionId, driverId string, request DecideFeesRequest) (applied, skipped []FeeDecisionResult, err error) {
+	logger.LogInfo("Request received in DecideFeePayments", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	var notices []notice
+
+	for _, decision := range request.Decisions {
+		result := FeeDecisionResult{PaymentId: decision.PaymentId, Action: decision.Action}
+
+		decisionNotices, e := decideFeePayment(ctx, service, driverId, decision)
+		if e != nil {
+			result.Reason = utils.ClientError(sessionId, e, constants.General_Error).Error()
+			skipped = append(skipped, result)
+			continue
+		}
+
+		result.Applied = true
+		applied = append(applied, result)
+		notices = append(notices, decisionNotices...)
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from DecideFeePayments", sessionId)
+	logger.LogDebug2("Response returned from DecideFeePayments", sessionId, fmt.Sprintf("applied: %d, skipped: %d", len(applied), len(skipped)))
+
+	return
+}
+
+// RemindFees pushes every passenger still owing for a month.
+func RemindFees(ctx *gin.Context, sessionId, driverId string, request FeeReminderRequest) (reminded int, err error) {
+	logger.LogInfo("Request received in RemindFees", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	notices, err := remindFees(ctx, sessionId, service, request.Month)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "send the reminders"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+	reminded = len(notices)
+
+	logger.LogInfo("Response returned from RemindFees", sessionId)
+
+	return
+}
+
+// RecordDriverPayment is the owner writing down a payment they made to a driver.
+func RecordDriverPayment(ctx *gin.Context, sessionId, driverId string, request DriverPaymentRequest) (paymentId string, err error) {
+	logger.LogInfo("Request received in RecordDriverPayment", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	paymentId, notices, err := recordDriverPayment(ctx, sessionId, service, driverId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from RecordDriverPayment", sessionId)
+
+	return
+}
+
+// GetServiceDriverPayments lists what the owner paid the drivers of their service.
+func GetServiceDriverPayments(ctx *gin.Context, sessionId, driverId, serviceId string, filter DriverPaymentFilter, page int) (resp DriverPaymentsResponse, err error) {
+	logger.LogInfo("Request received in GetServiceDriverPayments", sessionId)
+
+	service, err := requireHistoryService(ctx, sessionId, driverId, serviceId)
+	if err != nil {
+		return
+	}
+
+	rows, totals, err := getDriverPayments(ctx, service.ID, filter.DriverId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the driver payments error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the payments")
+		return
+	}
+
+	resp = driverPaymentsPage(rows, totals)
+
+	logger.LogInfo("Response returned from GetServiceDriverPayments", sessionId)
+
+	return
+}
+
+// GetMyDriverPayments lists what every owner the driver drove for paid them.
+func GetMyDriverPayments(ctx *gin.Context, sessionId, driverId string, filter DriverPaymentFilter, page int) (resp DriverPaymentsResponse, err error) {
+	logger.LogInfo("Request received in GetMyDriverPayments", sessionId)
+
+	rows, totals, err := getDriverPayments(ctx, "", driverId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the driver payments error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the payments")
+		return
+	}
+
+	resp = driverPaymentsPage(rows, totals)
+
+	logger.LogInfo("Response returned from GetMyDriverPayments", sessionId)
+
+	return
+}
+
+// AcknowledgePayment is a driver saying whether a payment reached them.
+func AcknowledgePayment(ctx *gin.Context, sessionId, driverId string, request AcknowledgePaymentRequest) (err error) {
+	logger.LogInfo("Request received in AcknowledgePayment", sessionId)
+
+	service, notices, err := acknowledgePayment(ctx, sessionId, driverId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "acknowledge the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from AcknowledgePayment", sessionId)
+
+	return
+}

@@ -364,6 +364,7 @@ func updateVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request 
 
 		if err := tx.Model(&postgress.ShiftOccurrence{}).
 			Where("vehicle_id = ?", request.VehicleId).
+			Where("status = ?", constants.Occurrence_Status_Scheduled).
 			Where("starts_at > ?", database.BusinessNowMinute()).
 			Updates(map[string]interface{}{
 				"shift_name":     request.VehicleNumber,

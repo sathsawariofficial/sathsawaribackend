@@ -1115,7 +1115,8 @@ func LockShifts(tx *gorm.DB, shiftIds []string) error {
 
 // DeleteUpcomingAttendance drops the attendance rows of trips that have not started
 // yet. It is only ever used when somebody comes off a shift, a trip still ahead of
-// us will simply not include them.
+// us will simply not include them. A trip its driver started early is under way even
+// before its start time, so it keeps everybody who was on it.
 func DeleteUpcomingAttendance(tx *gorm.DB, shiftIds, passengerIds []string) error {
 	return tx.Exec(`
 		DELETE FROM shift_attendances
@@ -1123,9 +1124,10 @@ func DeleteUpcomingAttendance(tx *gorm.DB, shiftIds, passengerIds []string) erro
 		  AND occurrence_id IN (
 			SELECT id FROM shift_occurrences
 			WHERE shift_id IN ?
+			  AND status = ?
 			  AND starts_at > ?
 		  )
-	`, passengerIds, shiftIds, BusinessNowMinute()).Error
+	`, passengerIds, shiftIds, constants.Occurrence_Status_Scheduled, BusinessNowMinute()).Error
 }
 
 // SyncOccupiedSeats recomputes the taken seats of the given shifts from their active
@@ -1834,8 +1836,8 @@ func CreateOccurrences(db *gorm.DB, fromDate, toDate, shiftId string) error {
 // FillOccurrenceAttendance gives every passenger who was on a shift when a trip was
 // due to start their present by default attendance row for that trip. Who was on it
 // is read from when they were added and removed, never from who is on it now, so a
-// replacement passenger never lands on a trip that was made before them. Like
-// CreateOccurrences it is idempotent.
+// replacement passenger never lands on a trip that was made before them, nor on one
+// its driver has already started. Like CreateOccurrences it is idempotent.
 func FillOccurrenceAttendance(db *gorm.DB, fromDate, toDate, shiftId string) error {
 	sql := `
 		INSERT INTO shift_attendances (
@@ -1850,6 +1852,7 @@ func FillOccurrenceAttendance(db *gorm.DB, fromDate, toDate, shiftId string) err
 		LEFT JOIN shift_locations l ON l.shift_id = o.shift_id AND l.sequence = sp.location_sequence
 		WHERE o.occurrence_date >= ?
 		  AND o.occurrence_date <= ?
+		  AND o.status = ?
 		  AND to_char(sp.added_at AT TIME ZONE ?, 'YYYY-MM-DD HH24:MI') <= o.starts_at
 		  AND (sp.removed_at IS NULL OR to_char(sp.removed_at AT TIME ZONE ?, 'YYYY-MM-DD HH24:MI') > o.starts_at)`
 
@@ -1857,6 +1860,7 @@ func FillOccurrenceAttendance(db *gorm.DB, fromDate, toDate, shiftId string) err
 		constants.Attendance_Present,
 		fromDate,
 		toDate,
+		constants.Occurrence_Status_Scheduled,
 		constants.Business_Location_Name,
 		constants.Business_Location_Name,
 	}

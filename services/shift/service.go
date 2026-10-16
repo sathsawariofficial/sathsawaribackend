@@ -118,55 +118,120 @@ func DeleteShift(ctx *gin.Context, sessionId, ownerId, shiftId string) (err erro
 }
 
 // GetShift is a shift as its owner, its driver or the owner of its vehicle sees it,
-// passengers' numbers included.
+// passengers' numbers included, with its newest announcements.
 func GetShift(ctx *gin.Context, sessionId, userId, shiftId string) (resp ShiftDetailResponse, err error) {
 	logger.LogInfo("Request received in GetShift", sessionId)
 
-	details, locations, passengers, err := loadShiftView(ctx, shiftId)
+	view, err := loadShiftView(ctx, shiftId, 1)
 	if err != nil {
 		err = shiftReadError(sessionId, err)
 		return
 	}
 
-	if details.OwnerDriverID != userId && details.DriverID != userId && details.VehicleOwnerID != userId {
+	if !mayReadShift(view.Details, userId) {
 		err = errors.New(constants.Operation_Not_Permitted)
 		logger.LogError(sessionId, err)
 		return
 	}
 
-	resp = shiftDetailResp(details, locations, passengers, "", database.BusinessNow())
+	resp = shiftDetailResp(view, "", database.BusinessNow())
 
 	logger.LogInfo("Response returned from GetShift", sessionId)
 
 	return
 }
 
-// GetPassengerShift is a shift as one of its passengers sees it.
+// GetPassengerShift is a shift as one of its passengers sees it, with its newest
+// announcements.
 func GetPassengerShift(ctx *gin.Context, sessionId, passengerId, shiftId string) (resp ShiftDetailResponse, err error) {
 	logger.LogInfo("Request received in GetPassengerShift", sessionId)
 
-	details, locations, passengers, err := loadShiftView(ctx, shiftId)
+	view, err := loadShiftView(ctx, shiftId, 1)
 	if err != nil {
 		err = shiftReadError(sessionId, err)
 		return
 	}
 
-	onShift := false
-	for _, passenger := range passengers {
-		if passenger.PassengerID == passengerId {
-			onShift = true
-		}
-	}
-
-	if !onShift {
+	if !onShift(view.Passengers, passengerId) {
 		err = errors.New(constants.Not_Shift_Passenger)
 		logger.LogError(sessionId, err)
 		return
 	}
 
-	resp = shiftDetailResp(details, locations, passengers, passengerId, database.BusinessNow())
+	resp = shiftDetailResp(view, passengerId, database.BusinessNow())
 
 	logger.LogInfo("Response returned from GetPassengerShift", sessionId)
+
+	return
+}
+
+// GetAnnouncements pages through what was announced on a shift, for its owner, its
+// driver and the owner of its vehicle.
+func GetAnnouncements(ctx *gin.Context, sessionId, userId, shiftId string, page int) (resp AnnouncementsResponse, err error) {
+	logger.LogInfo("Request received in GetAnnouncements", sessionId)
+
+	view, err := loadShiftView(ctx, shiftId, page)
+	if err != nil {
+		err = shiftReadError(sessionId, err)
+		return
+	}
+
+	if !mayReadShift(view.Details, userId) {
+		err = errors.New(constants.Operation_Not_Permitted)
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	resp = announcementsPage(view)
+
+	logger.LogInfo("Response returned from GetAnnouncements", sessionId)
+
+	return
+}
+
+// GetPassengerAnnouncements pages through what was announced on a shift the passenger
+// is on.
+func GetPassengerAnnouncements(ctx *gin.Context, sessionId, passengerId, shiftId string, page int) (resp AnnouncementsResponse, err error) {
+	logger.LogInfo("Request received in GetPassengerAnnouncements", sessionId)
+
+	view, err := loadShiftView(ctx, shiftId, page)
+	if err != nil {
+		err = shiftReadError(sessionId, err)
+		return
+	}
+
+	if !onShift(view.Passengers, passengerId) {
+		err = errors.New(constants.Not_Shift_Passenger)
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	resp = announcementsPage(view)
+
+	logger.LogInfo("Response returned from GetPassengerAnnouncements", sessionId)
+
+	return
+}
+
+// CreateAnnouncement keeps what the owner or the driver of a shift tells everybody on
+// it and pushes it to them.
+func CreateAnnouncement(ctx *gin.Context, sessionId, userId string, request AnnouncementRequest) (resp AnnouncementResponse, err error) {
+	logger.LogInfo("Request received in CreateAnnouncement", sessionId)
+
+	result, err := createAnnouncement(ctx, sessionId, userId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "make the announcement"))
+		return
+	}
+
+	notifyAnnouncement(ctx, sessionId, result)
+
+	resp = AnnouncementResponse{
+		AnnouncementId: result.Announcement.ID,
+		Recipients:     result.Announcement.Recipients,
+	}
+
+	logger.LogInfo("Response returned from CreateAnnouncement", sessionId)
 
 	return
 }
@@ -290,71 +355,32 @@ func GetPassengerHistory(ctx *gin.Context, sessionId, ownerId, serviceId, passen
 	return
 }
 
-// GetOccurrences lists trips with their attendance counted. An owner sees every trip
-// of their service, a driver the trips they drove.
-func GetOccurrences(ctx *gin.Context, sessionId, userId, serviceId, shiftId string, page int) (resp OccurrencesResponse, err error) {
-	logger.LogInfo("Request received in GetOccurrences", sessionId)
+// GetServiceTrips lists the trips of the owner's service with their attendance counted,
+// a day at a time when the filter names one: which are still to come, which are under
+// way, which were completed and which were missed. A service id reads a service the
+// owner owns or owned, a disabled one included; without one it is their active service,
+// or the last one they ran.
+func GetServiceTrips(ctx *gin.Context, sessionId, ownerId, serviceId string, filter tripFilter, page int) (resp TripsResponse, err error) {
+	logger.LogInfo("Request received in GetServiceTrips", sessionId)
 
-	scopeColumn, scopeValue := "driver_id", userId
-
-	// a service id reads the trips of a service the caller owns or owned, a disabled
-	// one included; without one it is their active service or the trips they drove
-	var service postgress.PickDropService
-	var e error
-	if serviceId != "" {
-		if service, e = database.GetHistoryServiceByOwner(ctx, userId, serviceId); e != nil {
-			err = ownerError(sessionId, e)
-			return
-		}
-	} else {
-		service, e = database.GetActiveServiceByOwner(ctx, userId)
-	}
-	if e == nil {
-		scopeColumn, scopeValue = "service_id", service.ID
-	} else if !isNotFound(e) {
-		logger.LogError(sessionId, "failed to read the service error: "+e.Error())
-		err = errors.New(constants.Unknown_Error)
+	service, err := database.GetHistoryServiceByOwner(ctx, ownerId, serviceId)
+	if err != nil {
+		err = ownerError(sessionId, err)
 		return
 	}
 
-	rows, totalRows, err := getOccurrences(ctx, scopeColumn, scopeValue, shiftId, page)
+	rows, totalRows, err := listTrips(ctx, func(query *gorm.DB) *gorm.DB {
+		return query.Where("shift_occurrences.service_id = ?", service.ID)
+	}, "", filter, page)
 	if err != nil {
 		logger.LogError(sessionId, "failed to get the trips error: "+err.Error())
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the trips")
 		return
 	}
 
-	resp = occurrencesPage(rows, totalRows)
+	resp = tripsPage(rows, totalRows, false)
 
-	logger.LogInfo("Response returned from GetOccurrences", sessionId)
-
-	return
-}
-
-func GetAttendance(ctx *gin.Context, sessionId, userId, shiftId, date string) (resp AttendanceResponse, err error) {
-	logger.LogInfo("Request received in GetAttendance", sessionId)
-
-	if resp, err = attendanceView(ctx, userId, shiftId, date, false); err != nil {
-		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the attendance"))
-		return
-	}
-
-	logger.LogInfo("Response returned from GetAttendance", sessionId)
-
-	return
-}
-
-// GetPassengerAttendance lets the passengers of a trip see who else travels on it and
-// who will be absent.
-func GetPassengerAttendance(ctx *gin.Context, sessionId, passengerId, shiftId, date string) (resp AttendanceResponse, err error) {
-	logger.LogInfo("Request received in GetPassengerAttendance", sessionId)
-
-	if resp, err = attendanceView(ctx, passengerId, shiftId, date, true); err != nil {
-		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the attendance"))
-		return
-	}
-
-	logger.LogInfo("Response returned from GetPassengerAttendance", sessionId)
+	logger.LogInfo("Response returned from GetServiceTrips", sessionId)
 
 	return
 }
@@ -418,25 +444,113 @@ func RateShiftTrip(ctx *gin.Context, sessionId, passengerId string, request Rate
 	return
 }
 
-// SendDriverLocation lets the driver of a shift tell today's passengers where they are.
-func SendDriverLocation(ctx *gin.Context, sessionId, driverId string, request DriverLocationRequest) (resp DriverLocationResponse, err error) {
-	logger.LogInfo("Request received in SendDriverLocation", sessionId)
+// StartTrip puts the shift's trip that is due under way, tells everybody travelling on
+// it and the owner, and returns the trip as its driver now sees it.
+func StartTrip(ctx *gin.Context, sessionId, driverId string, request StartTripRequest) (resp TripDetailResponse, err error) {
+	logger.LogInfo("Request received in StartTrip", sessionId)
 
-	result, err := sendDriverUpdate(ctx, sessionId, driverId, request)
+	change, err := startTrip(ctx, sessionId, driverId, request)
 	if err != nil {
-		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "send the update"))
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "start the trip"))
 		return
 	}
 
-	notifyDriverUpdate(ctx, sessionId, request, result)
+	notifyTripStarted(ctx, sessionId, change)
 
-	resp = DriverLocationResponse{
-		UpdateId:   result.Update.ID,
-		Date:       result.Occurrence.OccurrenceDate,
-		Recipients: len(result.Recipients),
+	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
+
+	logger.LogInfo("Response returned from StartTrip", sessionId)
+
+	return
+}
+
+// ReachStop marks a stop of the trip under way reached, tells its passengers the
+// driver is there and the next stop's that they are next, and completes the trip at
+// its last stop.
+func ReachStop(ctx *gin.Context, sessionId, driverId string, request ReachStopRequest) (resp TripDetailResponse, err error) {
+	logger.LogInfo("Request received in ReachStop", sessionId)
+
+	change, err := reachStop(ctx, sessionId, driverId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "mark the stop"))
+		return
 	}
 
-	logger.LogInfo("Response returned from SendDriverLocation", sessionId)
+	notifyStopReached(ctx, sessionId, change)
+
+	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
+
+	logger.LogInfo("Response returned from ReachStop", sessionId)
+
+	return
+}
+
+// GetTrip is one trip as its owner, its driver or the owner of its vehicle sees it.
+func GetTrip(ctx *gin.Context, sessionId, userId, shiftId, date string) (resp TripDetailResponse, err error) {
+	logger.LogInfo("Request received in GetTrip", sessionId)
+
+	if resp, err = tripView(ctx, userId, shiftId, date, false); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the trip"))
+		return
+	}
+
+	logger.LogInfo("Response returned from GetTrip", sessionId)
+
+	return
+}
+
+// GetPassengerTrip is one trip as one of its passengers sees it.
+func GetPassengerTrip(ctx *gin.Context, sessionId, passengerId, shiftId, date string) (resp TripDetailResponse, err error) {
+	logger.LogInfo("Request received in GetPassengerTrip", sessionId)
+
+	if resp, err = tripView(ctx, passengerId, shiftId, date, true); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the trip"))
+		return
+	}
+
+	logger.LogInfo("Response returned from GetPassengerTrip", sessionId)
+
+	return
+}
+
+// GetDriverTrips lists the trips the calling driver drives: the ones still to come, the
+// one under way and the ones behind them, as the filter asks.
+func GetDriverTrips(ctx *gin.Context, sessionId, driverId string, filter tripFilter, page int) (resp TripsResponse, err error) {
+	logger.LogInfo("Request received in GetDriverTrips", sessionId)
+
+	rows, totalRows, err := listTrips(ctx, func(query *gorm.DB) *gorm.DB {
+		return query.Where("shift_occurrences.driver_id = ?", driverId)
+	}, "", filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the trips error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the trips")
+		return
+	}
+
+	resp = tripsPage(rows, totalRows, false)
+
+	logger.LogInfo("Response returned from GetDriverTrips", sessionId)
+
+	return
+}
+
+// GetPassengerTrips lists the trips the passenger is on, with their stop, whether they
+// travel and what they rated each driver.
+func GetPassengerTrips(ctx *gin.Context, sessionId, passengerId string, filter tripFilter, page int) (resp TripsResponse, err error) {
+	logger.LogInfo("Request received in GetPassengerTrips", sessionId)
+
+	rows, totalRows, err := listTrips(ctx, func(query *gorm.DB) *gorm.DB {
+		return query
+	}, passengerId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the trips error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the trips")
+		return
+	}
+
+	resp = tripsPage(rows, totalRows, true)
+
+	logger.LogInfo("Response returned from GetPassengerTrips", sessionId)
 
 	return
 }
@@ -510,25 +624,6 @@ func SearchShiftRequests(ctx *gin.Context, sessionId, ownerId string, filter shi
 	resp = shiftRequestsPage(rows, locations, totalRows)
 
 	logger.LogInfo("Response returned from SearchShiftRequests", sessionId)
-
-	return
-}
-
-// GetTravelHistory lists the trips a passenger was on, with the driver, vehicle and
-// route of that day and whether they travelled.
-func GetTravelHistory(ctx *gin.Context, sessionId, passengerId string, page int) (resp TravelHistoryResponse, err error) {
-	logger.LogInfo("Request received in GetTravelHistory", sessionId)
-
-	rows, totalRows, err := getTravelHistory(ctx, passengerId, page)
-	if err != nil {
-		logger.LogError(sessionId, "failed to get the travel history error: "+err.Error())
-		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the travel history")
-		return
-	}
-
-	resp = travelHistoryPage(rows, totalRows)
-
-	logger.LogInfo("Response returned from GetTravelHistory", sessionId)
 
 	return
 }

@@ -383,6 +383,15 @@ func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, user
 		if !lookupUserFCM() {
 			return
 		}
+
+		// the app opens the right screen by the type, from the push and from the
+		// notifications list alike, so it travels in the data rather than the title
+		typed := make(map[string]string, len(data)+1)
+		for key, value := range data {
+			typed[key] = value
+		}
+		typed[constants.NOTIFICATION_KEY_TYPE] = notificationType
+		data = typed
 	}
 
 	redis.SendNotification(database.DatabaseConn.RedisConn, redis.NotificationRequest{

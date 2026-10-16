@@ -242,7 +242,8 @@ check("P2 a switched off driver is no longer in the alert audience", reachable =
 section("Q · admin deletion of a person")
 # =============================================================================
 st, r = call("POST", "/admin/login", OPEN_TOKEN,
-             {"username": "twssawari", "password": "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba"})
+             {"username": os.environ.get("SATH_ADMIN_USER", "twssawari"),
+              "password": os.environ.get("SATH_ADMIN_PASSWORD", "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba")})
 admin_tok = d(r, "sessionId")
 
 f = M(7)

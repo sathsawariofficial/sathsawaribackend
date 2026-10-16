@@ -722,6 +722,119 @@ type AdvertisementDetails struct {
 	CreatedAt     time.Time     `json:"created_at"`
 }
 
+////////////////////////////// FEES AND PAYMENTS //////////////////////////////
+
+// PickDropPassengerFee is the monthly fee an owner expects from one passenger, from
+// FromMonth (YYYY-MM) on until a later row of the same passenger takes over. Setting
+// a fee again from the same month replaces it, an amount of zero means no fee from
+// that month on, and a change never rewrites the fee of a month before it.
+type PickDropPassengerFee struct {
+	ID          string    `json:"id" gorm:"primary_key"`
+	ServiceID   string    `json:"service_id" gorm:"uniqueIndex:idx_pick_drop_passenger_fee_month;not null"`
+	PassengerID string    `json:"passenger_id" gorm:"uniqueIndex:idx_pick_drop_passenger_fee_month;not null"`
+	FromMonth   string    `json:"from_month" gorm:"uniqueIndex:idx_pick_drop_passenger_fee_month;not null"`
+	Amount      int64     `json:"amount" gorm:"not null"`
+	SetBy       string    `json:"set_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// PickDropFeePayment is one payment toward a passenger's fee for a month, made
+// outside the app and written down in it. A passenger's own record starts claimed and
+// they can never change it, paying in installments is one row per installment. The
+// owner confirms a claim, or disputes it when the money never came; a disputed one
+// can still be confirmed later, a confirmed one is final. A payment the owner records
+// themselves is confirmed from the start. RecordedBy is whoever wrote it down, the
+// parent when they pay for a sub account.
+type PickDropFeePayment struct {
+	ID           string     `json:"id" gorm:"primary_key"`
+	ServiceID    string     `json:"service_id" gorm:"index:idx_pick_drop_fee_payment_month,priority:1;not null"`
+	Month        string     `json:"month" gorm:"index:idx_pick_drop_fee_payment_month,priority:2;not null"`
+	PassengerID  string     `json:"passenger_id" gorm:"index;not null"`
+	Amount       int64      `json:"amount" gorm:"not null"`
+	PaidAt       time.Time  `json:"paid_at" gorm:"not null"`
+	Note         string     `json:"note"`
+	Status       string     `json:"status" gorm:"not null"`
+	RecordedBy   string     `json:"recorded_by" gorm:"not null"`
+	RecorderRole string     `json:"recorder_role" gorm:"not null"`
+	DecidedBy    string     `json:"decided_by"`
+	DecidedAt    *time.Time `json:"decided_at"`
+	DecisionNote string     `json:"decision_note"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// PickDropDriverPayment is a payment the owner of a service made to one of its
+// drivers and wrote down, on the date it was made. It belongs to no month. The driver
+// says whether it reached them: not received can still turn into received later,
+// received is final.
+type PickDropDriverPayment struct {
+	ID                  string     `json:"id" gorm:"primary_key"`
+	ServiceID           string     `json:"service_id" gorm:"index:idx_pick_drop_driver_payment_paid,priority:1;not null"`
+	DriverID            string     `json:"driver_id" gorm:"index;not null"`
+	Amount              int64      `json:"amount" gorm:"not null"`
+	PaidAt              time.Time  `json:"paid_at" gorm:"index:idx_pick_drop_driver_payment_paid,priority:2;not null"`
+	Note                string     `json:"note"`
+	RecordedBy          string     `json:"recorded_by" gorm:"not null"`
+	Acknowledgement     string     `json:"acknowledgement" gorm:"not null;default:'pending'"`
+	AcknowledgedAt      *time.Time `json:"acknowledged_at"`
+	AcknowledgementNote string     `json:"acknowledgement_note"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+}
+
+// FeeRosterDetails is one passenger's month as the owner's monthly list reads it: the
+// fee in force that month and what was paid toward it, split by where each payment
+// stands. A passenger deleted since keeps their archived name.
+type FeeRosterDetails struct {
+	PassengerID     string     `json:"passenger_id"`
+	PassengerName   string     `json:"passenger_name"`
+	PassengerMobile string     `json:"passenger_mobile"`
+	IsDeleted       bool       `json:"is_deleted"`
+	Fee             int64      `json:"fee"`
+	ConfirmedAmount int64      `json:"confirmed_amount"`
+	ClaimedAmount   int64      `json:"claimed_amount"`
+	DisputedAmount  int64      `json:"disputed_amount"`
+	AwaitingCount   int64      `json:"awaiting_count"`
+	LastPaidAt      *time.Time `json:"last_paid_at"`
+	Status          string     `json:"status"`
+}
+
+// FeePaymentDetails is one fee payment with the name of whoever wrote it down.
+type FeePaymentDetails struct {
+	ID           string     `json:"id"`
+	ServiceID    string     `json:"service_id"`
+	Month        string     `json:"month"`
+	PassengerID  string     `json:"passenger_id"`
+	Amount       int64      `json:"amount"`
+	PaidAt       time.Time  `json:"paid_at"`
+	Note         string     `json:"note"`
+	Status       string     `json:"status"`
+	RecordedBy   string     `json:"recorded_by"`
+	RecorderRole string     `json:"recorder_role"`
+	RecorderName string     `json:"recorder_name"`
+	DecidedAt    *time.Time `json:"decided_at"`
+	DecisionNote string     `json:"decision_note"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// DriverPaymentDetails is one driver payment with the service and the driver named.
+type DriverPaymentDetails struct {
+	ID                  string     `json:"id"`
+	ServiceID           string     `json:"service_id"`
+	ServiceName         string     `json:"service_name"`
+	DriverID            string     `json:"driver_id"`
+	DriverName          string     `json:"driver_name"`
+	DriverMobile        string     `json:"driver_mobile"`
+	Amount              int64      `json:"amount"`
+	PaidAt              time.Time  `json:"paid_at"`
+	Note                string     `json:"note"`
+	Acknowledgement     string     `json:"acknowledgement"`
+	AcknowledgedAt      *time.Time `json:"acknowledged_at"`
+	AcknowledgementNote string     `json:"acknowledgement_note"`
+	CreatedAt           time.Time  `json:"created_at"`
+}
+
 ////////////////////////////// SHIFTS //////////////////////////////
 
 // ShiftRequest is a passenger's recurring requirement put out for owners to find,
@@ -838,10 +951,15 @@ type ShiftPassenger struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
-// ShiftOccurrence is one day a shift actually runs. It is written ahead of the day
-// by the scheduler, and it freezes who drove, in which vehicle, along which route,
+// ShiftOccurrence is one day a shift actually runs, a trip. It is written ahead of the
+// day by the scheduler, and it freezes who drove, in which vehicle, along which route,
 // so a later edit of the shift never rewrites a trip that already happened. The
 // reminder claim lives on the row, which is what makes the reminder safe to retry.
+//
+// The driver moves it along: scheduled until they start it, in transit while they
+// mark its stops in order, completed at its last stop. ReachedSequence is the last
+// stop they marked. A trip still open well after its end time is closed by the
+// scheduler, missed when it was never started and auto completed when it was.
 type ShiftOccurrence struct {
 	ID               string     `json:"id" gorm:"primary_key"`
 	ShiftID          string     `json:"shift_id" gorm:"uniqueIndex:idx_shift_occurrence_date;not null"`
@@ -860,9 +978,27 @@ type ShiftOccurrence struct {
 	VehicleNumber    string     `json:"vehicle_number"`
 	Route            string     `json:"route"`
 	Status           string     `json:"status" gorm:"index;not null"`
+	StartedAt        *time.Time `json:"started_at"`
+	CompletedAt      *time.Time `json:"completed_at"`
+	AutoCompleted    bool       `json:"auto_completed" gorm:"not null;default:false"`
+	ReachedSequence  int        `json:"reached_sequence" gorm:"not null;default:0"`
 	DriverReminderAt *time.Time `json:"driver_reminder_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// ShiftOccurrenceStop is one stop of a trip the driver has got past: reached when they
+// marked it, skipped when they went on to a later stop and nobody was travelling from
+// this one that day. A stop with no row is still ahead of them.
+type ShiftOccurrenceStop struct {
+	ID           string    `json:"id" gorm:"primary_key"`
+	OccurrenceID string    `json:"occurrence_id" gorm:"uniqueIndex:idx_occurrence_stop;not null"`
+	ShiftID      string    `json:"shift_id" gorm:"index;not null"`
+	Sequence     int       `json:"sequence" gorm:"uniqueIndex:idx_occurrence_stop;not null"`
+	Location     string    `json:"location"`
+	Status       string    `json:"status" gorm:"not null"`
+	ReachedAt    time.Time `json:"reached_at" gorm:"not null"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // ShiftAttendance is one passenger on one occurrence. Present is the default, so
@@ -884,20 +1020,29 @@ type ShiftAttendance struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
-// ShiftDriverUpdate is a location or status message a driver sent to the
-// passengers of their shift, kept so what was said and to how many people can be
-// answered later.
-type ShiftDriverUpdate struct {
-	ID           string    `json:"id" gorm:"primary_key"`
-	ShiftID      string    `json:"shift_id" gorm:"index;not null"`
-	OccurrenceID string    `json:"occurrence_id" gorm:"index"`
-	DriverID     string    `json:"driver_id" gorm:"index;not null"`
-	Message      string    `json:"message"`
-	Location     string    `json:"location"`
-	Lat          float64   `json:"lat"`
-	Lng          float64   `json:"lng"`
-	Recipients   int       `json:"recipients"`
-	CreatedAt    time.Time `json:"created_at"`
+// ShiftAnnouncement is something the owner or the driver of a shift told everybody on
+// it. It is kept, and shown with the shift, so a passenger who missed the push can
+// still read it. AuthorRole is owner or driver, the owner when one person is both.
+type ShiftAnnouncement struct {
+	ID         string    `json:"id" gorm:"primary_key"`
+	ShiftID    string    `json:"shift_id" gorm:"index:idx_shift_announcement_time,priority:1;not null"`
+	ServiceID  string    `json:"service_id" gorm:"index;not null"`
+	AuthorID   string    `json:"author_id" gorm:"index;not null"`
+	AuthorRole string    `json:"author_role" gorm:"not null"`
+	Message    string    `json:"message" gorm:"not null"`
+	Recipients int       `json:"recipients"`
+	CreatedAt  time.Time `json:"created_at" gorm:"index:idx_shift_announcement_time,priority:2"`
+}
+
+// ShiftAnnouncementDetails is an announcement with the name of who made it.
+type ShiftAnnouncementDetails struct {
+	ID         string    `json:"id"`
+	ShiftID    string    `json:"shift_id"`
+	Message    string    `json:"message"`
+	AuthorID   string    `json:"author_id"`
+	AuthorName string    `json:"author_name"`
+	AuthorRole string    `json:"author_role"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // DELShift keeps a deleted shift. The original row is hard deleted, the same
@@ -1013,19 +1158,38 @@ type ShiftParticipationDetails struct {
 	TripsAbsent      int64      `json:"trips_absent"`
 }
 
-type ShiftOccurrenceDetails struct {
-	ID             string `json:"id"`
-	ShiftID        string `json:"shift_id"`
-	ShiftName      string `json:"shift_name"`
-	ServiceName    string `json:"service_name"`
-	OccurrenceDate string `json:"occurrence_date"`
-	StartTime      string `json:"start_time"`
-	EndTime        string `json:"end_time"`
-	DriverName     string `json:"driver_name"`
-	VehicleNumber  string `json:"vehicle_number"`
-	Status         string `json:"status"`
-	PresentCount   int64  `json:"present_count"`
-	AbsentCount    int64  `json:"absent_count"`
+// ShiftTripDetails is one trip as the trip lists show it, read from the frozen
+// occurrence with its attendance counted. NextSequence is the next stop somebody
+// travels from, empty when nobody is left. The passenger's own columns are only
+// filled on a passenger's list.
+type ShiftTripDetails struct {
+	ID              string     `json:"id"`
+	ShiftID         string     `json:"shift_id"`
+	ServiceID       string     `json:"service_id"`
+	ShiftName       string     `json:"shift_name"`
+	ServiceName     string     `json:"service_name"`
+	OccurrenceDate  string     `json:"occurrence_date"`
+	StartTime       string     `json:"start_time"`
+	EndTime         string     `json:"end_time"`
+	DriverID        string     `json:"driver_id"`
+	DriverName      string     `json:"driver_name"`
+	DriverMobile    string     `json:"driver_mobile"`
+	VehicleNumber   string     `json:"vehicle_number"`
+	Route           string     `json:"route"`
+	Status          string     `json:"status"`
+	StartedAt       *time.Time `json:"started_at"`
+	CompletedAt     *time.Time `json:"completed_at"`
+	AutoCompleted   bool       `json:"auto_completed"`
+	ReachedSequence int        `json:"reached_sequence"`
+	NextSequence    *int       `json:"next_sequence"`
+	PresentCount    int64      `json:"present_count"`
+	AbsentCount     int64      `json:"absent_count"`
+
+	LocationSequence int    `json:"location_sequence"`
+	Location         string `json:"location"`
+	LocationTime     string `json:"location_time"`
+	Attendance       string `json:"attendance"`
+	MyRating         int    `json:"my_rating"`
 }
 
 type ShiftAttendanceDetails struct {
@@ -1037,28 +1201,6 @@ type ShiftAttendanceDetails struct {
 	LocationTime     string     `json:"location_time"`
 	Status           string     `json:"status"`
 	MarkedAt         *time.Time `json:"marked_at"`
-}
-
-// TravelHistoryDetails is one trip a passenger was on, read entirely from the frozen
-// occurrence so it stays true after the shift changes, or is deleted.
-type TravelHistoryDetails struct {
-	OccurrenceID     string `json:"occurrence_id"`
-	ShiftID          string `json:"shift_id"`
-	ShiftName        string `json:"shift_name"`
-	ServiceName      string `json:"service_name"`
-	OccurrenceDate   string `json:"occurrence_date"`
-	StartTime        string `json:"start_time"`
-	EndTime          string `json:"end_time"`
-	DriverName       string `json:"driver_name"`
-	DriverMobile     string `json:"driver_mobile"`
-	VehicleNumber    string `json:"vehicle_number"`
-	Route            string `json:"route"`
-	LocationSequence int    `json:"location_sequence"`
-	Location         string `json:"location"`
-	LocationTime     string `json:"location_time"`
-	Status           string `json:"status"`
-	// what the passenger rated the driver of this trip, 0 while they have not
-	MyRating int `json:"my_rating"`
 }
 
 type ShiftRequestDetails struct {

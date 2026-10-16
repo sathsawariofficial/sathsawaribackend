@@ -916,3 +916,516 @@ func SearchAdvertisementsHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, advertisementSearchResp(ads, locations, totalRows))
 }
+
+// a passenger, or a parent for a sub account, tells the owner they paid toward a month
+func RecordFeePaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RecordFeePaymentHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+	recordedBy := passengerId
+	if parentId := ctx.GetString(constants.Parent_User_KEY); parentId != "" {
+		recordedBy = parentId
+	}
+
+	var request FeePaymentRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"),
+		})
+		return
+	}
+
+	if err := ValidateFeePayment(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	paymentId, err := RecordFeePayment(ctx, sessionId, passengerId, recordedBy, request)
+	if err != nil {
+		logger.LogError(sessionId, "record fee payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RecordFeePaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, paymentRecordedResp(paymentId))
+}
+
+// the months a passenger owes or paid one service, newest first
+func GetMyFeesHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetMyFeesHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+	serviceId := ctx.Query(constants.Service_Key)
+
+	if err := ValidateId(serviceId, "service id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	resp, err := GetMyFees(ctx, sessionId, passengerId, serviceId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get fees error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetMyFeesHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, dataResp(resp))
+}
+
+// readHistoryServiceId reads the optional service id an owner names to read a service
+// they ran before.
+func readHistoryServiceId(ctx *gin.Context) (string, error) {
+	serviceId := ctx.DefaultQuery(constants.Service_Key, "")
+	if serviceId == "" {
+		return "", nil
+	}
+
+	return serviceId, ValidateId(serviceId, "service id")
+}
+
+// the owner sets the monthly fee of several passengers at once
+func SetFeesHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in SetFeesHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request SetFeesRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "set the fees"),
+		})
+		return
+	}
+
+	if err := ValidateSetFees(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := SetFees(ctx, sessionId, driverId, request); err != nil {
+		logger.LogError(sessionId, "set fees error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from SetFeesHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, setFeesResp(request))
+}
+
+// the owner's list of a month: who paid, who paid part, who still owes
+func GetFeeRosterHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetFeeRosterHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	serviceId, err := readHistoryServiceId(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	filter, err := ParseFeeRosterFilter(
+		ctx.DefaultQuery(constants.Month_Key, ""),
+		ctx.DefaultQuery(constants.Status_Key, ""),
+		ctx.DefaultQuery(constants.Search_Loc_Key, ""),
+	)
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	resp, err := GetFeeRoster(ctx, sessionId, driverId, serviceId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "get fee roster error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetFeeRosterHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, dataResp(resp))
+}
+
+// one passenger's months, as the owner reads them
+func GetPassengerFeesHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetPassengerFeesHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+	passengerId := ctx.Query(constants.Passenger_Key)
+
+	if err := ValidateId(passengerId, "passenger id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	serviceId, err := readHistoryServiceId(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	resp, err := GetPassengerFees(ctx, sessionId, driverId, serviceId, passengerId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get passenger fees error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetPassengerFeesHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, dataResp(resp))
+}
+
+// the owner writes down a payment a passenger made to them, confirmed from the start
+func RecordOwnerFeePaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RecordOwnerFeePaymentHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request OwnerFeePaymentRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"),
+		})
+		return
+	}
+
+	if err := ValidateOwnerFeePayment(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	paymentId, err := RecordOwnerFeePayment(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "record owner fee payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RecordOwnerFeePaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, paymentRecordedResp(paymentId))
+}
+
+// the owner confirms or disputes passengers' payments in one call
+func DecideFeePaymentsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in DecideFeePaymentsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request DecideFeesRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "apply the decisions"),
+		})
+		return
+	}
+
+	if err := ValidateDecideFees(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	applied, skipped, err := DecideFeePayments(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "decide fee payments error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from DecideFeePaymentsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, decideFeesResp(applied, skipped))
+}
+
+// the owner reminds every passenger still owing for a month
+func RemindFeesHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RemindFeesHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request FeeReminderRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "send the reminders"),
+		})
+		return
+	}
+
+	if err := ValidateFeeReminder(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	reminded, err := RemindFees(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "remind fees error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RemindFeesHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, feeReminderResp(request.Month, reminded))
+}
+
+// the owner writes down a payment they made to a driver
+func RecordDriverPaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RecordDriverPaymentHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request DriverPaymentRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "record the payment"),
+		})
+		return
+	}
+
+	if err := ValidateDriverPayment(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	paymentId, err := RecordDriverPayment(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "record driver payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from RecordDriverPaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, paymentRecordedResp(paymentId))
+}
+
+func readDriverPaymentFilter(ctx *gin.Context, driverId string) (DriverPaymentFilter, error) {
+	return ParseDriverPaymentFilter(
+		driverId,
+		ctx.DefaultQuery(constants.Status_Key, ""),
+		ctx.DefaultQuery(constants.Start_Date_Key, ""),
+		ctx.DefaultQuery(constants.End_Date_Key, ""),
+	)
+}
+
+// what the owner paid the drivers of their service, optionally one driver's
+func GetServiceDriverPaymentsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetServiceDriverPaymentsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	serviceId, err := readHistoryServiceId(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	filter, err := readDriverPaymentFilter(ctx, ctx.DefaultQuery(constants.Driver_Key, ""))
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	resp, err := GetServiceDriverPayments(ctx, sessionId, driverId, serviceId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "get service driver payments error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetServiceDriverPaymentsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, dataResp(resp))
+}
+
+// what the calling driver was paid, by every owner they drove for
+func GetMyDriverPaymentsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetMyDriverPaymentsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	filter, err := readDriverPaymentFilter(ctx, "")
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	resp, err := GetMyDriverPayments(ctx, sessionId, driverId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "get my driver payments error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetMyDriverPaymentsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, dataResp(resp))
+}
+
+// a driver says whether a payment the owner recorded reached them
+func AcknowledgePaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in AcknowledgePaymentHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request AcknowledgePaymentRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "acknowledge the payment"),
+		})
+		return
+	}
+
+	if err := ValidateAcknowledgePayment(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := AcknowledgePayment(ctx, sessionId, driverId, request); err != nil {
+		logger.LogError(sessionId, "acknowledge payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from AcknowledgePaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Payment acknowledged")))
+}

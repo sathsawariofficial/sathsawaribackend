@@ -134,6 +134,29 @@ def ids_of(rows, key):
     return [row.get(key) for row in (rows or [])]
 
 
+def await_notification(token, title, shift_id, kind=None, headers=None, timeout=20):
+    """Waits for a push to land in the account's notifications. They are stored by the
+    worker a moment after the call that sent them, so this polls rather than reads once,
+    and it is not recorded: it is a check, not a request the collection shows. kind is
+    the type the push carries in its data, which is what the app opens it by."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        req = urllib.request.Request(BASE + "/api/v1/user/notifications?page=1")
+        req.add_header("Authorization", "Bearer " + token)
+        for key, value in (headers or {}).items():
+            req.add_header(key, value)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                notes = (json.loads(r.read().decode()).get("data") or {}).get("notifications") or []
+        except Exception:
+            notes = []
+        if any(n.get("title") == title and (shift_id is None or (n.get("data") or {}).get("shiftId") == shift_id)
+               and (kind is None or (n.get("data") or {}).get("type") == kind) for n in notes):
+            return True
+        time.sleep(1)
+    return False
+
+
 section("ADMIN")
 # a scratch database carries its own admin (docs/create_test_admin.sql), named here
 r = call("Admin login", "POST", "/api/v1/admin/login", OPEN_TOKEN,
@@ -510,6 +533,43 @@ check("Passenger sees their stop and no mobile numbers",
 call("Passenger reads a shift they are not on (refused)", "GET", f"/api/v1/passenger/shift/detail?shift_id={A}", P3,
      expect=400, note="only the passengers of a shift can read it")
 
+section("ANNOUNCEMENTS")
+# the owner and the driver of a shift tell everybody on it something. It is pushed and
+# kept, and shown with the shift, so a passenger who missed the push can still read it.
+r = call("Owner makes an announcement", "POST", "/api/v1/shift/announcement", OWNER,
+         {"shiftId": A, "message": "No service on Friday, the school is closed"},
+         note="every passenger on the shift is told; the owner drives this one, so nobody else is")
+ENV["announcement"] = data(r, "announcementId")
+check("Both passengers of the shift are told", data(r, "recipients") == 2, f"recipients {data(r, 'recipients')}")
+r = call("Driver makes an announcement", "POST", "/api/v1/shift/announcement", DRV2,
+         {"shiftId": C, "message": "I will be five minutes late tomorrow"},
+         note="the passengers of the shift are told, and so is the owner")
+check("The passenger and the owner are told", data(r, "recipients") == 2, f"recipients {data(r, 'recipients')}")
+call("A driver announces on a shift they do not drive (refused)", "POST", "/api/v1/shift/announcement", DRV2,
+     {"shiftId": A, "message": "Hello"}, expect=400, note="only the owner of the service and the driver of the shift")
+call("Announcement with no message (refused)", "POST", "/api/v1/shift/announcement", OWNER,
+     {"shiftId": A, "message": "   "}, expect=400)
+call("Announcement with markup (refused)", "POST", "/api/v1/shift/announcement", OWNER,
+     {"shiftId": A, "message": "<b>Hello</b>"}, expect=400, note="names, titles, notes, places and messages never carry < or >")
+r = call("Shift detail carries its announcements", "GET", f"/api/v1/shift/detail?shift_id={A}", OWNER,
+         note="the newest page of announcements, the rest are paged through the announcements list")
+newest = (data(r, "announcements") or [{}])[0]
+check("The shift's announcement is on its detail, with who made it",
+      newest.get("authorRole") == "owner" and newest.get("message", "").startswith("No service") and newest.get("authorName"),
+      json.dumps(newest)[:120])
+r = call("Passenger shift detail carries its announcements", "GET", f"/api/v1/passenger/shift/detail?shift_id={A}", P1)
+check("A passenger reads the announcement on the shift", ENV["announcement"] in ids_of(data(r, "announcements"), "id"))
+r = call("Passenger reads the shift's announcements", "GET", f"/api/v1/passenger/shift/announcements?shift_id={C}&page=1", P1)
+check("The driver's announcement is there, said by the driver",
+      [x.get("authorRole") for x in (data(r, "announcements") or [])] == ["driver"], json.dumps(data(r))[:160])
+call("Announcements of a shift you are not on (refused)", "GET", f"/api/v1/passenger/shift/announcements?shift_id={A}&page=1", P3,
+     expect=400, note="only the passengers of a shift read its announcements")
+call("Driver reads the announcements of the shift they drive", "GET", f"/api/v1/shift/announcements?shift_id={C}&page=1", DRV2)
+call("Announcements of a shift you do not run (refused)", "GET", f"/api/v1/shift/announcements?shift_id={A}&page=1", DRV2,
+     expect=400, note="the owner, the driver and the owner of the vehicle read them")
+check("The passengers' phones got the owner's announcement", await_notification(P1, "Shift Announcement", A, "shift_announcement"))
+check("The owner's phone got the driver's announcement", await_notification(OWNER, "Shift Announcement", C, "shift_announcement"))
+
 section("PASSENGER · MULTIPLE SERVICES")
 # a passenger may now belong to several Pick & Drop services at once. P1 is already
 # an approved passenger of S, riding shift A every day from 07:00 to 08:00. A second,
@@ -690,6 +750,20 @@ call("Naming somebody else's sub account on notifications (refused)", "GET", "/a
 r = call("The parent's own memberships", "GET", "/api/v1/passenger/pickdrop", PARENT)
 check("Without the header the parent sees only her own membership", len(data(r, "memberships") or []) == 1)
 
+# a parent pays a sub account's fee: the payment is the sub account's, the parent is
+# who wrote it down
+r = call("Waqar's fee paid by his parent", "POST", "/api/v1/passenger/pickdrop/fee/payment", PARENT,
+         {"serviceId": S, "month": NOW.strftime("%Y-%m"), "amount": 3500, "note": "Waqar, paid in cash to the driver"},
+         headers={SUB: WAQAR}, note="sent with the X-Sub-Account header, the payment belongs to the sub account")
+WAQAR_PAYMENT = data(r, "paymentId")
+r = call("Waqar's fees", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}&page=1", PARENT, headers={SUB: WAQAR})
+first = ((data(r, "months") or [{}])[0].get("payments") or [{}])[0]
+check("The payment is Waqar's and was written down by his parent",
+      data(r, "passengerName") == "Waqar Ahmed" and first.get("recorderName") == "Pari Parent"
+      and first.get("recordedBy") == "passenger", json.dumps(first))
+r = call("The parent's own fees do not include Waqar's", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}&page=1", PARENT)
+check("The parent has paid nothing herself", data(r, "summary", "paidAmount") == 0, json.dumps(data(r, "summary")))
+
 r = call("Put Zainab on a shift", "PUT", "/api/v1/shift/passengers", OWNER,
          {"shiftId": A, "add": [{"passengerId": ZAINAB, "locationSequence": 1}]})
 check("A sub account takes a seat like any passenger", data(r, "seats", "occupiedSeats") == 3,
@@ -738,6 +812,239 @@ check("Her sub accounts went with her", not any(x.get("parentId") == PARENT_ID f
       json.dumps(data(r, "passengers"))[:200])
 r = call("Admin finds Waqar gone too", "GET", "/api/v1/admin/passengers?page=1&search=Waqar", adm)
 check("Waqar is gone", not any(x.get("id") == WAQAR for x in (data(r, "passengers") or [])))
+
+section("FEES AND DRIVER PAYMENTS")
+# Money changes hands outside the app; the app only keeps track of it. The owner sets
+# each passenger's monthly fee, a passenger says what they paid toward a month (in parts
+# if they like, and never changed afterwards), the owner confirms or disputes it, writes
+# down cash handed to them and reminds whoever still owes. The owner also writes down
+# what they paid each driver, and the driver says whether it reached them.
+def month_shift(months):
+    y, m = NOW.year, NOW.month - 1 + months
+    return f"{y + m // 12:04d}-{m % 12 + 1:02d}"
+
+
+THIS_MONTH, PREV_MONTH, NEXT_MONTH, FAR_MONTH = month_shift(0), month_shift(-1), month_shift(1), month_shift(2)
+AN_HOUR_AGO = (pkt_now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+TOMORROW_AT = (pkt_now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
+
+
+def roster_row(r, passenger_id):
+    return next((x for x in (data(r, "passengers") or []) if x.get("passengerId") == passenger_id), {})
+
+
+r = call("Set monthly fees", "PUT", "/api/v1/pickdrop/fees", OWNER,
+         {"fromMonth": THIS_MONTH, "fees": [{"passengerId": P1_ID, "amount": 5000}, {"passengerId": P2_ID, "amount": 4000}]},
+         note="in force from fromMonth until the fee is set again from a later month")
+check("Both fees were set", data(r, "updated") == 2, json.dumps(data(r)))
+r = call("Set a fee for somebody who never joined (refused)", "PUT", "/api/v1/pickdrop/fees", OWNER,
+         {"fees": [{"passengerId": P3_ID, "amount": 5000}]}, expect=400,
+         note="Sana was turned away, she has never been a passenger of this service")
+check("The refusal names the passenger", "Sana" in str(r.get("message")), str(r.get("message")))
+call("Set a fee twice in one call (refused)", "PUT", "/api/v1/pickdrop/fees", OWNER,
+     {"fees": [{"passengerId": P1_ID, "amount": 5000}, {"passengerId": P1_ID, "amount": 6000}]}, expect=400)
+call("A member driver sets fees (refused)", "PUT", "/api/v1/pickdrop/fees", DRV2,
+     {"fees": [{"passengerId": P1_ID, "amount": 1}]}, expect=400, note="only the owner of the service")
+
+r = call("Passenger pays part of the month", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+         {"serviceId": S, "month": THIS_MONTH, "amount": 3000, "paidAt": AN_HOUR_AGO,
+          "note": "Bank transfer, reference 4471"},
+         note="paid outside the app; it is claimed until the owner confirms it, and can never be changed")
+FEE_PAY1 = data(r, "paymentId")
+check("Owner hears the passenger paid", await_notification(OWNER, "Fee Paid", None, kind="pickdrop_fee"))
+r = call("Passenger pays the rest", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+         {"serviceId": S, "month": THIS_MONTH, "amount": 2000},
+         note="paying in parts is one payment per part, paidAt is now when left out")
+FEE_PAY2 = data(r, "paymentId")
+r = call("Pay for a month before joining (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+         {"serviceId": S, "month": PREV_MONTH, "amount": 5000}, expect=400,
+         note="a fee is owed only for months the passenger belonged to the service")
+check("The refusal names the month", "was not a passenger" in str(r.get("message")), str(r.get("message")))
+call("Pay ahead for next month", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": NEXT_MONTH, "amount": 5000, "note": "Paying November early"},
+     note="a current member can pay one month ahead")
+call("Pay two months ahead (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": FAR_MONTH, "amount": 5000}, expect=400)
+call("Pay with a date in the future (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": THIS_MONTH, "amount": 100, "paidAt": TOMORROW_AT}, expect=400)
+call("A note over 200 characters (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": THIS_MONTH, "amount": 100, "note": "x" * 201}, expect=400)
+call("Pay nothing (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": THIS_MONTH, "amount": 0}, expect=400, note="whole rupees, at least 1")
+call("Pay a month written the wrong way (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S, "month": "10-2026", "amount": 100}, expect=400, note="months are YYYY-MM")
+call("Pay a service never joined (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P3,
+     {"serviceId": S, "month": THIS_MONTH, "amount": 100}, expect=400)
+call("Pay a service that has closed since (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S2, "month": THIS_MONTH, "amount": 2500}, expect=400,
+     note="Ayesha belonged to S2 this month, but its owner has disabled it")
+
+# a third service Ayesha also joins, to show fees are kept per service and that one
+# owner never reaches another's payments
+OWNER3_M = "+92343" + SUF + "1"
+r = call("Register a third owner driver", "POST", "/api/v1/user/register/driver", OPEN_TOKEN,
+         {"deviceId": "flow5", "mobile": OWNER3_M, "name": "Third Owner", "password": "Golang@12122", "gender": "male"})
+call("Verify third owner otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
+     {"mobile": OWNER3_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_DRIVER"})
+r = call("Login third owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
+         {"deviceId": "flow5", "mobile": OWNER3_M, "password": "Golang@12122"})
+OWNER3 = data(r, "sessionId")
+r = call("Enable a third Pick & Drop service", "POST", "/api/v1/pickdrop", OWNER3,
+         {"name": f"G-11 Office Run {SUF}", "description": "", "vehicleIds": []})
+S3 = data(r, "serviceId")
+call("Ayesha joins the third service", "POST", "/api/v1/passenger/pickdrop/request", P1, {"serviceId": S3})
+r = call("Third owner's passenger requests", "GET", "/api/v1/pickdrop/requests?type=passenger&page=1", OWNER3)
+call("Third owner approves Ayesha", "PATCH", "/api/v1/pickdrop/requests", OWNER3,
+     {"decisions": [{"type": "passenger", "requestId": r2, "action": "approve"}
+                    for r2 in ids_of(data(r, "requests"), "requestId")]})
+call("Pay the other service the passenger belongs to", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+     {"serviceId": S3, "month": THIS_MONTH, "amount": 2500}, note="fees are kept per service")
+r = call("Third owner's list of the month", "GET", "/api/v1/pickdrop/fees?page=1", OWNER3,
+         note="the month defaults to this one")
+check("The third service sees only what was paid to it",
+      roster_row(r, P1_ID).get("paid") == 2500 and data(r, "month") == THIS_MONTH, json.dumps(roster_row(r, P1_ID)))
+
+r = call("Owner's list of the month", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&page=1", OWNER,
+         note="everybody who belonged to the service at any point of the month, with what they paid")
+ayesha, bilal, waqar = roster_row(r, P1_ID), roster_row(r, P2_ID), roster_row(r, WAQAR)
+check("Ayesha paid her 5000 in two parts, still unconfirmed",
+      ayesha.get("status") == "paid" and ayesha.get("paid") == 5000 and ayesha.get("unconfirmed") == 5000
+      and len(ayesha.get("payments") or []) == 2 and ayesha.get("awaitingConfirmation") == 2, json.dumps(ayesha))
+check("The other service's payment is not counted here", ayesha.get("paid") == 5000)
+check("Bilal still owes all of his 4000", bilal.get("status") == "pending" and bilal.get("outstanding") == 4000,
+      json.dumps(bilal))
+check("Waqar is listed under his own name though he has been deleted since",
+      waqar.get("passengerName") == "Waqar Ahmed" and waqar.get("isDeleted") is True and waqar.get("paid") == 3500,
+      json.dumps(waqar))
+check("The summary counts the whole month", (data(r, "summary", "paid") or 0) >= 2 and data(r, "summary", "unconfirmed") >= 2,
+      json.dumps(data(r, "summary")))
+r = call("Owner lists who still owes", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&status=pending&page=1", OWNER)
+check("Bilal owes, Ayesha does not", roster_row(r, P2_ID) and not roster_row(r, P1_ID))
+r = call("Owner lists claims waiting on them", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&status=unconfirmed&page=1", OWNER)
+check("Ayesha's claims wait on the owner", bool(roster_row(r, P1_ID)) and not roster_row(r, P2_ID))
+r = call("Owner looks a passenger up by name", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&search=ayes&page=1", OWNER)
+check("Only Ayesha comes back", [x["passengerId"] for x in (data(r, "passengers") or [])] == [P1_ID],
+      json.dumps(ids_of(data(r, "passengers"), "passengerName")))
+call("Unknown standing (refused)", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&status=late", OWNER, expect=400)
+call("A member driver reads the owner's fees (refused)", "GET", "/api/v1/pickdrop/fees", DRV2, expect=400)
+
+r = call("Owner confirms one payment and disputes the other", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
+         {"decisions": [{"paymentId": FEE_PAY1, "action": "confirm"},
+                        {"paymentId": FEE_PAY2, "action": "dispute", "note": "Not in my account yet"}]})
+check("Both decisions applied", len(data(r, "applied") or []) == 2, json.dumps(data(r)))
+check("Passenger hears the dispute", await_notification(P1, "Fee Not Received", None, kind="pickdrop_fee"))
+r = call("Dispute a confirmed payment (skipped)", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
+         {"decisions": [{"paymentId": FEE_PAY1, "action": "dispute"}]}, note="a confirmed payment is final")
+check("It comes back skipped, saying it is confirmed",
+      "confirmed" in str((data(r, "skipped") or [{}])[0].get("reason")), json.dumps(data(r, "skipped")))
+r = call("Owner's list after the dispute", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&search=ayes&page=1", OWNER)
+check("A disputed part no longer counts as paid",
+      roster_row(r, P1_ID).get("status") == "partial" and roster_row(r, P1_ID).get("disputed") == 2000,
+      json.dumps(roster_row(r, P1_ID)))
+r = call("Confirm a disputed payment once the money turns up", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
+         {"decisions": [{"paymentId": FEE_PAY2, "action": "confirm", "note": "Arrived late, thanks"}]})
+check("It applied", len(data(r, "applied") or []) == 1, json.dumps(data(r)))
+r = call("Decide another service's payment (skipped)", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER3,
+         {"decisions": [{"paymentId": FEE_PAY1, "action": "confirm"}]}, note="an owner only sees their own service's payments")
+check("Another owner cannot touch it",
+      "not found" in str((data(r, "skipped") or [{}])[0].get("reason")), json.dumps(data(r, "skipped")))
+call("An owner whose service has closed decides payments (refused)", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER2,
+     {"decisions": [{"paymentId": FEE_PAY1, "action": "confirm"}]}, expect=400)
+
+r = call("Passenger's fees", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}&page=1", P1,
+         note="every month they belonged to the service and every month paid toward, newest first")
+months = {m["month"]: m for m in (data(r, "months") or [])}
+check("This month is paid and confirmed",
+      months.get(THIS_MONTH, {}).get("status") == "paid" and months.get(THIS_MONTH, {}).get("confirmed") == 5000,
+      json.dumps(months.get(THIS_MONTH)))
+check("Next month is paid ahead", months.get(NEXT_MONTH, {}).get("paid") == 5000, json.dumps(months.get(NEXT_MONTH)))
+check("The dispute and the confirmation both left their note",
+      [p.get("decisionNote") for p in months.get(THIS_MONTH, {}).get("payments", [])] == ["", "Arrived late, thanks"],
+      json.dumps(months.get(THIS_MONTH, {}).get("payments")))
+call("Fees of a service never joined (refused)", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}", P3, expect=400)
+
+r = call("Owner records cash handed to them", "POST", "/api/v1/pickdrop/fee/payment", OWNER,
+         {"passengerId": P2_ID, "month": THIS_MONTH, "amount": 1500, "note": "Cash at pickup"},
+         note="the owner saw the money, so it is confirmed from the start")
+OWNER_FEE_PAY = data(r, "paymentId")
+check("Bilal hears it was recorded", await_notification(P2, "Fee Recorded", None, kind="pickdrop_fee"))
+call("Owner records for somebody who never joined (refused)", "POST", "/api/v1/pickdrop/fee/payment", OWNER,
+     {"passengerId": P3_ID, "month": THIS_MONTH, "amount": 1500}, expect=400)
+r = call("Owner reads one passenger's months", "GET", f"/api/v1/pickdrop/fees/passenger?passenger_id={P2_ID}&page=1", OWNER)
+bilal_month = (data(r, "months") or [{}])[0]
+check("Bilal paid part, written down by the owner",
+      bilal_month.get("status") == "partial" and bilal_month.get("outstanding") == 2500
+      and (bilal_month.get("payments") or [{}])[0].get("recordedBy") == "owner", json.dumps(bilal_month))
+
+r = call("Remind who still owes", "POST", "/api/v1/pickdrop/fees/remind", OWNER, {"month": THIS_MONTH},
+         note="pushes every passenger still owing all or part of the month, at most once a day")
+check("Somebody was reminded", (data(r, "reminded") or 0) >= 1, json.dumps(data(r)))
+check("Bilal hears what he still owes", await_notification(P2, "Fee Reminder", None, kind="pickdrop_fee"))
+call("Remind again straight away (refused)", "POST", "/api/v1/pickdrop/fees/remind", OWNER, {"month": THIS_MONTH},
+     expect=400, note="once a day per month")
+call("Remind about next month (refused)", "POST", "/api/v1/pickdrop/fees/remind", OWNER, {"month": NEXT_MONTH},
+     expect=400, note="a month still to come is not owed yet")
+
+r = call("Change a fee from next month", "PUT", "/api/v1/pickdrop/fees", OWNER,
+         {"fromMonth": NEXT_MONTH, "fees": [{"passengerId": P1_ID, "amount": 6000}]})
+r = call("Passenger's fees after the change", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}&page=1", P1)
+months = {m["month"]: m for m in (data(r, "months") or [])}
+check("The new fee applies from next month and this month keeps the old one",
+      months.get(NEXT_MONTH, {}).get("fee") == 6000 and months.get(THIS_MONTH, {}).get("fee") == 5000
+      and months.get(NEXT_MONTH, {}).get("status") == "partial", json.dumps({k: v.get("fee") for k, v in months.items()}))
+
+# what the owner pays drivers, not tied to a month
+r = call("Owner pays a driver", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+         {"driverId": DRV2_ID, "amount": 25000, "paidAt": AN_HOUR_AGO, "note": "October salary"})
+DRIVER_PAY1 = data(r, "paymentId")
+check("The driver hears about it", await_notification(DRV2, "Payment Recorded", None, kind="pickdrop_driver_payment"))
+r = call("Owner pays an advance", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+         {"driverId": DRV2_ID, "amount": 5000, "note": "Advance for fuel"})
+DRIVER_PAY2 = data(r, "paymentId")
+call("Owner pays themselves (refused)", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+     {"driverId": OWNER_ID, "amount": 5000}, expect=400)
+call("Owner pays a driver who never drove for them (refused)", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+     {"driverId": OWNER2_ID, "amount": 5000}, expect=400, note="the second owner runs a different service")
+call("A member driver records a driver payment (refused)", "POST", "/api/v1/pickdrop/driver/payment", DRV2,
+     {"driverId": DRV2_ID, "amount": 5000}, expect=400)
+call("A passenger records a driver payment (refused)", "POST", "/api/v1/pickdrop/driver/payment", P1,
+     {"driverId": DRV2_ID, "amount": 5000}, expect=403)
+r = call("Owner's driver payments", "GET", "/api/v1/pickdrop/driver/payments?page=1", OWNER)
+check("Both payments, 30000 in all, not yet acknowledged",
+      data(r, "summary", "totalAmount") == 30000 and data(r, "summary", "pendingAmount") == 30000,
+      json.dumps(data(r, "summary")))
+
+r = call("Driver's payments", "GET", "/api/v1/pickdrop/payments/mine?page=1", DRV2,
+         note="every payment the driver was given, by every owner, newest first")
+check("The driver sees both, with the service's name",
+      len(data(r, "payments") or []) == 2 and all(p.get("serviceName") for p in data(r, "payments") or []),
+      json.dumps(data(r, "summary")))
+call("Driver says the payment arrived", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY1, "acknowledgement": "received", "note": "Got it, thanks"})
+check("The owner hears it arrived", await_notification(OWNER, "Payment Received", None, kind="pickdrop_driver_payment"))
+call("Driver says the advance never came", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY2, "acknowledgement": "not_received", "note": "Nothing in my account"})
+check("The owner hears it did not", await_notification(OWNER, "Payment Not Received", None, kind="pickdrop_driver_payment"))
+call("Say received twice (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY1, "acknowledgement": "received"}, expect=400, note="received is final")
+call("Say not received twice (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY2, "acknowledgement": "not_received"}, expect=400)
+r = call("Owner's driver payments not received", "GET", "/api/v1/pickdrop/driver/payments?status=not_received&page=1", OWNER)
+check("The advance is listed as not received", ids_of(data(r, "payments"), "paymentId") == [DRIVER_PAY2],
+      json.dumps(data(r, "summary")))
+call("The advance turns up after all", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY2, "acknowledgement": "received"}, note="not received can still turn into received")
+call("Acknowledge somebody else's payment (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", OWNER,
+     {"paymentId": DRIVER_PAY1, "acknowledgement": "received"}, expect=400, note="only the driver who was paid")
+call("Unknown acknowledgement (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY1, "acknowledgement": "maybe"}, expect=400)
+r = call("Owner's payments to one driver over some days", "GET",
+         f"/api/v1/pickdrop/driver/payments?driver_id={DRV2_ID}&status=received&start_date={TODAY}&end_date={TODAY}&page=1",
+         OWNER)
+check("Both received, 30000",
+      data(r, "summary", "receivedAmount") == 30000 and data(r, "summary", "payments") == 2, json.dumps(data(r, "summary")))
+call("Dates the wrong way round (refused)", "GET",
+     f"/api/v1/pickdrop/driver/payments?start_date={D1}&end_date={TODAY}", OWNER, expect=400)
 
 section("EDITING SHIFTS")
 call("Edit the route", "PATCH", "/api/v1/shift", OWNER,
@@ -804,16 +1111,16 @@ r = call("Mark absent 120 days ahead (refused)", "PATCH", "/api/v1/passenger/shi
          note="attendance can be marked at most 90 days ahead, marking a date writes that trip")
 check("The refusal names the horizon", "90 days" in str(r.get("message")), str(r.get("message")))
 call("Give the run its end date back", "PATCH", "/api/v1/shift", OWNER, {"shiftId": A, "endDate": D_END})
-r = call("Attendance of a trip (owner)", "GET", f"/api/v1/shift/attendance?shift_id={A}&date={D1}", OWNER)
-marks = {x["passengerId"]: x["status"] for x in (data(r, "attendance") or [])}
+r = call("A coming trip with its attendance (owner)", "GET", f"/api/v1/shift/trip?shift_id={A}&date={D1}", OWNER,
+         note="every stop with who travels from it, an absence included, before the trip runs")
+marks = {x["passengerId"]: x["status"] for stop in (data(r, "stops") or []) for x in stop.get("passengers", [])}
 check("Owner sees the absence", marks.get(P1_ID) == "absent" and marks.get(P2_ID) == "present", json.dumps(marks))
-r = call("Attendance of a trip (other passenger)", "GET", f"/api/v1/passenger/shift/attendance?shift_id={A}&date={D1}", P2)
+r = call("A coming trip with its attendance (other passenger)", "GET", f"/api/v1/passenger/shift/trip?shift_id={A}&date={D1}", P2,
+         note="the other passengers by name and whether they travel, never their numbers")
 check("Other passengers see who is absent", any(x["passengerId"] == P1_ID and x["status"] == "absent"
-                                                for x in (data(r, "attendance") or [])))
-call("Attendance of a trip you do not run (refused)", "GET", f"/api/v1/shift/attendance?shift_id={A}&date={D1}", DRV2,
-     expect=400, note="only the owner and the driver of the shift")
-r = call("Trips of a shift", "GET", f"/api/v1/shift/occurrences?shift_id={A}&page=1", OWNER)
-check("The trip counts the absence", any(x["date"] == D1 and x["absentCount"] == 1 for x in (data(r, "occurrences") or [])))
+                                                for stop in (data(r, "stops") or []) for x in stop.get("passengers", [])))
+r = call("Trips of a shift", "GET", f"/api/v1/shift/service/trips?shift_id={A}&page=1", OWNER)
+check("The trip counts the absence", any(x["date"] == D1 and x["absentCount"] == 1 for x in (data(r, "trips") or [])))
 
 section("VEHICLES ONLY MEMBERS")
 DRV3_M = "+92340" + SUF + "6"
@@ -885,21 +1192,136 @@ call("Vehicle owner's ride on top of their vehicle's shift (refused)", "POST", "
       "frequency": 1, "period": 1, "daysOfWeek": [1]},
      expect=400, note="the vehicle is on a shift trip at that hour")
 
-section("DRIVER UPDATES AND TRAVEL HISTORY")
-r = call("Driver sends a location update", "POST", "/api/v1/shift/location", DRV2,
-         {"shiftId": T, "message": "Running five minutes late", "location": "Gulberg Greens main gate",
-          "lat": 33.6180, "lng": 73.1560}, note="only the passengers travelling on today's trip receive it")
-check("Only the shift's passengers are told", data(r, "recipients") == 1, f"recipients {data(r, 'recipients')}")
-call("Update from a driver who is not driving (refused)", "POST", "/api/v1/shift/location", OWNER,
-     {"shiftId": T, "message": "Hello"}, expect=400, note="only the driver of the shift")
-call("Update on a shift with no trip today (refused)", "POST", "/api/v1/shift/location", DRV2,
-     {"shiftId": C, "message": "Hello"}, expect=400, note="that shift does not run today")
-wait_for_clock(T_START)
-call("Mark absent after the trip started (refused)", "PATCH", "/api/v1/passenger/shift/attendance", P1,
-     {"shiftId": T, "date": day(0), "status": "absent"}, expect=400, note="a trip that has started cannot change")
-r = call("Travel history", "GET", "/api/v1/passenger/shift/history?page=1", P1)
-check("Today's trip is in the travel history", T in ids_of(data(r, "trips"), "shiftId"))
+section("TRIP TRACKING AND TRAVEL HISTORY")
+# A trip is one day of a shift. Its driver starts it, from an hour before its start time,
+# marks each stop reached in the order of the route, and the last stop completes it. The
+# passengers of a stop hear the driver is there, the next stop's that they are next, and
+# the owner hears the trip start and finish. A second trip today, driven right after by
+# the same driver, has a stop nobody travels from, which the driver may go past.
+T2_AT = max(pkt_now() + timedelta(minutes=2), T_START_AT + timedelta(minutes=2))
+T2_TIMES = [(T2_AT + timedelta(minutes=m)).strftime("%H:%M") for m in (0, 1, 2, 4)]
+if (T2_AT + timedelta(minutes=4)).date() != TODAY:
+    print("!! too close to midnight PKT for today's second trip, rerun after 00:00")
+r = call("Create today's second shift", "POST", "/api/v1/shift", OWNER,
+         variant(driverId=DRV2_ID, vehicleId=V2, daysOfWeek=[DOW_TODAY], startDate=day(0), endDate=day(0),
+                 locations=[at(BLUE, T2_TIMES[0]), at(G11, T2_TIMES[1]), at(MARKAZ, T2_TIMES[2]), at(ROOTS, T2_TIMES[3])],
+                 passengers=[{"passengerId": P2_ID, "locationSequence": 1}, {"passengerId": P1_ID, "locationSequence": 3}]),
+         note="the same driver right after the first trip, nobody travels from its second stop")
+ENV["shift_today2"] = data(r, "shiftId")
+T2 = ENV["shift_today2"]
+TODAY_S = day(0)
 
+call("Start a trip you do not drive (refused)", "POST", "/api/v1/shift/trip/start", OWNER, {"shiftId": T},
+     expect=400, note="only the driver of that trip starts it")
+r = call("Start a trip that is not due yet (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": C},
+         expect=400, note="a trip can be started from an hour before its start time")
+check("The refusal says when it can be started", "can be started from" in str(r.get("message")), str(r.get("message")))
+call("Mark a stop before the trip started (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+     {"shiftId": T, "sequence": 1}, expect=400, note="the driver starts the trip first")
+r = call("Start today's trip", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
+         note="everybody travelling is told it started, the first stop's passengers that they are next, and the owner")
+check("The trip is under way and heads for the first stop",
+      data(r, "trip", "status") == "in_transit" and data(r, "trip", "nextStop", "sequence") == 1 and data(r, "trip", "startedAt"),
+      json.dumps(data(r, "trip"))[:160])
+call("Start the same trip again (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
+     expect=400, note="a trip is started once")
+r = call("Start a second trip while on one (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T2},
+         expect=400, note="a driver, a vehicle and a shift are only ever on one trip at a time")
+check("The refusal names the trip still under way", "finish it first" in str(r.get("message")), str(r.get("message")))
+call("Mark absent after the trip started (refused)", "PATCH", "/api/v1/passenger/shift/attendance", P1,
+     {"shiftId": T, "date": TODAY_S, "status": "absent"}, expect=400,
+     note="a trip under way cannot change, even one its driver started before its time")
+r = call("Driver's trips under way", "GET", "/api/v1/shift/trips?status=in_transit&page=1", DRV2)
+check("The driver sees the trip they are on", ids_of(data(r, "trips"), "shiftId") == [T], json.dumps(data(r))[:160])
+r = call("Passenger's trips under way", "GET", "/api/v1/passenger/shift/trips?status=in_transit&page=1", P1)
+mine = (data(r, "trips") or [{}])[0]
+check("The passenger sees the trip they are on, with their own stop",
+      mine.get("shiftId") == T and (mine.get("myStop") or {}).get("locationSequence") == 1 and mine.get("myAttendance") == "present",
+      json.dumps(mine)[:160])
+r = call("Owner's trips of today", "GET", f"/api/v1/shift/service/trips?date={TODAY_S}&page=1", OWNER,
+         note="one day of the service, every trip with how far it has got, in the order they run")
+statuses = {x["shiftId"]: x["status"] for x in (data(r, "trips") or [])}
+check("The owner sees one trip under way and one still to come", statuses == {T: "in_transit", T2: "scheduled"}, json.dumps(statuses))
+r = call("Trip detail (driver)", "GET", f"/api/v1/shift/trip?shift_id={T}&date={TODAY_S}", DRV2,
+         note="every stop with its passengers and their attendance, and the shift's announcements")
+first = (data(r, "stops") or [{}])[0]
+check("Each stop lists who travels from it, with their number for the driver",
+      first.get("status") == "pending" and [p.get("passengerId") for p in first.get("passengers", [])] == [P1_ID]
+      and first["passengers"][0].get("passengerMobile"), json.dumps(first)[:160])
+r = call("Trip detail (passenger)", "GET", f"/api/v1/passenger/shift/trip?shift_id={T2}&date={TODAY_S}", P1)
+riders = [p for stop in (data(r, "stops") or []) for p in stop.get("passengers", [])]
+check("A passenger sees the others by name only, and which entry is theirs",
+      len(riders) == 2 and not any(p.get("passengerMobile") for p in riders)
+      and [p["passengerId"] for p in riders if p.get("isMe")] == [P1_ID], json.dumps(riders)[:160])
+call("Trip detail of a trip you are not on (refused)", "GET", f"/api/v1/passenger/shift/trip?shift_id={T}&date={TODAY_S}", P3,
+     expect=400, note="only the passengers of that trip")
+call("Trip detail of a trip you do not run (refused)", "GET", f"/api/v1/shift/trip?shift_id={A}&date={D1}", DRV2,
+     expect=400, note="the owner, the driver of that day and the owner of its vehicle")
+r = call("Skip a stop somebody travels from (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+         {"shiftId": T, "sequence": 2}, expect=400, note="a stop a passenger waits at is reached before any stop after it")
+check("The refusal names the stop", "Gulberg Greens" in str(r.get("message")), str(r.get("message")))
+call("Mark a stop that is not on the route (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+     {"shiftId": T, "sequence": 9}, expect=400, note="this route has two stops")
+r = call("Reach the first stop", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T, "sequence": 1},
+         note="its passengers are told the driver is there")
+check("The stop is reached and the trip heads for the last one",
+      (data(r, "stops") or [{}])[0].get("status") == "reached" and data(r, "trip", "reachedSequence") == 1
+      and data(r, "trip", "nextStop", "sequence") == 2, json.dumps(data(r, "trip"))[:160])
+call("Mark a stop already passed (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+     {"shiftId": T, "sequence": 1}, expect=400, note="a trip only moves forward")
+r = call("Reach the last stop", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T, "sequence": 2},
+         note="the last stop completes the trip, and the owner is told")
+check("The last stop completes the trip",
+      data(r, "trip", "status") == "completed" and data(r, "trip", "completedAt") and data(r, "trip", "nextStop") is None,
+      json.dumps(data(r, "trip"))[:160])
+call("Mark a stop of a completed trip (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+     {"shiftId": T, "sequence": 2}, expect=400, note="the trip is over")
+call("Start a completed trip again (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
+     expect=400, note="a trip is driven once")
+check("The passenger was told the driver was on the way", await_notification(P1, "Driver On The Way", T, "shift_stop_next"))
+check("The passenger was told the driver reached their stop", await_notification(P1, "Driver Has Arrived", T, "shift_stop_reached"))
+check("The owner was told the trip started and completed",
+      await_notification(OWNER, "Trip Started", T, "shift_trip_started")
+      and await_notification(OWNER, "Trip Completed", T, "shift_trip_completed"))
+
+r = call("Start today's second trip", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T2},
+         note="the first trip is over, so the driver is free")
+check("The second trip heads for the stop of its first passenger", data(r, "trip", "nextStop", "sequence") == 1)
+call("Reach the first stop of the second trip", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 1})
+r = call("Go past a stop nobody travels from", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 3},
+         note="the stop gone past is kept as skipped")
+stops = {x["sequence"]: x["status"] for x in (data(r, "stops") or [])}
+check("The empty stop is skipped and the one after it reached",
+      stops == {1: "reached", 2: "skipped", 3: "reached", 4: "pending"}, json.dumps(stops))
+check("With nobody left to pick up the trip heads for its last stop", data(r, "trip", "nextStop", "sequence") == 4)
+call("Reach the last stop of the second trip", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 4})
+check("The passenger further along was told the driver was coming", await_notification(P1, "Driver On The Way", T2, "shift_stop_next"))
+
+r = call("Passenger's completed trips", "GET", "/api/v1/passenger/shift/trips?status=completed&page=1", P1,
+         note="the trips behind them, newest first, each with what they rated its driver")
+check("Both of today's trips are completed for the passenger", {T, T2} <= set(ids_of(data(r, "trips"), "shiftId")))
+check("A completed trip carries the passenger's rating, 0 while unrated",
+      any(x["shiftId"] == T and x.get("myRating") == 0 and x.get("myAttendance") == "present" for x in (data(r, "trips") or [])))
+r = call("Owner's completed trips of today", "GET", f"/api/v1/shift/service/trips?date={TODAY_S}&status=completed&page=1", OWNER)
+check("The owner sees both trips completed", set(ids_of(data(r, "trips"), "shiftId")) == {T, T2})
+r = call("Passenger's trips still to come", "GET", "/api/v1/passenger/shift/trips?status=scheduled&page=1", P1,
+         note="a week ahead, in the order they run, with their attendance on each")
+coming = data(r, "trips") or []
+check("The coming trips read in the order they run, starting with the first day of the shifts",
+      coming and coming[0]["date"] == D1 and [x["date"] for x in coming] == sorted(x["date"] for x in coming),
+      json.dumps([(x["date"], x["startTime"]) for x in coming])[:160])
+check("An absence already marked shows on the coming trip",
+      any(x["shiftId"] == A and x["date"] == D1 and x["myAttendance"] == "absent" for x in coming))
+r = call("Driver's trips still to come", "GET", "/api/v1/shift/trips?status=scheduled&page=1", DRV2)
+check("The driver's coming trips are the ones they drive", C in ids_of(data(r, "trips"), "shiftId")
+      and A not in ids_of(data(r, "trips"), "shiftId"))
+r = call("Owner's trips of a day beyond the week", "GET", f"/api/v1/shift/service/trips?date={day(12)}&page=1", OWNER,
+         note="a day the scheduler has not reached yet is written when it is asked for")
+check("A day further out still lists its trips", A in ids_of(data(r, "trips"), "shiftId"))
+call("Trips more than 90 days ahead (refused)", "GET", f"/api/v1/shift/trips?date={day(91)}&page=1", DRV2,
+     expect=400, note="as far ahead as attendance can be marked")
+call("Trips with an unknown status (refused)", "GET", "/api/v1/passenger/shift/trips?status=driving&page=1", P1,
+     expect=400, note="scheduled, in_transit, completed, missed or all")
 section("SHIFT REQUESTS")
 r = call("Create shift request", "POST", "/api/v1/passenger/shift/request", P3,
          {"daysOfWeek": [1, 2, 3, 4, 5], "contactNumber": "+923001234567",
@@ -1322,8 +1744,9 @@ check("History keeps the stints of a passenger who left",
       any(x.get("removedAt") for x in (data(r, "history") or [])))
 call("Delete today's shift", "DELETE", f"/api/v1/shift?shift_id={T}", OWNER,
      note="archived, deleted, and its driver and passengers are told")
-r = call("Travel history after the shift was deleted", "GET", "/api/v1/passenger/shift/history?page=1", P1)
-check("Travel history outlives the shift", T in ids_of(data(r, "trips"), "shiftId"))
+call("Delete today's second shift", "DELETE", f"/api/v1/shift?shift_id={T2}", OWNER)
+r = call("Completed trips after the shift was deleted", "GET", "/api/v1/passenger/shift/trips?status=completed&page=1", P1)
+check("A passenger's trips outlive the shift", T in ids_of(data(r, "trips"), "shiftId"))
 call("Read a deleted shift (refused)", "GET", f"/api/v1/shift/detail?shift_id={T}", OWNER,
      expect=400, note="the shift is gone, its trips remain as history")
 call("Delete the touching shift", "DELETE", f"/api/v1/shift?shift_id={C}", OWNER)
@@ -1338,7 +1761,7 @@ call("Driver leaves the service", "DELETE", "/api/v1/pickdrop/leave", DRV2)
 call("Delete shift", "DELETE", f"/api/v1/shift?shift_id={A}", OWNER)
 r = call("Shift history", "GET", "/api/v1/shift/history?page=1", OWNER)
 check("Deleted shifts stay in the history", any(x["id"] == A and x.get("deletedAt") for x in (data(r, "shifts") or [])))
-call("Trips of the service", "GET", "/api/v1/shift/occurrences?page=1", OWNER)
+call("Trips of the service", "GET", "/api/v1/shift/service/trips?page=1", OWNER)
 call("Owner takes a vehicle out", "DELETE", f"/api/v1/pickdrop/vehicle?vehicle_id={V3}", OWNER)
 call("Delete the last advertisement", "DELETE", f"/api/v1/pickdrop/advertisement?advertisement_id={ENV['ad1']}", OWNER)
 call("Disable the service", "DELETE", "/api/v1/pickdrop", OWNER)
@@ -1350,6 +1773,11 @@ r = call("My service lists the disabled one", "GET", "/api/v1/pickdrop", OWNER)
 check("pastServices names the disabled service", S in [x["id"] for x in (data(r, "pastServices") or [])],
       json.dumps(data(r, "pastServices")))
 call("Another driver reads its history by id (refused)", "GET", f"/api/v1/shift/history?page=1&service_id={S}", DRV2, expect=400)
+r = call("Trips after disabling the service", "GET", "/api/v1/shift/service/trips?status=completed&page=1", OWNER,
+         note="the owner keeps reading the trips of the service they last ran; pass service_id for an older one")
+check("A disabled service's trips are still readable", T in ids_of(data(r, "trips"), "shiftId"))
+call("Another driver reads its trips by id (refused)", "GET", f"/api/v1/shift/service/trips?page=1&service_id={S}", DRV2,
+     expect=400, note="only the owner of a service reads its trips")
 call("Admin deletes a passenger", "DELETE", f"/api/v1/admin/passenger?passenger_id={P3_ID}", adm)
 call("Passenger logout", "GET", "/api/v1/user/logout", P1)
 call("Driver logout", "GET", "/api/v1/user/logout", OWNER)

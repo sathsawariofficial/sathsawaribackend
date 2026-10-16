@@ -115,13 +115,16 @@ type ShiftSummary struct {
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
-// ShiftDetailResponse is a shift with its route and passengers. A passenger reading
-// it gets myStop and nobody else's mobile number.
+// ShiftDetailResponse is a shift with its route, its passengers and its newest
+// announcements, the older ones are paged through the announcements list. A passenger
+// reading it gets myStop and nobody else's mobile number.
 type ShiftDetailResponse struct {
-	Shift      ShiftSummary           `json:"shift"`
-	Route      []ShiftLocationDetail  `json:"route"`
-	Passengers []ShiftPassengerDetail `json:"passengers"`
-	MyStop     *ShiftPassengerDetail  `json:"myStop,omitempty"`
+	Shift             ShiftSummary           `json:"shift"`
+	Route             []ShiftLocationDetail  `json:"route"`
+	Passengers        []ShiftPassengerDetail `json:"passengers"`
+	MyStop            *ShiftPassengerDetail  `json:"myStop,omitempty"`
+	Announcements     []AnnouncementItem     `json:"announcements"`
+	AnnouncementPages int                    `json:"announcementPages"`
 }
 
 type ShiftsResponse struct {
@@ -174,24 +177,78 @@ type PassengerHistoryResponse struct {
 	History    []PassengerHistoryItem `json:"history"`
 }
 
-type OccurrenceItem struct {
-	OccurrenceId  string `json:"occurrenceId"`
-	ShiftId       string `json:"shiftId"`
-	ShiftName     string `json:"shiftName"`
-	ServiceName   string `json:"serviceName"`
-	Date          string `json:"date"`
-	StartTime     string `json:"startTime"`
-	EndTime       string `json:"endTime"`
-	DriverName    string `json:"driverName"`
-	VehicleNumber string `json:"vehicleNumber"`
-	Status        string `json:"status"`
-	PresentCount  int64  `json:"presentCount"`
-	AbsentCount   int64  `json:"absentCount"`
+// TripSummary is one trip, one day a shift runs. Its status is scheduled until the
+// driver starts it, in_transit while they drive it, completed at its last stop, and
+// missed when nobody started it.
+type TripSummary struct {
+	OccurrenceId  string     `json:"occurrenceId"`
+	ShiftId       string     `json:"shiftId"`
+	ShiftName     string     `json:"shiftName"`
+	ServiceId     string     `json:"serviceId"`
+	ServiceName   string     `json:"serviceName"`
+	Date          string     `json:"date"`
+	StartTime     string     `json:"startTime"`
+	EndTime       string     `json:"endTime"`
+	DriverId      string     `json:"driverId"`
+	DriverName    string     `json:"driverName"`
+	DriverMobile  string     `json:"driverMobile"`
+	VehicleNumber string     `json:"vehicleNumber"`
+	Status        string     `json:"status"`
+	StartedAt     *time.Time `json:"startedAt"`
+	CompletedAt   *time.Time `json:"completedAt"`
+	// completed by the system because the driver never marked the last stop
+	AutoCompleted bool `json:"autoCompleted"`
+	StopCount     int  `json:"stopCount"`
+	// the last stop the driver marked, 0 and no reachedStop before the first
+	ReachedSequence int                  `json:"reachedSequence"`
+	ReachedStop     *ShiftLocationDetail `json:"reachedStop"`
+	// where the driver heads next: the next stop somebody travels from, or the last
+	// stop once nobody is left to pick up. Empty when the trip is over.
+	NextStop     *ShiftLocationDetail `json:"nextStop"`
+	PresentCount int64                `json:"presentCount"`
+	AbsentCount  int64                `json:"absentCount"`
+	// only on a passenger's own trips: their stop, whether they travel, their rating
+	MyStop       *ShiftPassengerDetail `json:"myStop,omitempty"`
+	MyAttendance string                `json:"myAttendance,omitempty"`
+	MyRating     *int                  `json:"myRating,omitempty"`
 }
 
-type OccurrencesResponse struct {
-	TotalPages  int              `json:"totalPages"`
-	Occurrences []OccurrenceItem `json:"occurrences"`
+type TripsResponse struct {
+	TotalPages int           `json:"totalPages"`
+	Trips      []TripSummary `json:"trips"`
+}
+
+// TripStop is one stop of a trip, how far the driver has got with it, pending, reached
+// or skipped, and who travels from it that day.
+type TripStop struct {
+	Sequence   int               `json:"sequence"`
+	Location   string            `json:"location"`
+	Lat        float64           `json:"lat"`
+	Lng        float64           `json:"lng"`
+	Time       string            `json:"time"`
+	Status     string            `json:"status"`
+	ReachedAt  *time.Time        `json:"reachedAt"`
+	Passengers []AttendanceEntry `json:"passengers"`
+}
+
+// TripDetailResponse is one trip with every stop, and the newest announcements of its
+// shift. A passenger reading it gets their own stop and nobody else's number.
+type TripDetailResponse struct {
+	Trip              TripSummary        `json:"trip"`
+	Stops             []TripStop         `json:"stops"`
+	Announcements     []AnnouncementItem `json:"announcements"`
+	AnnouncementPages int                `json:"announcementPages"`
+}
+
+// StartTripRequest starts the shift's trip that is due, from an hour before its start.
+type StartTripRequest struct {
+	ShiftId string `json:"shiftId"`
+}
+
+// ReachStopRequest marks a stop of the trip under way reached, by its sequence on the route.
+type ReachStopRequest struct {
+	ShiftId  string `json:"shiftId"`
+	Sequence int    `json:"sequence"`
 }
 
 type AttendanceEntry struct {
@@ -204,18 +261,6 @@ type AttendanceEntry struct {
 	Status           string     `json:"status"`
 	MarkedAt         *time.Time `json:"markedAt"`
 	IsMe             bool       `json:"isMe,omitempty"`
-}
-
-// AttendanceResponse is who travels on one trip. A trip not yet written ahead by the
-// scheduler is shown from the shift as it stands, everybody present.
-type AttendanceResponse struct {
-	ShiftId    string            `json:"shiftId"`
-	ShiftName  string            `json:"shiftName"`
-	Date       string            `json:"date"`
-	StartTime  string            `json:"startTime"`
-	EndTime    string            `json:"endTime"`
-	Status     string            `json:"status"`
-	Attendance []AttendanceEntry `json:"attendance"`
 }
 
 // MarkAttendanceRequest marks the calling passenger absent, or present again, for one
@@ -248,43 +293,30 @@ type RateShiftTripResponse struct {
 	Rating  int    `json:"rating"`
 }
 
-// DriverLocationRequest is what a driver tells the passengers of today's trip, a
-// message, a place, or both.
-type DriverLocationRequest struct {
-	ShiftId  string  `json:"shiftId"`
-	Message  string  `json:"message"`
-	Location string  `json:"location"`
-	Lat      float64 `json:"lat"`
-	Lng      float64 `json:"lng"`
+// AnnouncementRequest is what the owner or the driver of a shift tells everybody on it.
+type AnnouncementRequest struct {
+	ShiftId string `json:"shiftId"`
+	Message string `json:"message"`
 }
 
-type DriverLocationResponse struct {
-	UpdateId   string `json:"updateId"`
-	Date       string `json:"date"`
-	Recipients int    `json:"recipients"`
+type AnnouncementResponse struct {
+	AnnouncementId string `json:"announcementId"`
+	Recipients     int    `json:"recipients"`
 }
 
-type TravelHistoryItem struct {
-	OccurrenceId  string                `json:"occurrenceId"`
-	ShiftId       string                `json:"shiftId"`
-	ShiftName     string                `json:"shiftName"`
-	ServiceName   string                `json:"serviceName"`
-	Date          string                `json:"date"`
-	StartTime     string                `json:"startTime"`
-	EndTime       string                `json:"endTime"`
-	DriverName    string                `json:"driverName"`
-	DriverMobile  string                `json:"driverMobile"`
-	VehicleNumber string                `json:"vehicleNumber"`
-	Route         []ShiftLocationDetail `json:"route"`
-	MyStop        ShiftPassengerDetail  `json:"myStop"`
-	Attendance    string                `json:"attendance"`
-	// what the passenger rated the driver of this trip, 0 while they have not
-	MyRating int `json:"myRating"`
+type AnnouncementItem struct {
+	ID         string `json:"id"`
+	Message    string `json:"message"`
+	AuthorId   string `json:"authorId"`
+	AuthorName string `json:"authorName"`
+	// owner or driver
+	AuthorRole string    `json:"authorRole"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
-type TravelHistoryResponse struct {
-	TotalPages int                 `json:"totalPages"`
-	Trips      []TravelHistoryItem `json:"trips"`
+type AnnouncementsResponse struct {
+	TotalPages    int                `json:"totalPages"`
+	Announcements []AnnouncementItem `json:"announcements"`
 }
 
 // ShiftRequestInput is a passenger's recurring requirement put out for owners to find.
@@ -355,10 +387,31 @@ type attendanceChange struct {
 	PassengerName string
 }
 
-type driverUpdateResult struct {
-	Update     postgress.ShiftDriverUpdate
+// shiftView is a shift as its detail shows it, with one page of its announcements.
+type shiftView struct {
+	Details            postgress.ShiftDetails
+	Locations          []postgress.ShiftLocation
+	Passengers         []postgress.ShiftPassengerDetails
+	Announcements      []postgress.ShiftAnnouncementDetails
+	TotalAnnouncements int64
+}
+
+// tripChange is a trip its driver just moved along, with everything the notifications
+// about it need: its frozen route, who travels from which stop, and the owner.
+type tripChange struct {
 	Occurrence postgress.ShiftOccurrence
-	Recipients []string
+	Route      []ShiftLocationDetail
+	Travelling []postgress.ShiftAttendance
+	OwnerId    string
+	// the stop just reached, 0 when the trip was only started
+	Reached   int
+	Completed bool
+	At        time.Time
+}
+
+type announcementResult struct {
+	Announcement postgress.ShiftAnnouncement
+	Recipients   []notice
 }
 
 // shiftListFilter narrows a shift list the way the ride search does: search matches the
@@ -370,6 +423,14 @@ type shiftListFilter struct {
 	Search    string
 	StartTime string
 	EndTime   string
+}
+
+// tripFilter narrows a trip list by status, all of them when none is asked for, by
+// day and by shift.
+type tripFilter struct {
+	Status  string
+	Date    string
+	ShiftId string
 }
 
 type shiftRequestSearch struct {

@@ -214,14 +214,6 @@ func ValidateUpdateShiftPassengers(request *UpdateShiftPassengersRequest) error 
 	return nil
 }
 
-func ValidateAttendanceQuery(shiftId, date string) error {
-	if err := ValidateId(shiftId, "shift id"); err != nil {
-		return err
-	}
-
-	return validateDate(&date, "Date")
-}
-
 func ValidateMarkAttendance(request *MarkAttendanceRequest) error {
 	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
 		return err
@@ -250,35 +242,93 @@ func ValidateRateShiftTrip(request *RateShiftTripRequest) error {
 	return utils.ValidateDriverRating(request.Rating, &request.Comment)
 }
 
-func ValidateDriverLocation(request *DriverLocationRequest) error {
+// ValidateTripQuery checks the shift and the day one trip is read by, a day no further
+// ahead than attendance can be marked for.
+func ValidateTripQuery(shiftId string, date *string) error {
+	if err := ValidateId(shiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if err := validateDate(date, "Date"); err != nil {
+		return err
+	}
+
+	if *date > database.AddDays(database.BusinessToday(), constants.Attendance_Horizon_Days) {
+		return fmt.Errorf(constants.Trip_Date_Too_Far, constants.Attendance_Horizon_Days)
+	}
+
+	return nil
+}
+
+func ValidateStartTrip(request *StartTripRequest) error {
+	return ValidateId(request.ShiftId, "shift id")
+}
+
+func ValidateReachStop(request *ReachStopRequest) error {
+	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if request.Sequence < 1 || request.Sequence > constants.Shift_Locations_Max_Len {
+		return fmt.Errorf(constants.Invalid_Data, "sequence, use the number of a stop on the route")
+	}
+
+	return nil
+}
+
+func ValidateAnnouncement(request *AnnouncementRequest) error {
 	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
 		return err
 	}
 
 	request.Message = strings.TrimSpace(request.Message)
-	request.Location = strings.TrimSpace(request.Location)
 
-	if utils.IsStringEmpty(request.Message) && utils.IsStringEmpty(request.Location) {
-		return fmt.Errorf(constants.Missing_Data, "Message or location")
+	if utils.IsStringEmpty(request.Message) {
+		return fmt.Errorf(constants.Missing_Data, "Message")
 	}
 
 	if len(request.Message) > constants.Message_Max_Len {
 		return fmt.Errorf("length of the message should not be more than %v characters", constants.Message_Max_Len)
 	}
 
-	if err := utils.RefuseMarkup("Message", request.Message+request.Location); err != nil {
-		return err
+	return utils.RefuseMarkup("Message", request.Message)
+}
+
+// ParseTripFilter reads the optional narrowing of a trip list: a status, every one of
+// them when none is asked for, a day, as far ahead as attendance can be marked, and a
+// shift.
+func ParseTripFilter(status, date, shiftId string) (filter tripFilter, err error) {
+	switch status {
+	case "", constants.Shift_Status_All:
+		filter.Status = constants.Shift_Status_All
+	case constants.Occurrence_Status_Scheduled, constants.Occurrence_Status_In_Transit,
+		constants.Occurrence_Status_Completed, constants.Occurrence_Status_Missed:
+		filter.Status = status
+	default:
+		return filter, fmt.Errorf(constants.Invalid_Data, "status, use scheduled, in_transit, completed, missed or all")
 	}
 
-	if len(request.Location) > constants.Location_Max_Len {
-		return fmt.Errorf("length of the location should not be more than %v characters", constants.Location_Max_Len)
+	if !utils.IsStringEmpty(strings.TrimSpace(date)) {
+		if err = validateDate(&date, "Date"); err != nil {
+			return
+		}
+
+		if date > database.AddDays(database.BusinessToday(), constants.Attendance_Horizon_Days) {
+			return filter, fmt.Errorf(constants.Trip_Date_Too_Far, constants.Attendance_Horizon_Days)
+		}
+
+		filter.Date = date
 	}
 
-	if request.Lat < -90 || request.Lat > 90 || request.Lng < -180 || request.Lng > 180 {
-		return fmt.Errorf(constants.Invalid_Data, "coordinates")
+	if shiftId = strings.TrimSpace(shiftId); !utils.IsStringEmpty(shiftId) {
+		if err = ValidateId(shiftId, "shift id"); err != nil {
+			return
+		}
+
+		filter.ShiftId = shiftId
 	}
 
-	return nil
+	return filter, nil
 }
 
 func ValidateShiftRequest(request *ShiftRequestInput) (err error) {

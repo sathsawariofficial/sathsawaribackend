@@ -246,7 +246,8 @@ st, r = register(j, "sysop", "Bogus Role")
 check("F3 an unknown role is refused", st == 400, (st, r))
 
 st, r = call("POST", "/admin/login", OPEN_TOKEN,
-             {"username": "twssawari", "password": "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba"})
+             {"username": os.environ.get("SATH_ADMIN_USER", "twssawari"),
+              "password": os.environ.get("SATH_ADMIN_PASSWORD", "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba")})
 admin_tok = d(r, "sessionId")
 check("F4 the admin signs in", st == 200 and bool(admin_tok), (st, r))
 st, r = call("GET", "/user/info", admin_tok)
@@ -393,7 +394,8 @@ check("S2 so they are never locked out", st == 200, (st, r))
 
 # an admin CAN leave somebody with nothing, because an admin can undo it
 st, r = call("POST", "/admin/login", OPEN_TOKEN,
-             {"username": "twssawari", "password": "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba"})
+             {"username": os.environ.get("SATH_ADMIN_USER", "twssawari"),
+              "password": os.environ.get("SATH_ADMIN_PASSWORD", "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba")})
 adm = d(r, "sessionId")
 s2 = M(21)
 _, id_s2 = onboard(s2, "driver", "Suspend Me Fully")

@@ -397,13 +397,20 @@ func GetPassengerHistoryHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
 
-// the trips of the owner's service, or the trips the calling driver drove
-func GetOccurrencesHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in GetOccurrencesHandler", sessionId)
+func readTripFilter(ctx *gin.Context) (tripFilter, error) {
+	return ParseTripFilter(
+		ctx.DefaultQuery(constants.Status_Key, ""),
+		ctx.DefaultQuery(constants.Date_Key, ""),
+		ctx.DefaultQuery(constants.Shift_Key, ""),
+	)
+}
 
-	userId := ctx.GetString(constants.User_KEY)
-	shiftId := ctx.DefaultQuery(constants.Shift_Key, "")
+// the trips of the owner's service, a day at a time when a date is given
+func GetServiceTripsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetServiceTripsHandler", sessionId)
+
+	ownerId := ctx.GetString(constants.User_KEY)
 	serviceId := ctx.DefaultQuery(constants.Service_Key, "")
 
 	if !utils.IsStringEmpty(serviceId) {
@@ -417,15 +424,14 @@ func GetOccurrencesHandler(ctx *gin.Context) {
 		}
 	}
 
-	if !utils.IsStringEmpty(shiftId) {
-		if err := ValidateId(shiftId, "shift id"); err != nil {
-			logger.LogError(sessionId, "validation error: "+err.Error())
-			ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-				Code:    http.StatusBadRequest,
-				Message: err.Error(),
-			})
-			return
-		}
+	filter, err := readTripFilter(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
 	}
 
 	page, err := utils.GetPageNumber(ctx)
@@ -438,7 +444,7 @@ func GetOccurrencesHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetOccurrences(ctx, sessionId, userId, serviceId, shiftId, page)
+	resp, err := GetServiceTrips(ctx, sessionId, ownerId, serviceId, filter, page)
 	if err != nil {
 		logger.LogError(sessionId, "get trips error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -448,21 +454,103 @@ func GetOccurrencesHandler(ctx *gin.Context) {
 		return
 	}
 
-	logger.LogInfo("Response returned from GetOccurrencesHandler", sessionId)
+	logger.LogInfo("Response returned from GetServiceTripsHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
 
-// who travels on one trip, for the owner and the driver
-func GetAttendanceHandler(ctx *gin.Context) {
+// the driver starts the shift's trip that is due
+func StartTripHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
-	logger.LogInfo("Request received in GetAttendanceHandler", sessionId)
+	logger.LogInfo("Request received in StartTripHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request StartTripRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "start the trip"),
+		})
+		return
+	}
+
+	if err := ValidateStartTrip(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := StartTrip(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "start trip error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from StartTripHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Success_Info, "Trip started"), resp))
+}
+
+// the driver marks a stop of the trip under way reached
+func ReachStopHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in ReachStopHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request ReachStopRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "mark the stop"),
+		})
+		return
+	}
+
+	if err := ValidateReachStop(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := ReachStop(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "reach stop error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from ReachStopHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Success_Info, "Stop reached"), resp))
+}
+
+// one trip stop by stop, for its owner, its driver and the owner of its vehicle
+func GetTripHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetTripHandler", sessionId)
 
 	userId := ctx.GetString(constants.User_KEY)
 	shiftId := ctx.Query(constants.Shift_Key)
 	date := ctx.Query(constants.Date_Key)
 
-	if err := ValidateAttendanceQuery(shiftId, date); err != nil {
+	if err := ValidateTripQuery(shiftId, &date); err != nil {
 		logger.LogError(sessionId, "validation error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -471,9 +559,9 @@ func GetAttendanceHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetAttendance(ctx, sessionId, userId, shiftId, date)
+	resp, err := GetTrip(ctx, sessionId, userId, shiftId, date)
 	if err != nil {
-		logger.LogError(sessionId, "get attendance error: "+err.Error())
+		logger.LogError(sessionId, "get trip error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -481,29 +569,20 @@ func GetAttendanceHandler(ctx *gin.Context) {
 		return
 	}
 
-	logger.LogInfo("Response returned from GetAttendanceHandler", sessionId)
+	logger.LogInfo("Response returned from GetTripHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
 
-// the driver of a shift tells today's passengers where they are
-func SendDriverLocationHandler(ctx *gin.Context) {
+// the trips the calling driver drives, still to come, under way or behind them
+func GetDriverTripsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
-	logger.LogInfo("Request received in SendDriverLocationHandler", sessionId)
+	logger.LogInfo("Request received in GetDriverTripsHandler", sessionId)
 
 	driverId := ctx.GetString(constants.User_KEY)
 
-	var request DriverLocationRequest
-	if err := ctx.ShouldBindJSON(&request); err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "send the update"),
-		})
-		return
-	}
-
-	if err := ValidateDriverLocation(&request); err != nil {
+	filter, err := readTripFilter(ctx)
+	if err != nil {
 		logger.LogError(sessionId, "validation error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -512,9 +591,19 @@ func SendDriverLocationHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := SendDriverLocation(ctx, sessionId, driverId, request)
+	page, err := utils.GetPageNumber(ctx)
 	if err != nil {
-		logger.LogError(sessionId, "send location error: "+err.Error())
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetDriverTrips(ctx, sessionId, driverId, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "get trips error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -522,12 +611,94 @@ func SendDriverLocationHandler(ctx *gin.Context) {
 		return
 	}
 
-	logger.LogInfo("Response returned from SendDriverLocationHandler", sessionId)
+	logger.LogInfo("Response returned from GetDriverTripsHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Success_Info, "Update sent"), resp))
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
 
-// the owner searches passengers' shift requests
+// the owner or the driver of a shift tells everybody on it something
+func CreateAnnouncementHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in CreateAnnouncementHandler", sessionId)
+
+	userId := ctx.GetString(constants.User_KEY)
+
+	var request AnnouncementRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "make the announcement"),
+		})
+		return
+	}
+
+	if err := ValidateAnnouncement(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := CreateAnnouncement(ctx, sessionId, userId, request)
+	if err != nil {
+		logger.LogError(sessionId, "create announcement error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from CreateAnnouncementHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Success_Info, "Announcement sent"), resp))
+}
+
+// what was announced on a shift, for its owner, its driver and the owner of its vehicle
+func GetAnnouncementsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetAnnouncementsHandler", sessionId)
+
+	userId := ctx.GetString(constants.User_KEY)
+	shiftId := ctx.Query(constants.Shift_Key)
+
+	if err := ValidateId(shiftId, "shift id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetAnnouncements(ctx, sessionId, userId, shiftId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get announcements error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetAnnouncementsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
 func SearchShiftRequestsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in SearchShiftRequestsHandler", sessionId)
@@ -810,16 +981,15 @@ func MarkAttendanceHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Updated_Successfully, "Attendance"), resp))
 }
 
-// who travels on one trip, for a passenger on it
-func GetPassengerAttendanceHandler(ctx *gin.Context) {
+// the trips the calling passenger is on, still to come, under way or behind them
+func GetPassengerTripsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
-	logger.LogInfo("Request received in GetPassengerAttendanceHandler", sessionId)
+	logger.LogInfo("Request received in GetPassengerTripsHandler", sessionId)
 
 	passengerId := ctx.GetString(constants.User_KEY)
-	shiftId := ctx.Query(constants.Shift_Key)
-	date := ctx.Query(constants.Date_Key)
 
-	if err := ValidateAttendanceQuery(shiftId, date); err != nil {
+	filter, err := readTripFilter(ctx)
+	if err != nil {
 		logger.LogError(sessionId, "validation error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -827,28 +997,6 @@ func GetPassengerAttendanceHandler(ctx *gin.Context) {
 		})
 		return
 	}
-
-	resp, err := GetPassengerAttendance(ctx, sessionId, passengerId, shiftId, date)
-	if err != nil {
-		logger.LogError(sessionId, "get attendance error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
-		return
-	}
-
-	logger.LogInfo("Response returned from GetPassengerAttendanceHandler", sessionId)
-
-	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
-}
-
-// the trips the calling passenger was on
-func GetTravelHistoryHandler(ctx *gin.Context) {
-	sessionId := xid.New().String()
-	logger.LogInfo("Request received in GetTravelHistoryHandler", sessionId)
-
-	passengerId := ctx.GetString(constants.User_KEY)
 
 	page, err := utils.GetPageNumber(ctx)
 	if err != nil {
@@ -860,9 +1008,9 @@ func GetTravelHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	resp, err := GetTravelHistory(ctx, sessionId, passengerId, page)
+	resp, err := GetPassengerTrips(ctx, sessionId, passengerId, filter, page)
 	if err != nil {
-		logger.LogError(sessionId, "get travel history error: "+err.Error())
+		logger.LogError(sessionId, "get trips error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -870,7 +1018,82 @@ func GetTravelHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	logger.LogInfo("Response returned from GetTravelHistoryHandler", sessionId)
+	logger.LogInfo("Response returned from GetPassengerTripsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// one trip stop by stop, for a passenger on it
+func GetPassengerTripHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetPassengerTripHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+	shiftId := ctx.Query(constants.Shift_Key)
+	date := ctx.Query(constants.Date_Key)
+
+	if err := ValidateTripQuery(shiftId, &date); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := GetPassengerTrip(ctx, sessionId, passengerId, shiftId, date)
+	if err != nil {
+		logger.LogError(sessionId, "get trip error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetPassengerTripHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// what was announced on a shift the calling passenger is on
+func GetPassengerAnnouncementsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetPassengerAnnouncementsHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+	shiftId := ctx.Query(constants.Shift_Key)
+
+	if err := ValidateId(shiftId, "shift id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetPassengerAnnouncements(ctx, sessionId, passengerId, shiftId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get announcements error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetPassengerAnnouncementsHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }

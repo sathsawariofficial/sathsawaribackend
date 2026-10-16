@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 BASE = "{{base-url}}"
@@ -89,9 +90,11 @@ def example(label):
     }
 
 
-def req(name, method, path, token, body=None, query=None, tests=None, desc=None, examples=None, headers=None):
+def req(name, method, path, token, body=None, query=None, tests=None, desc=None, examples=None, headers=None,
+        prerequest=None):
     """One request. examples are the flow_test labels whose recorded responses it
-    carries, typically the success plus the refusals that prove its rules."""
+    carries, typically the success plus the refusals that prove its rules. A body value
+    written "{{num:var}}" goes out as the bare number held in var, not as a string."""
     r = {
         "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{" + token + "}}", "type": "string"}]},
         "method": method,
@@ -101,7 +104,7 @@ def req(name, method, path, token, body=None, query=None, tests=None, desc=None,
     if body is not None:
         r["body"] = {
             "mode": "raw",
-            "raw": json.dumps(body, indent=4),
+            "raw": re.sub(r'"\{\{num:(\w+)\}\}"', r"{{\1}}", json.dumps(body, indent=4)),
             "options": {"raw": {"language": "json"}},
         }
     if desc:
@@ -114,11 +117,19 @@ def req(name, method, path, token, body=None, query=None, tests=None, desc=None,
             saved.append(block)
 
     item = {"name": name, "request": r, "response": saved}
+    events = []
+    if prerequest:
+        events.append({
+            "listen": "prerequest",
+            "script": {"exec": prerequest, "type": "text/javascript", "packages": {}},
+        })
     if tests:
-        item["event"] = [{
+        events.append({
             "listen": "test",
             "script": {"exec": tests, "type": "text/javascript", "packages": {}},
-        }]
+        })
+    if events:
+        item["event"] = events
     return item
 
 
@@ -610,6 +621,19 @@ passenger = {"name": "4 · Pick & Drop · Passenger", "item": [
                   "Passenger leaves S2 only, named by service_id"]),
 ]}
 
+# today in Pakistan time, and three clock times a few minutes ahead, for a shift that
+# runs today so its trip can be started and driven
+TODAY_TIMES = [
+    "const now = new Date(Date.now() + 5 * 3600 * 1000);",
+    "const pad = n => String(n).padStart(2, '0');",
+    "const ahead = m => { const t = new Date(now.getTime() + m * 60000); return pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes()); };",
+    "pm.environment.set('today', now.toISOString().slice(0, 10));",
+    "pm.environment.set('today_dow', String(((now.getUTCDay() + 6) % 7) + 1));",
+    "pm.environment.set('trip_t1', ahead(5));",
+    "pm.environment.set('trip_t2', ahead(10));",
+    "pm.environment.set('trip_t3', ahead(20));",
+]
+
 # -------------------------------------------------------- 5 shifts owner ----
 shift_body = {
     "driverId": "{{owner_id}}", "vehicleId": "{{vehicle_id}}",
@@ -669,6 +693,20 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
         desc="Starts the minute the morning run ends. Touching trips do not overlap, so the same passenger fits.",
         examples=["Create touching shift (member driver)"]),
 
+    req("Create Today's Shift", "POST", "/api/v1/shift", "owner_session",
+        body={"driverId": "{{driver2_id}}", "vehicleId": "{{vehicle2_id}}", "daysOfWeek": ["{{num:today_dow}}"],
+              "startDate": "{{today}}", "endDate": "{{today}}",
+              "locations": [{"location": "Gulberg Greens", "lat": 33.6180, "lng": 73.1560, "time": "{{trip_t1}}"},
+                            {"location": "Blue Area", "lat": 33.7100, "lng": 73.0600, "time": "{{trip_t2}}"},
+                            {"location": "Roots School F-8", "lat": 33.7101, "lng": 73.0441, "time": "{{trip_t3}}"}],
+              "passengers": [{"passengerId": "{{passenger1_id}}", "locationSequence": 1}]},
+        prerequest=TODAY_TIMES,
+        tests=save("shift_today_id", "r.data.shiftId"),
+        desc=("A shift that runs once, today, starting a few minutes from now, so its trip can be driven with "
+              "Start Trip and Mark Stop Reached in the driver folder. The pre-request script fills today, "
+              "today_dow and trip_t1 to trip_t3 from the clock in Pakistan time."),
+        examples=["Create today's shift", "Create today's second shift"]),
+
     req("Shifts On A Vehicles Only Member's Vehicles", "POST", "/api/v1/shift", "owner_session",
         body=dict(shift_body, driverId="{{driver2_id}}", vehicleId="{{vehicle6_id}}", passengers=[],
                   locations=[at(*DHA, "10:00"), at(*ROOTS, "10:30")]),
@@ -680,9 +718,20 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
 
     req("Shift Detail", "GET", "/api/v1/shift/detail", "owner_session",
         query=[q("shift_id", "{{shift_id}}")],
-        desc="For the owner and the driver of the shift: route, passengers with their stops and numbers, seats.",
-        examples=["Shift detail (owner)", "Shift detail after the vehicle grew", "Shift detail after the vehicle was renamed",
-                  "Shift after a passenger left", "Read a deleted shift (refused)"]),
+        desc=("For the owner and the driver of the shift: route, passengers with their stops and numbers, seats, "
+              "and the newest page of announcements with announcementPages for the rest."),
+        examples=["Shift detail (owner)", "Shift detail carries its announcements", "Shift detail after the vehicle grew",
+                  "Shift detail after the vehicle was renamed", "Shift after a passenger left", "Read a deleted shift (refused)"]),
+
+    req("Make An Announcement", "POST", "/api/v1/shift/announcement", "owner_session",
+        body={"shiftId": "{{shift_id}}", "message": "No service on Friday, the school is closed"},
+        desc=("The owner of the service or the driver of the shift tells everybody on it something, up to 500 "
+              "characters. Every passenger on the shift is pushed it, travelling that day or not, and the other "
+              "one of the two who run it: the driver when the owner speaks, the owner when the driver does, "
+              "nobody extra when they are one person. It is kept and shown with the shift. recipients counts "
+              "who was told."),
+        examples=["Owner makes an announcement", "Announcement with no message (refused)",
+                  "Announcement with markup (refused)"]),
 
     req("Service Shifts", "GET", "/api/v1/shift", "owner_session",
         query=[q("page", "1"), q("status", "", True), q("day_of_week", "", True), q("search", "", True),
@@ -715,16 +764,20 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
         examples=["Add and move passengers", "Remove a passenger", "Add a passenger already on the shift (refused)",
                   "Add a passenger outside the service (refused)"]),
 
-    req("Attendance Of A Trip", "GET", "/api/v1/shift/attendance", "owner_session",
-        query=[q("shift_id", "{{shift_id}}"), q("date", "{{start_date}}")],
-        desc="Everyone is present unless they marked themselves absent.",
-        examples=["Attendance of a trip (owner)", "Attendance of a trip you do not run (refused)"]),
-
-    req("Trips", "GET", "/api/v1/shift/occurrences", "owner_session",
-        query=[q("page", "1"), q("shift_id", "{{shift_id}}", True), q("service_id", "", True)],
-        desc=("Trips already written, with present and absent counts. A driver who is not an owner sees the trips they drove. "
-              "service_id reads a service the caller owns or owned, a disabled one included."),
-        examples=["Trips of a shift", "Trips of the service"]),
+    req("Trips By Day", "GET", "/api/v1/shift/service/trips", "owner_session",
+        query=[q("page", "1"), q("date", "{{today}}", True), q("status", "", True), q("shift_id", "{{shift_id}}", True),
+               q("service_id", "", True)],
+        desc=("The trips of the owner's service, one per day each shift runs, with present and absent counts and "
+              "how far each has got. date gives one day, in the order the trips run; a day further than the week "
+              "the scheduler has written is written when asked for, up to 90 days ahead. status is scheduled (not "
+              "started yet), in_transit, completed, missed (nobody started it) or all, the default. Without a date "
+              "the list stops a week ahead, newest first, or soonest first for scheduled and in_transit. nextStop "
+              "is where the driver heads: the next stop somebody travels from, or the last stop. Without service_id "
+              "it is the owner's active service, or the last one they ran once it is disabled; service_id names any "
+              "service they owned."),
+        examples=["Owner's trips of today", "Owner's completed trips of today", "Owner's trips of a day beyond the week",
+                  "Trips of a shift", "Trips of the service", "Trips after disabling the service",
+                  "Another driver reads its trips by id (refused)"]),
 
     req("Shift History", "GET", "/api/v1/shift/history", "owner_session", query=[q("page", "1"), q("service_id", "", True)],
         desc=("Every shift the service ran, deleted ones included with deletedAt. Without service_id it is the "
@@ -766,12 +819,56 @@ shifts_driver = {"name": "6 · Shifts · Driver", "item": [
         examples=["Driver reads the shift they drive", "Vehicle owner reads a shift their vehicle is on",
                   "Driver reads a shift they do not drive (refused)"]),
 
-    req("Send Location Update", "POST", "/api/v1/shift/location", "driver2_session",
-        body={"shiftId": "{{shift_today_id}}", "message": "Running five minutes late",
-              "location": "Gulberg Greens main gate", "lat": 33.6180, "lng": 73.1560},
-        desc="Only the driver of the shift, only on a day it runs, and only its passengers travelling that day are told.",
-        examples=["Driver sends a location update", "Update from a driver who is not driving (refused)",
-                  "Update on a shift with no trip today (refused)"]),
+    req("Make An Announcement", "POST", "/api/v1/shift/announcement", "driver2_session",
+        body={"shiftId": "{{shift_c_id}}", "message": "I will be five minutes late tomorrow"},
+        desc=("The driver of the shift tells its passengers something; the owner is told as well. Only the owner "
+              "and the driver of a shift announce on it."),
+        examples=["Driver makes an announcement", "A driver announces on a shift they do not drive (refused)"]),
+
+    req("Announcements Of A Shift", "GET", "/api/v1/shift/announcements", "driver2_session",
+        query=[q("shift_id", "{{shift_c_id}}"), q("page", "1")],
+        desc="Newest first, for the owner, the driver and the owner of the vehicle. Shift Detail carries the first page.",
+        examples=["Driver reads the announcements of the shift they drive", "Announcements of a shift you do not run (refused)"]),
+
+    req("Start Trip", "POST", "/api/v1/shift/trip/start", "driver2_session",
+        body={"shiftId": "{{shift_today_id}}"},
+        desc=("Starts the shift's trip that is due: from an hour before its start time until it is closed two "
+              "hours after its end. Only the driver of that trip, and a driver, a vehicle and a shift are on one "
+              "trip at a time. Everybody travelling is pushed that it started, the passengers of the first stop "
+              "somebody travels from that the driver is coming to them next, and the owner. Once started nobody "
+              "can mark themselves absent from it and edits of the shift leave it alone. Returns the trip as Trip "
+              "Detail shows it.\n\nA trip nobody starts is closed as missed two hours after its end, and one "
+              "started but never brought to its last stop is completed for its driver (autoCompleted); the owner "
+              "is told either way."),
+        examples=["Start today's trip", "Start today's second trip", "Start the same trip again (refused)",
+                  "Start a second trip while on one (refused)", "Start a trip that is not due yet (refused)",
+                  "Start a trip you do not drive (refused)", "Start a completed trip again (refused)"]),
+
+    req("Mark Stop Reached", "POST", "/api/v1/shift/trip/reached", "driver2_session",
+        body={"shiftId": "{{shift_today_id}}", "sequence": 1},
+        desc=("Marks the stop with this sequence reached on the trip under way. Stops go in the order of the route: "
+              "a stop nobody travels from that day can be gone past and is kept as skipped, a stop somebody waits "
+              "at has to be reached first. Its passengers are pushed that the driver is there, the passengers of "
+              "the next stop somebody travels from that the driver is coming to them next. The last stop "
+              "completes the trip and the owner is told. Returns the trip as Trip Detail shows it."),
+        examples=["Reach the first stop", "Go past a stop nobody travels from", "Reach the last stop",
+                  "Skip a stop somebody travels from (refused)", "Mark a stop already passed (refused)",
+                  "Mark a stop that is not on the route (refused)", "Mark a stop before the trip started (refused)",
+                  "Mark a stop of a completed trip (refused)"]),
+
+    req("Trip Detail", "GET", "/api/v1/shift/trip", "driver2_session",
+        query=[q("shift_id", "{{shift_today_id}}"), q("date", "{{today}}")],
+        desc=("One trip stop by stop: each stop pending, reached or skipped with when, and who travels from it with "
+              "their attendance, plus the shift's newest announcements. For the owner, the driver of that day and "
+              "the owner of the vehicle."),
+        examples=["Trip detail (driver)", "A coming trip with its attendance (owner)",
+                  "Trip detail of a trip you do not run (refused)"]),
+
+    req("My Trips", "GET", "/api/v1/shift/trips", "driver2_session",
+        query=[q("page", "1"), q("status", "in_transit", True), q("date", "", True), q("shift_id", "", True)],
+        desc=("The trips the caller drives, with the same status and date filters as Trips By Day: scheduled for "
+              "the ones still to come, in_transit for the one under way, completed and missed for the ones behind."),
+        examples=["Driver's trips under way", "Driver's trips still to come", "Trips more than 90 days ahead (refused)"]),
 ]}
 
 # ---------------------------------------------------- 7 shifts passenger ----
@@ -783,8 +880,31 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
 
     req("Shift Detail", "GET", "/api/v1/passenger/shift/detail", "passenger_session",
         query=[q("shift_id", "{{shift_id}}")],
-        desc="myStop is the caller's own stop, other passengers are shown without their numbers.",
-        examples=["Passenger reads shift detail", "Passenger reads a shift they are not on (refused)"]),
+        desc=("myStop is the caller's own stop, other passengers are shown without their numbers. announcements is "
+              "the newest page of what the owner and the driver said, announcementPages counts the rest."),
+        examples=["Passenger reads shift detail", "Passenger shift detail carries its announcements",
+                  "Passenger reads a shift they are not on (refused)"]),
+
+    req("Shift Announcements", "GET", "/api/v1/passenger/shift/announcements", "passenger_session",
+        query=[q("shift_id", "{{shift_c_id}}"), q("page", "1")],
+        desc="What the owner and the driver told the shift, newest first, with who said it (authorRole owner or driver).",
+        examples=["Passenger reads the shift's announcements", "Announcements of a shift you are not on (refused)"]),
+
+    req("My Trips", "GET", "/api/v1/passenger/shift/trips", "passenger_session",
+        query=[q("page", "1"), q("status", "scheduled", True), q("date", "", True), q("shift_id", "", True)],
+        desc=("The trips the caller is on: scheduled for the ones still to come, in_transit for the one under way, "
+              "completed and missed for the ones behind, all by default. Each carries myStop, myAttendance and "
+              "myRating, and where the driver has got: reachedStop and nextStop. It is the passenger's travel "
+              "history too, it outlives leaving a service and the shift being deleted."),
+        examples=["Passenger's trips under way", "Passenger's trips still to come", "Passenger's completed trips",
+                  "Completed trips after the shift was deleted", "Trips with an unknown status (refused)"]),
+
+    req("Trip Detail", "GET", "/api/v1/passenger/shift/trip", "passenger_session",
+        query=[q("shift_id", "{{shift_today_id}}"), q("date", "{{today}}")],
+        desc=("One trip stop by stop, as Trip Detail in the driver folder, with the other passengers shown by name "
+              "only and isMe on the caller's own entry. A trip still to come shows who will be absent."),
+        examples=["Trip detail (passenger)", "A coming trip with its attendance (other passenger)",
+                  "Trip detail of a trip you are not on (refused)"]),
 
     req("Mark Absent", "PATCH", "/api/v1/passenger/shift/attendance", "passenger_session",
         body={"shiftId": "{{shift_id}}", "date": "{{start_date}}", "status": "absent"},
@@ -794,15 +914,6 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
                   "Mark absent on a shift you are not on (refused)", "Mark absent after the trip started (refused)",
                   "Mark absent 120 days ahead (refused)"]),
 
-    req("Trip Attendance", "GET", "/api/v1/passenger/shift/attendance", "passenger2_session",
-        query=[q("shift_id", "{{shift_id}}"), q("date", "{{start_date}}")],
-        examples=["Attendance of a trip (other passenger)"]),
-
-    req("Travel History", "GET", "/api/v1/passenger/shift/history", "passenger_session",
-        query=[q("page", "1")],
-        desc="Every trip that started, with the driver, vehicle and route of that day. It outlives leaving and deleted shifts.",
-        examples=["Travel history", "Travel history after the shift was deleted", "Travel history with myRating"]),
-
     req("Rate Shift Trip Driver", "POST", "/api/v1/passenger/shift/rating", "passenger_session",
         body={"shiftId": "{{shift_id}}", "date": "{{trip_date}}", "rating": 4, "comment": "Always on time"},
         desc=("Rates the driver who drove one day of a shift, 1 to 5 stars with an optional comment of up to 300 "
@@ -811,7 +922,7 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
               "shift's driver is now, and a trip is rated once. The rating moves the driver's average, the same "
               "one shown on their profile, and the driver reads it in My Ratings. Set the collection variable "
               "trip_date to a date the shift has already run.\n\n"
-              "Travel History carries myRating for each trip, 0 while it is unrated, so the app knows which "
+              "My Trips carries myRating for each trip, 0 while it is unrated, so the app knows which "
               "trips to offer a rating for."),
         examples=["Rate the driver of a shift trip", "Rate the same shift trip twice (refused)",
                   "Rate a shift trip you were absent from (refused)", "Rate a shift trip that has not started (refused)"]),
@@ -1224,6 +1335,144 @@ sub_accounts = {"name": "10 · Parent & Sub Accounts", "description": (
                   "A deleted sub account can no longer be named"]),
 ]}
 
+# ------------------------------------------------ 11 fees and driver payments ----
+# this month and the next in Pakistan time, set by the first request of the folder
+MONTHS = [
+    "const now = new Date(Date.now() + 5 * 3600 * 1000);",
+    "const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));",
+    "pm.environment.set('this_month', now.toISOString().slice(0, 7));",
+    "pm.environment.set('next_month', next.toISOString().slice(0, 7));",
+    "pm.environment.set('an_hour_ago', new Date(now.getTime() - 3600 * 1000).toISOString().slice(0, 16).replace('T', ' '));",
+]
+fees = {"name": "11 · Fees & Driver Payments", "description": (
+    "Money changes hands outside the app; the app only keeps track of it.\n\n"
+    "PASSENGER FEES. The owner sets each passenger's monthly fee, in force from a month on until it is set again "
+    "from a later month, so changing it never rewrites a month before. A passenger, or a parent for a sub "
+    "account with the X-Sub-Account header, says what they paid toward a month: amount in whole rupees, when "
+    "it was paid as YYYY-MM-DD HH:MM in Pakistan time (now when left out, never in the future) and an optional "
+    "note of up to 200 characters. A payment is never changed afterwards, paying in parts is one payment per "
+    "part. It is claimed until the owner confirms it, or disputes it when the money never came; a disputed "
+    "payment can still be confirmed later, a confirmed one is final. The owner can also write down cash handed "
+    "to them, confirmed from the start, and remind everybody still owing a month, once a day.\n\n"
+    "A passenger owes for every month they belonged to the service at any point, and can pay one month ahead "
+    "while a member. A month is paid once what was paid (not disputed, confirmed or not) reaches the fee, "
+    "partial below it, pending when nothing was paid; with no fee set, any payment makes it paid.\n\n"
+    "DRIVER PAYMENTS. The owner writes down what they paid a driver of their service, on any date, belonging to "
+    "no month. The driver says whether it reached them: not received can still turn into received, received is "
+    "final. Both sides are pushed (type pickdrop_fee or pickdrop_driver_payment in the data)."), "item": [
+    req("Set Monthly Fees", "PUT", "/api/v1/pickdrop/fees", "owner_session",
+        body={"fromMonth": "{{this_month}}", "fees": [{"passengerId": "{{passenger1_id}}", "amount": 5000},
+                                                       {"passengerId": "{{passenger2_id}}", "amount": 4000}]},
+        prerequest=MONTHS,
+        desc=("Up to 100 passengers at once, all or none. fromMonth (YYYY-MM) defaults to this month; setting a fee "
+              "again from the same month replaces it, an amount of 0 takes it away from that month on. Each "
+              "passenger has to be, or have been, a passenger of the service. The pre-request script sets "
+              "this_month, next_month and an_hour_ago for the rest of the folder."),
+        examples=["Set monthly fees", "Change a fee from next month", "Set a fee for somebody who never joined (refused)",
+                  "Set a fee twice in one call (refused)", "A member driver sets fees (refused)"]),
+
+    req("Passenger Says They Paid", "POST", "/api/v1/passenger/pickdrop/fee/payment", "passenger_session",
+        body={"serviceId": "{{service_id}}", "month": "{{this_month}}", "amount": 3000, "paidAt": "{{an_hour_ago}}",
+              "note": "Bank transfer, reference 4471"},
+        tests=save("fee_payment_id", "r.data.paymentId"),
+        desc=("Tells the owner a payment toward a month was made outside the app. It starts claimed and can never be "
+              "changed; pay in parts by sending one per part. paidAt and note are optional. Refused for a month the "
+              "passenger did not belong to the service, more than one month ahead, a closed service, or a paidAt in "
+              "the future. The owner is pushed."),
+        examples=["Passenger pays part of the month", "Passenger pays the rest", "Pay ahead for next month",
+                  "Pay the other service the passenger belongs to", "Pay for a month before joining (refused)",
+                  "Pay two months ahead (refused)", "Pay with a date in the future (refused)",
+                  "A note over 200 characters (refused)", "Pay nothing (refused)",
+                  "Pay a month written the wrong way (refused)", "Pay a service never joined (refused)",
+                  "Pay a service that has closed since (refused)"]),
+
+    req("Parent Pays For A Sub Account", "POST", "/api/v1/passenger/pickdrop/fee/payment", "parent_session",
+        body={"serviceId": "{{service_id}}", "month": "{{this_month}}", "amount": 3500,
+              "note": "Waqar, paid in cash to the driver"},
+        headers={"X-Sub-Account": "{{waqar_id}}"},
+        desc=("The same call with the X-Sub-Account header: the payment is the sub account's, and recorderName shows "
+              "the parent wrote it down."),
+        examples=["Waqar's fee paid by his parent"]),
+
+    req("My Fees", "GET", "/api/v1/passenger/pickdrop/fees", "passenger_session",
+        query=[q("service_id", "{{service_id}}"), q("page", "1")],
+        desc=("Every month the passenger belonged to the service up to this one, and every month paid toward (next "
+              "month included), newest first, each with the fee in force, paid / confirmed / unconfirmed / "
+              "disputed / outstanding, its status and its payments. The summary adds up every month. Readable for a "
+              "service the passenger has left or that has closed."),
+        examples=["Passenger's fees", "Passenger's fees after the change", "Waqar's fees",
+                  "The parent's own fees do not include Waqar's", "Fees of a service never joined (refused)"]),
+
+    req("Fees Of A Month", "GET", "/api/v1/pickdrop/fees", "owner_session",
+        query=[q("month", "{{this_month}}"), q("status", "pending", disabled=True), q("search", "ayes", disabled=True),
+               q("service_id", "{{service_id}}", disabled=True), q("page", "1")],
+        desc=("The owner's list of a month (this month when left out): everybody who belonged to the service at any "
+              "point of it and anybody who paid toward it, by name, each with their payments. status is paid, "
+              "partial, pending, unconfirmed (claims still waiting on the owner) or all; search matches the name. "
+              "The summary counts the whole month whatever the filter. A passenger deleted since keeps their name "
+              "with isDeleted true. service_id reads a service the owner ran before."),
+        examples=["Owner's list of the month", "Owner lists who still owes", "Owner lists claims waiting on them",
+                  "Owner looks a passenger up by name", "Owner's list after the dispute", "Third owner's list of the month",
+                  "Unknown standing (refused)", "A member driver reads the owner's fees (refused)"]),
+
+    req("Confirm Or Dispute Payments", "PATCH", "/api/v1/pickdrop/fee/payments", "owner_session",
+        body={"decisions": [{"paymentId": "{{fee_payment_id}}", "action": "confirm"}]},
+        desc=("Up to 100 at once, each in its own transaction, so one that cannot be applied comes back in skipped "
+              "with the reason and the rest still apply. action is confirm or dispute, note is optional and is sent "
+              "to the passenger. A claim can go either way, a disputed payment can still be confirmed, a confirmed "
+              "one is final."),
+        examples=["Owner confirms one payment and disputes the other", "Dispute a confirmed payment (skipped)",
+                  "Confirm a disputed payment once the money turns up", "Decide another service's payment (skipped)",
+                  "An owner whose service has closed decides payments (refused)"]),
+
+    req("Record A Passenger's Payment", "POST", "/api/v1/pickdrop/fee/payment", "owner_session",
+        body={"passengerId": "{{passenger2_id}}", "month": "{{this_month}}", "amount": 1500, "note": "Cash at pickup"},
+        desc="Cash handed to the owner, written down by the owner and confirmed from the start. The passenger is pushed.",
+        examples=["Owner records cash handed to them", "Owner records for somebody who never joined (refused)"]),
+
+    req("One Passenger's Months", "GET", "/api/v1/pickdrop/fees/passenger", "owner_session",
+        query=[q("passenger_id", "{{passenger2_id}}"), q("service_id", "{{service_id}}", disabled=True), q("page", "1")],
+        desc="What the passenger sees in My Fees, for the owner.",
+        examples=["Owner reads one passenger's months"]),
+
+    req("Remind Who Still Owes", "POST", "/api/v1/pickdrop/fees/remind", "owner_session",
+        body={"month": "{{this_month}}"},
+        desc=("Pushes every passenger still owing all or part of the month (this month or one before it), with the "
+              "amount left when a fee is set. Once a day per month."),
+        examples=["Remind who still owes", "Remind again straight away (refused)", "Remind about next month (refused)"]),
+
+    req("Pay A Driver", "POST", "/api/v1/pickdrop/driver/payment", "owner_session",
+        body={"driverId": "{{driver2_id}}", "amount": 25000, "paidAt": "{{an_hour_ago}}", "note": "October salary"},
+        tests=save("driver_payment_id", "r.data.paymentId"),
+        desc=("The owner writes down a payment to a driver who is, or was, a driver of their service. paidAt and "
+              "note are optional, as for fees. The driver is pushed."),
+        examples=["Owner pays a driver", "Owner pays an advance", "Owner pays themselves (refused)",
+                  "Owner pays a driver who never drove for them (refused)",
+                  "A member driver records a driver payment (refused)", "A passenger records a driver payment (refused)"]),
+
+    req("Driver Payments Of The Service", "GET", "/api/v1/pickdrop/driver/payments", "owner_session",
+        query=[q("driver_id", "{{driver2_id}}", disabled=True), q("status", "not_received", disabled=True),
+               q("start_date", "{{today}}", disabled=True), q("end_date", "{{today}}", disabled=True),
+               q("service_id", "{{service_id}}", disabled=True), q("page", "1")],
+        desc=("Newest first. status is pending, received, not_received or all; start_date and end_date (both "
+              "included) narrow it to the days paid on. The summary adds up everything the filter leaves."),
+        examples=["Owner's driver payments", "Owner's driver payments not received",
+                  "Owner's payments to one driver over some days", "Dates the wrong way round (refused)"]),
+
+    req("My Payments As A Driver", "GET", "/api/v1/pickdrop/payments/mine", "driver2_session",
+        query=[q("status", "pending", disabled=True), q("page", "1")],
+        desc="Every payment the driver was given, by every owner they drove for, with the service's name.",
+        examples=["Driver's payments"]),
+
+    req("Acknowledge A Payment", "PATCH", "/api/v1/pickdrop/payment/acknowledge", "driver2_session",
+        body={"paymentId": "{{driver_payment_id}}", "acknowledgement": "received", "note": "Got it, thanks"},
+        desc=("acknowledgement is received or not_received, note is optional. The owner is pushed. Not received can "
+              "still turn into received; received is final, and saying the same thing twice is refused."),
+        examples=["Driver says the payment arrived", "Driver says the advance never came",
+                  "The advance turns up after all", "Say received twice (refused)", "Say not received twice (refused)",
+                  "Acknowledge somebody else's payment (refused)", "Unknown acknowledgement (refused)"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -1239,7 +1488,10 @@ collection = {
             "3. OTPs come back as tempOTP only when the server is not on production AND auth.returnOtpInResponse is true in its configuration, so verification chains too. In production the code is sent by SMS alone and tempOTP is empty. Asking for a code more than auth.otp.maxSendsPerWindow times, guessing it wrong auth.otp.maxVerifyAttempts times, or failing login auth.login.maxFailedAttempts times answers 429.\n"
             "4. The dates come from the collection variables start_date, end_date and ride_date, change them "
             "if they have passed. Dates are YYYY-MM-DD, times HH:MM, days of week 1 (Monday) to 7 (Sunday), "
-            "all in Pakistan time.\n\n"
+            "all in Pakistan time.\n"
+            "5. Trips are tracked on a shift that runs today: Create Today's Shift sets one up a few minutes ahead, "
+            "then Start Trip and Mark Stop Reached in the driver folder drive it.\n"
+            "6. Fees and driver payments set this_month, next_month and an_hour_ago in their first request.\n\n"
             "TOKENS USED\n"
             "  open_token          public endpoints\n"
             "  admin_session       admin console\n"
@@ -1257,13 +1509,15 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts],
+             lifecycle, sub_accounts, fees],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},
         {"key": "end_date", "value": END_DATE, "type": "string"},
         {"key": "ride_date", "value": RIDE_DATE, "type": "string"},
         {"key": "trip_date", "value": (PKT_TODAY - timedelta(days=1)).isoformat(), "type": "string"},
+        {"key": "today", "value": PKT_TODAY.isoformat(), "type": "string"},
+        {"key": "this_month", "value": PKT_TODAY.strftime("%Y-%m"), "type": "string"},
     ],
 }
 

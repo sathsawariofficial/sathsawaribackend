@@ -153,7 +153,8 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   service a driver enables. It has exactly one owner, no managers, no admin control.
 - A shift (services/shift, /api/v1/shift, shift_* tables) is one recurring trip
   of a service. Only the owner creates, edits or deletes one.
-- A driver belongs to at most one service, as owner or member; so does a passenger.
+- A driver belongs to at most one service, as owner or member. A passenger may
+  belong to several services at once, but holds one open row per service.
 - A member driver joins with joinType driver (can drive shifts, may bring vehicles)
   or vehicles (belongs only through their vehicles, at least one, is never a shift
   driver, their vehicles are driven by others and may sit on different shifts).
@@ -168,6 +169,42 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   in sorted order, before checking, and only trips still to come count.
 - Times are PKT (database.BusinessNow). Dates YYYY-MM-DD, clock times HH:MM,
   days of week ISO 1 (Monday) to 7 (Sunday).
+- A trip is one shift_occurrences row, one day a shift runs, written a week ahead
+  and on demand up to 90 days out. Its driver moves it: scheduled, in_transit once
+  they start it (POST /shift/trip/start, from 60 minutes before its start time),
+  completed at its last stop (POST /shift/trip/reached). Stops go in route order;
+  a stop nobody travels from that day may be gone past and is kept as skipped in
+  shift_occurrence_stops, a stop somebody travels from may not. The scheduler
+  closes trips two hours after their end: never started is missed, started but
+  unfinished is completed with auto_completed. A driver, a vehicle and a shift
+  are on one trip at a time (partial unique indexes back the check).
+- "Still to come" means status = 'scheduled' AND starts_at > now, never the clock
+  alone: a trip its driver started early is under way. Shift edits, deletes,
+  passenger changes, attendance and the attendance fill never touch a trip under
+  way.
+- The owner or a shift's driver tells everybody on it something through
+  shift_announcements (POST /shift/announcement). They are kept and returned with
+  the shift and trip detail. There is no other driver-to-passenger message.
+- Trips are read one at a time through /shift/trip and /passenger/shift/trip (every
+  stop with who travels from it and their attendance) and listed by /shift/trips
+  (the driver's), /shift/service/trips (the owner's, by day) and
+  /passenger/shift/trips (the passenger's, which is their travel history too).
+- Every pick & drop and shift push carries its notification type in its data as
+  "type" (utils.SendUserNotification adds it), the app routes on it, not the title.
+- Fees and driver payments are paid outside the app and only tracked in it
+  (pick_drop_passenger_fees, pick_drop_fee_payments, pick_drop_driver_payments).
+  Amounts are whole rupees, months YYYY-MM, paidAt YYYY-MM-DD HH:MM PKT (never in
+  the future), notes at most 200 characters. A fee is in force from its from_month
+  until a later row; a change never rewrites an earlier month. A passenger owes for
+  every month they were a member at any point (memberDuring), may pay one month
+  ahead while a member, and never edits a payment: installments are rows. Claimed
+  -> confirmed or disputed by the owner, disputed -> confirmed allowed, confirmed is
+  final; an owner-recorded payment is confirmed from the start. A month is paid
+  when payments not disputed reach the fee, partial below, pending at zero — the
+  rule lives in feeStatus AND in feeRosterSelect's SQL, keep them in step. Driver
+  payments belong to no month; the driver says received or not_received, not
+  received may become received, received is final. Payment rows are history and
+  outlive the people on them (names fall back to del_users).
 
 INPUT:
 - Names of people go through utils.CleanName, plates through
@@ -322,7 +359,7 @@ cmd_identity() {
   local suffix; suffix="$(date +%H%M)"
   local failed=0
 
-  for suite in identity integrity clash alerts; do
+  for suite in identity integrity clash alerts trips; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \
@@ -388,7 +425,12 @@ cmd_db() {
         UNION ALL SELECT 'pick_drop_services', count(*) FROM pick_drop_services
         UNION ALL SELECT 'shifts', count(*) FROM shifts
         UNION ALL SELECT 'shift_occurrences', count(*) FROM shift_occurrences
+        UNION ALL SELECT 'trips under way', count(*) FROM shift_occurrences WHERE status = 'in_transit'
+        UNION ALL SELECT 'shift_announcements', count(*) FROM shift_announcements
         UNION ALL SELECT 'pick_drop_advertisements', count(*) FROM pick_drop_advertisements
+        UNION ALL SELECT 'fee payments claimed, waiting on an owner', count(*) FROM pick_drop_fee_payments WHERE status = 'claimed'
+        UNION ALL SELECT 'pick_drop_fee_payments', count(*) FROM pick_drop_fee_payments
+        UNION ALL SELECT 'pick_drop_driver_payments', count(*) FROM pick_drop_driver_payments
         UNION ALL SELECT 'shift_requests', count(*) FROM shift_requests
         UNION ALL SELECT 'rides', count(*) FROM rides;" | sed 's/|/: /' | sed 's/^/  /'
       ;;
@@ -433,6 +475,23 @@ cmd_db() {
         -- the names were frozen onto the occurrence and del_users keeps the rest
         SELECT 'historical attendance of deleted passengers (expected)', count(*) FROM shift_attendances a
           WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.passenger_id)
+        UNION ALL
+        SELECT 'trip stops without their trip', count(*) FROM shift_occurrence_stops s
+          WHERE NOT EXISTS (SELECT 1 FROM shift_occurrences o WHERE o.id = s.occurrence_id)
+        UNION ALL
+        SELECT 'stops gone past while somebody travelled from them', count(*) FROM shift_occurrence_stops s
+          JOIN shift_attendances a ON a.occurrence_id = s.occurrence_id AND a.location_sequence = s.sequence
+          WHERE s.status = 'skipped' AND a.status = 'present'
+        UNION ALL
+        SELECT 'announcements of a shift that never existed', count(*) FROM shift_announcements n
+          WHERE NOT EXISTS (SELECT 1 FROM shifts sh WHERE sh.id = n.shift_id)
+            AND NOT EXISTS (SELECT 1 FROM del_shifts d WHERE d.id = n.shift_id)
+        UNION ALL
+        SELECT 'fee payments of a service that never existed', count(*) FROM pick_drop_fee_payments f
+          WHERE NOT EXISTS (SELECT 1 FROM pick_drop_services s WHERE s.id = f.service_id)
+        UNION ALL
+        SELECT 'driver payments of a service that never existed', count(*) FROM pick_drop_driver_payments d
+          WHERE NOT EXISTS (SELECT 1 FROM pick_drop_services s WHERE s.id = d.service_id)
         UNION ALL
         -- a role row whose account is gone, which should never happen: giving up the
         -- last role takes the account, and deleting an account takes its roles

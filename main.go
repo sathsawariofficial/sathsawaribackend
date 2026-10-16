@@ -236,6 +236,23 @@ func main() {
 				pickDropProtected.POST("/advertisement", pickdrop.CreateAdvertisementHandler)
 				pickDropProtected.GET("/advertisements", pickdrop.GetMyAdvertisementsHandler)
 				pickDropProtected.DELETE("/advertisement", pickdrop.DeleteAdvertisementHandler)
+
+				// passengers' monthly fees, paid outside the app and tracked here: the
+				// owner sets each fee, sees who paid and who owes, confirms or disputes
+				// what passengers say they paid, writes down cash handed to them and
+				// reminds whoever still owes
+				pickDropProtected.PUT("/fees", pickdrop.SetFeesHandler)
+				pickDropProtected.GET("/fees", pickdrop.GetFeeRosterHandler)
+				pickDropProtected.GET("/fees/passenger", pickdrop.GetPassengerFeesHandler)
+				pickDropProtected.POST("/fees/remind", pickdrop.RemindFeesHandler)
+				pickDropProtected.POST("/fee/payment", pickdrop.RecordOwnerFeePaymentHandler)
+				pickDropProtected.PATCH("/fee/payments", pickdrop.DecideFeePaymentsHandler)
+
+				// what the owner pays drivers, and each driver saying whether it reached them
+				pickDropProtected.POST("/driver/payment", pickdrop.RecordDriverPaymentHandler)
+				pickDropProtected.GET("/driver/payments", pickdrop.GetServiceDriverPaymentsHandler)
+				pickDropProtected.GET("/payments/mine", pickdrop.GetMyDriverPaymentsHandler)
+				pickDropProtected.PATCH("/payment/acknowledge", pickdrop.AcknowledgePaymentHandler)
 			}
 
 			// the recurring shifts of a service, built by its owner and driven by
@@ -252,10 +269,19 @@ func main() {
 				shiftProtected.GET("/mine", shift.GetDriverShiftsHandler)
 				shiftProtected.GET("/history", shift.GetShiftHistoryHandler)
 				shiftProtected.GET("/passengers/history", shift.GetPassengerHistoryHandler)
-				shiftProtected.GET("/occurrences", shift.GetOccurrencesHandler)
-				shiftProtected.GET("/attendance", shift.GetAttendanceHandler)
-				shiftProtected.POST("/location", shift.SendDriverLocationHandler)
 				shiftProtected.GET("/requests", shift.SearchShiftRequestsHandler)
+
+				// a trip as its driver drives it: started, then each stop reached in turn.
+				// The driver lists the trips they drive, the owner the trips of the service.
+				shiftProtected.POST("/trip/start", shift.StartTripHandler)
+				shiftProtected.POST("/trip/reached", shift.ReachStopHandler)
+				shiftProtected.GET("/trip", shift.GetTripHandler)
+				shiftProtected.GET("/trips", shift.GetDriverTripsHandler)
+				shiftProtected.GET("/service/trips", shift.GetServiceTripsHandler)
+
+				// what the owner or the driver tells everybody on a shift
+				shiftProtected.POST("/announcement", shift.CreateAnnouncementHandler)
+				shiftProtected.GET("/announcements", shift.GetAnnouncementsHandler)
 			}
 
 			// everything a signed in passenger can reach
@@ -283,20 +309,25 @@ func main() {
 			passengerActing := protected.Group("/passenger")
 			passengerActing.Use(middleware.RequireRole(constants.Role_Passenger), middleware.ActingAs())
 			{
-				// a passenger joins Pick & Drop services and tells each when they travel
+				// a passenger joins Pick & Drop services, tells each when they travel, and
+				// tells the owner what they paid toward each month's fee
 				passengerActing.GET("/pickdrop/search", pickdrop.SearchServicesHandler)
 				passengerActing.GET("/pickdrop", pickdrop.GetPassengerMembershipHandler)
 				passengerActing.POST("/pickdrop/request", pickdrop.RequestJoinAsPassengerHandler)
 				passengerActing.DELETE("/pickdrop/leave", pickdrop.LeaveServiceAsPassengerHandler)
+				passengerActing.GET("/pickdrop/fees", pickdrop.GetMyFeesHandler)
+				passengerActing.POST("/pickdrop/fee/payment", pickdrop.RecordFeePaymentHandler)
 				passengerActing.PUT("/availability", passenger.SetAvailabilityHandler)
 				passengerActing.GET("/availability", passenger.GetAvailabilityHandler)
 
-				// the shifts they are on, their attendance and their travel history
+				// the shifts they are on, their trips, still to come and behind them, and
+				// their attendance
 				passengerActing.GET("/shifts", shift.GetPassengerShiftsHandler)
 				passengerActing.GET("/shift/detail", shift.GetPassengerShiftHandler)
-				passengerActing.GET("/shift/attendance", shift.GetPassengerAttendanceHandler)
 				passengerActing.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
-				passengerActing.GET("/shift/history", shift.GetTravelHistoryHandler)
+				passengerActing.GET("/shift/trips", shift.GetPassengerTripsHandler)
+				passengerActing.GET("/shift/trip", shift.GetPassengerTripHandler)
+				passengerActing.GET("/shift/announcements", shift.GetPassengerAnnouncementsHandler)
 
 				// rating the driver of a ride they booked, or of a shift trip they travelled
 				passengerActing.POST("/ride/rating", passenger.RateRideHandler)

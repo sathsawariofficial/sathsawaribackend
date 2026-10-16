@@ -46,17 +46,29 @@ const (
 	NOTIFICATION_TYPE_INFORMATION           = "information"
 	NOTIFICATION_TYPE_MARKETING             = "marketing"
 
-	NOTIFICATION_TYPE_PICKDROP_REQUEST    = "pickdrop_request"
-	NOTIFICATION_TYPE_PICKDROP_DECISION   = "pickdrop_decision"
-	NOTIFICATION_TYPE_PICKDROP_UPDATE     = "pickdrop_update"
-	NOTIFICATION_TYPE_SHIFT_CREATED       = "shift_created"
-	NOTIFICATION_TYPE_SHIFT_UPDATED       = "shift_updated"
-	NOTIFICATION_TYPE_SHIFT_DELETED       = "shift_deleted"
-	NOTIFICATION_TYPE_SHIFT_ASSIGNED      = "shift_assigned"
-	NOTIFICATION_TYPE_SHIFT_PASSENGER     = "shift_passenger"
-	NOTIFICATION_TYPE_SHIFT_ABSENCE       = "shift_absence"
-	NOTIFICATION_TYPE_SHIFT_DRIVER_UPDATE = "shift_driver_update"
-	NOTIFICATION_TYPE_SHIFT_REMINDER      = "shift_reminder"
+	NOTIFICATION_TYPE_PICKDROP_REQUEST  = "pickdrop_request"
+	NOTIFICATION_TYPE_PICKDROP_DECISION = "pickdrop_decision"
+	NOTIFICATION_TYPE_PICKDROP_UPDATE   = "pickdrop_update"
+	NOTIFICATION_TYPE_SHIFT_CREATED     = "shift_created"
+	NOTIFICATION_TYPE_SHIFT_UPDATED     = "shift_updated"
+	NOTIFICATION_TYPE_SHIFT_DELETED     = "shift_deleted"
+	NOTIFICATION_TYPE_SHIFT_ASSIGNED    = "shift_assigned"
+	NOTIFICATION_TYPE_SHIFT_PASSENGER   = "shift_passenger"
+	NOTIFICATION_TYPE_SHIFT_ABSENCE     = "shift_absence"
+	NOTIFICATION_TYPE_SHIFT_REMINDER    = "shift_reminder"
+
+	// a trip as it is driven, and what the owner and the driver tell a shift
+	NOTIFICATION_TYPE_SHIFT_TRIP_STARTED   = "shift_trip_started"
+	NOTIFICATION_TYPE_SHIFT_STOP_NEXT      = "shift_stop_next"
+	NOTIFICATION_TYPE_SHIFT_STOP_REACHED   = "shift_stop_reached"
+	NOTIFICATION_TYPE_SHIFT_TRIP_COMPLETED = "shift_trip_completed"
+	NOTIFICATION_TYPE_SHIFT_TRIP_MISSED    = "shift_trip_missed"
+	NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT   = "shift_announcement"
+
+	// a passenger's monthly fee between them and the owner, and a payment the owner
+	// made to a driver
+	NOTIFICATION_TYPE_PICKDROP_FEE            = "pickdrop_fee"
+	NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT = "pickdrop_driver_payment"
 
 	// place alerts are pushed straight to the device and never kept in the notifications table
 	NOTIFICATION_TYPE_RIDE_PLACE_ALERT         = "ride_place_alert"
@@ -105,8 +117,15 @@ func IsPickDropNotificationType(notificationType string) bool {
 		NOTIFICATION_TYPE_SHIFT_ASSIGNED,
 		NOTIFICATION_TYPE_SHIFT_PASSENGER,
 		NOTIFICATION_TYPE_SHIFT_ABSENCE,
-		NOTIFICATION_TYPE_SHIFT_DRIVER_UPDATE,
-		NOTIFICATION_TYPE_SHIFT_REMINDER:
+		NOTIFICATION_TYPE_SHIFT_REMINDER,
+		NOTIFICATION_TYPE_SHIFT_TRIP_STARTED,
+		NOTIFICATION_TYPE_SHIFT_STOP_NEXT,
+		NOTIFICATION_TYPE_SHIFT_STOP_REACHED,
+		NOTIFICATION_TYPE_SHIFT_TRIP_COMPLETED,
+		NOTIFICATION_TYPE_SHIFT_TRIP_MISSED,
+		NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT,
+		NOTIFICATION_TYPE_PICKDROP_FEE,
+		NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT:
 		return true
 	default:
 		return false

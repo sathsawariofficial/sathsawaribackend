@@ -520,3 +520,189 @@ func advertisementSearchResp(ads []postgress.AdvertisementDetails, locations []p
 		},
 	}
 }
+
+func paymentRecordedResp(paymentId string) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: fmt.Sprintf(constants.Added_Successfully, "Payment"),
+		Data:    PaymentRecordedResponse{PaymentId: paymentId},
+	}
+}
+
+func setFeesResp(request SetFeesRequest) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: fmt.Sprintf(constants.Updated_Successfully, "Fees"),
+		Data:    SetFeesResponse{FromMonth: request.FromMonth, Updated: len(request.Fees)},
+	}
+}
+
+func mapFeePayment(row postgress.FeePaymentDetails) FeePaymentItem {
+	return FeePaymentItem{
+		PaymentId:    row.ID,
+		Month:        row.Month,
+		Amount:       row.Amount,
+		PaidAt:       row.PaidAt,
+		Note:         row.Note,
+		Status:       row.Status,
+		RecordedBy:   row.RecorderRole,
+		RecorderName: row.RecorderName,
+		DecidedAt:    row.DecidedAt,
+		DecisionNote: row.DecisionNote,
+		CreatedAt:    row.CreatedAt,
+	}
+}
+
+// groupFeePayments files payments under their passenger and month.
+func groupFeePayments(payments []postgress.FeePaymentDetails) map[string][]FeePaymentItem {
+	grouped := map[string][]FeePaymentItem{}
+	for _, payment := range payments {
+		key := payment.PassengerID + "|" + payment.Month
+		grouped[key] = append(grouped[key], mapFeePayment(payment))
+	}
+
+	return grouped
+}
+
+func feePaymentsOf(grouped map[string][]FeePaymentItem, passengerId, month string) []FeePaymentItem {
+	if items := grouped[passengerId+"|"+month]; items != nil {
+		return items
+	}
+
+	return []FeePaymentItem{}
+}
+
+func feeRosterPage(serviceId, month string, rows []postgress.FeeRosterDetails, payments []postgress.FeePaymentDetails, totals feeRosterTotalsRow) FeeRosterResponse {
+	grouped := groupFeePayments(payments)
+
+	passengers := []FeeRosterItem{}
+	for _, row := range rows {
+		passengers = append(passengers, FeeRosterItem{
+			PassengerId:          row.PassengerID,
+			PassengerName:        row.PassengerName,
+			PassengerMobile:      row.PassengerMobile,
+			IsDeleted:            row.IsDeleted,
+			FeeAmounts:           feeAmounts(row.Fee, row.ConfirmedAmount, row.ClaimedAmount, row.DisputedAmount),
+			AwaitingConfirmation: row.AwaitingCount,
+			LastPaidAt:           row.LastPaidAt,
+			Payments:             feePaymentsOf(grouped, row.PassengerID, month),
+		})
+	}
+
+	return FeeRosterResponse{
+		TotalPages: utils.CalculatePagesize(totals.Matching),
+		ServiceId:  serviceId,
+		Month:      month,
+		Summary: FeeRosterSummary{
+			Passengers:  totals.Passengers,
+			Paid:        totals.Paid,
+			Partial:     totals.Partial,
+			Pending:     totals.Pending,
+			Unconfirmed: totals.Unconfirmed,
+			Expected:    totals.Expected,
+			Collected:   totals.Confirmed,
+			Claimed:     totals.Claimed,
+			Outstanding: totals.Outstanding,
+		},
+		Passengers: passengers,
+	}
+}
+
+func passengerFeesPage(data passengerFeesData) PassengerFeesResponse {
+	grouped := groupFeePayments(data.Payments)
+
+	var summary PassengerFeesSummary
+	for _, month := range data.Months {
+		amounts := feeAmounts(month.Fee, month.Confirmed, month.Claimed, month.Disputed)
+
+		summary.Months++
+		summary.Paid += amounts.Paid
+		summary.Outstanding += amounts.Outstanding
+		if amounts.Status != constants.Fee_Month_Paid {
+			summary.PendingMonths++
+		}
+	}
+
+	months := []FeeMonthItem{}
+	for _, month := range data.Page {
+		months = append(months, FeeMonthItem{
+			Month:      month.Month,
+			FeeAmounts: feeAmounts(month.Fee, month.Confirmed, month.Claimed, month.Disputed),
+			Payments:   feePaymentsOf(grouped, data.Passenger, month.Month),
+		})
+	}
+
+	return PassengerFeesResponse{
+		TotalPages:    utils.CalculatePagesize(data.TotalRows),
+		ServiceId:     data.Service.ID,
+		ServiceName:   data.Service.Name,
+		PassengerId:   data.Passenger,
+		PassengerName: data.Name,
+		Summary:       summary,
+		Months:        months,
+	}
+}
+
+func decideFeesResp(applied, skipped []FeeDecisionResult) utils.APIResponse {
+	if applied == nil {
+		applied = []FeeDecisionResult{}
+	}
+	if skipped == nil {
+		skipped = []FeeDecisionResult{}
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: fmt.Sprintf(constants.Updated_Successfully, "Payments"),
+		Data:    DecideFeesResponse{Applied: applied, Skipped: skipped},
+	}
+}
+
+func feeReminderResp(month string, reminded int) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: fmt.Sprintf(constants.Success_Info, "Reminders sent"),
+		Data:    FeeReminderResponse{Month: month, Reminded: reminded},
+	}
+}
+
+func driverPaymentsPage(rows []postgress.DriverPaymentDetails, totals driverPaymentTotalsRow) DriverPaymentsResponse {
+	payments := []DriverPaymentItem{}
+	for _, row := range rows {
+		payments = append(payments, DriverPaymentItem{
+			PaymentId:           row.ID,
+			ServiceId:           row.ServiceID,
+			ServiceName:         row.ServiceName,
+			DriverId:            row.DriverID,
+			DriverName:          row.DriverName,
+			DriverMobile:        row.DriverMobile,
+			Amount:              row.Amount,
+			PaidAt:              row.PaidAt,
+			Note:                row.Note,
+			Acknowledgement:     row.Acknowledgement,
+			AcknowledgedAt:      row.AcknowledgedAt,
+			AcknowledgementNote: row.AcknowledgementNote,
+			CreatedAt:           row.CreatedAt,
+		})
+	}
+
+	return DriverPaymentsResponse{
+		TotalPages: utils.CalculatePagesize(totals.Payments),
+		Summary: DriverPaymentsSummary{
+			Payments:    totals.Payments,
+			Total:       totals.Total,
+			Received:    totals.Received,
+			NotReceived: totals.NotReceived,
+			Pending:     totals.Pending,
+		},
+		Payments: payments,
+	}
+}
+
+func dataResp(data any) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data:    data,
+	}
+}

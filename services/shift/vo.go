@@ -83,15 +83,17 @@ func mapRoute(locations []postgress.ShiftLocation) []ShiftLocationDetail {
 
 // shiftDetailResp builds a shift view. When a passenger is reading it the other
 // passengers are shown by name and stop only, and their own stop is picked out.
-func shiftDetailResp(details postgress.ShiftDetails, locations []postgress.ShiftLocation, passengers []postgress.ShiftPassengerDetails, viewerPassengerId string, now time.Time) ShiftDetailResponse {
+func shiftDetailResp(view shiftView, viewerPassengerId string, now time.Time) ShiftDetailResponse {
 	resp := ShiftDetailResponse{
-		Shift:      mapShiftSummary(details, now),
-		Route:      mapRoute(locations),
-		Passengers: []ShiftPassengerDetail{},
+		Shift:             mapShiftSummary(view.Details, now),
+		Route:             mapRoute(view.Locations),
+		Passengers:        []ShiftPassengerDetail{},
+		Announcements:     mapAnnouncements(view.Announcements),
+		AnnouncementPages: utils.CalculatePagesize(view.TotalAnnouncements),
 	}
 
-	for _, passenger := range passengers {
-		stop := locationBySequence(locations, passenger.LocationSequence)
+	for _, passenger := range view.Passengers {
+		stop := locationBySequence(view.Locations, passenger.LocationSequence)
 		addedAt := passenger.AddedAt
 
 		entry := ShiftPassengerDetail{
@@ -187,29 +189,147 @@ func passengerHistoryPage(rows []postgress.ShiftParticipationDetails, totalRows 
 	}
 }
 
-func occurrencesPage(rows []postgress.ShiftOccurrenceDetails, totalRows int64) OccurrencesResponse {
-	occurrences := []OccurrenceItem{}
+// mapTripSummary builds a trip the way the lists show it. While it is still to come or
+// under way it says where the driver heads next: the next stop somebody travels from,
+// or the last stop once nobody is left to pick up.
+func mapTripSummary(row postgress.ShiftTripDetails, asPassenger bool) TripSummary {
+	route := parseRoute(row.Route)
+
+	trip := TripSummary{
+		OccurrenceId:    row.ID,
+		ShiftId:         row.ShiftID,
+		ShiftName:       row.ShiftName,
+		ServiceId:       row.ServiceID,
+		ServiceName:     row.ServiceName,
+		Date:            row.OccurrenceDate,
+		StartTime:       row.StartTime,
+		EndTime:         row.EndTime,
+		DriverId:        row.DriverID,
+		DriverName:      row.DriverName,
+		DriverMobile:    row.DriverMobile,
+		VehicleNumber:   row.VehicleNumber,
+		Status:          row.Status,
+		StartedAt:       row.StartedAt,
+		CompletedAt:     row.CompletedAt,
+		AutoCompleted:   row.AutoCompleted,
+		StopCount:       len(route),
+		ReachedSequence: row.ReachedSequence,
+		PresentCount:    row.PresentCount,
+		AbsentCount:     row.AbsentCount,
+	}
+
+	if row.ReachedSequence > 0 {
+		reached := stopAt(route, row.ReachedSequence)
+		trip.ReachedStop = &reached
+	}
+
+	if row.Status == constants.Occurrence_Status_Scheduled || row.Status == constants.Occurrence_Status_In_Transit {
+		next := len(route)
+		if row.NextSequence != nil {
+			next = *row.NextSequence
+		}
+
+		if next > 0 {
+			stop := stopAt(route, next)
+			trip.NextStop = &stop
+		}
+	}
+
+	if asPassenger {
+		rating := row.MyRating
+		trip.MyStop = &ShiftPassengerDetail{
+			LocationSequence: row.LocationSequence,
+			Location:         row.Location,
+			Time:             row.LocationTime,
+		}
+		trip.MyAttendance = row.Attendance
+		trip.MyRating = &rating
+	}
+
+	return trip
+}
+
+func tripsPage(rows []postgress.ShiftTripDetails, totalRows int64, asPassenger bool) TripsResponse {
+	trips := []TripSummary{}
+	for _, row := range rows {
+		trips = append(trips, mapTripSummary(row, asPassenger))
+	}
+
+	return TripsResponse{
+		TotalPages: utils.CalculatePagesize(totalRows),
+		Trips:      trips,
+	}
+}
+
+// tripDetailResp lays a trip out stop by stop, each with how far the driver has got
+// with it and who travels from it that day.
+func tripDetailResp(summary postgress.ShiftTripDetails, attendance []postgress.ShiftAttendanceDetails, marked []postgress.ShiftOccurrenceStop,
+	announcements []postgress.ShiftAnnouncementDetails, totalAnnouncements int64, viewerId string, asPassenger bool) TripDetailResponse {
+	resp := TripDetailResponse{
+		Trip:              mapTripSummary(summary, asPassenger),
+		Stops:             []TripStop{},
+		Announcements:     mapAnnouncements(announcements),
+		AnnouncementPages: utils.CalculatePagesize(totalAnnouncements),
+	}
+
+	passed := map[int]postgress.ShiftOccurrenceStop{}
+	for _, stop := range marked {
+		passed[stop.Sequence] = stop
+	}
+
+	travelling := map[int][]AttendanceEntry{}
+	for _, entry := range attendanceEntries(attendance, viewerId, asPassenger) {
+		travelling[entry.LocationSequence] = append(travelling[entry.LocationSequence], entry)
+	}
+
+	for _, location := range parseRoute(summary.Route) {
+		stop := TripStop{
+			Sequence:   location.Sequence,
+			Location:   location.Location,
+			Lat:        location.Lat,
+			Lng:        location.Lng,
+			Time:       location.Time,
+			Status:     constants.Stop_Status_Pending,
+			Passengers: travelling[location.Sequence],
+		}
+
+		if stop.Passengers == nil {
+			stop.Passengers = []AttendanceEntry{}
+		}
+
+		if row, found := passed[location.Sequence]; found {
+			reachedAt := row.ReachedAt
+			stop.Status = row.Status
+			stop.ReachedAt = &reachedAt
+		}
+
+		resp.Stops = append(resp.Stops, stop)
+	}
+
+	return resp
+}
+
+func mapAnnouncements(rows []postgress.ShiftAnnouncementDetails) []AnnouncementItem {
+	announcements := []AnnouncementItem{}
 
 	for _, row := range rows {
-		occurrences = append(occurrences, OccurrenceItem{
-			OccurrenceId:  row.ID,
-			ShiftId:       row.ShiftID,
-			ShiftName:     row.ShiftName,
-			ServiceName:   row.ServiceName,
-			Date:          row.OccurrenceDate,
-			StartTime:     row.StartTime,
-			EndTime:       row.EndTime,
-			DriverName:    row.DriverName,
-			VehicleNumber: row.VehicleNumber,
-			Status:        row.Status,
-			PresentCount:  row.PresentCount,
-			AbsentCount:   row.AbsentCount,
+		announcements = append(announcements, AnnouncementItem{
+			ID:         row.ID,
+			Message:    row.Message,
+			AuthorId:   row.AuthorID,
+			AuthorName: row.AuthorName,
+			AuthorRole: row.AuthorRole,
+			CreatedAt:  row.CreatedAt,
 		})
 	}
 
-	return OccurrencesResponse{
-		TotalPages:  utils.CalculatePagesize(totalRows),
-		Occurrences: occurrences,
+	return announcements
+}
+
+func announcementsPage(view shiftView) AnnouncementsResponse {
+	return AnnouncementsResponse{
+		TotalPages:    utils.CalculatePagesize(view.TotalAnnouncements),
+		Announcements: mapAnnouncements(view.Announcements),
 	}
 }
 
@@ -265,38 +385,6 @@ func parseRoute(route string) []ShiftLocationDetail {
 	}
 
 	return stops
-}
-
-func travelHistoryPage(rows []postgress.TravelHistoryDetails, totalRows int64) TravelHistoryResponse {
-	trips := []TravelHistoryItem{}
-
-	for _, row := range rows {
-		trips = append(trips, TravelHistoryItem{
-			OccurrenceId:  row.OccurrenceID,
-			ShiftId:       row.ShiftID,
-			ShiftName:     row.ShiftName,
-			ServiceName:   row.ServiceName,
-			Date:          row.OccurrenceDate,
-			StartTime:     row.StartTime,
-			EndTime:       row.EndTime,
-			DriverName:    row.DriverName,
-			DriverMobile:  row.DriverMobile,
-			VehicleNumber: row.VehicleNumber,
-			Route:         parseRoute(row.Route),
-			MyStop: ShiftPassengerDetail{
-				LocationSequence: row.LocationSequence,
-				Location:         row.Location,
-				Time:             row.LocationTime,
-			},
-			Attendance: row.Status,
-			MyRating:   row.MyRating,
-		})
-	}
-
-	return TravelHistoryResponse{
-		TotalPages: utils.CalculatePagesize(totalRows),
-		Trips:      trips,
-	}
 }
 
 func shiftRequestsPage(rows []postgress.ShiftRequestDetails, locations []postgress.ShiftRequestLocation, totalRows int64) ShiftRequestsResponse {

@@ -12,6 +12,7 @@ import (
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -180,6 +181,17 @@ func locationBySequence(locations []postgress.ShiftLocation, sequence int) postg
 	}
 
 	return postgress.ShiftLocation{}
+}
+
+// stopAt is the stop of a frozen route with this sequence number.
+func stopAt(route []ShiftLocationDetail, sequence int) ShiftLocationDetail {
+	for _, stop := range route {
+		if stop.Sequence == sequence {
+			return stop
+		}
+	}
+
+	return ShiftLocationDetail{}
 }
 
 func buildLocations(shiftId string, route []utils.RouteLocation) []postgress.ShiftLocation {
@@ -837,7 +849,8 @@ func followStops(passengers []postgress.ShiftPassenger, before, after []postgres
 }
 
 // moveToStops writes the new stop numbers onto the passengers and onto their trips
-// still to come, so the trips pick up the stop's place and time from the new route.
+// still to come, so the trips pick up the stop's place and time from the new route. A
+// trip under way keeps the route it started with, and so the stops it started with.
 func moveToStops(tx *gorm.DB, shiftId string, restops map[string]int) error {
 	now := time.Now()
 	nowMinute := database.BusinessNowMinute()
@@ -852,8 +865,8 @@ func moveToStops(tx *gorm.DB, shiftId string, restops map[string]int) error {
 		if err := tx.Exec(`
 			UPDATE shift_attendances SET location_sequence = ?, updated_at = ?
 			WHERE shift_id = ? AND passenger_id = ?
-			  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND starts_at > ?)
-		`, sequence, now, shiftId, passengerId, shiftId, nowMinute).Error; err != nil {
+			  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND status = ? AND starts_at > ?)
+		`, sequence, now, shiftId, passengerId, shiftId, constants.Occurrence_Status_Scheduled, nowMinute).Error; err != nil {
 			return err
 		}
 	}
@@ -863,13 +876,15 @@ func moveToStops(tx *gorm.DB, shiftId string, restops map[string]int) error {
 
 // syncUpcomingOccurrences brings the trips still ahead in line with an edited shift.
 // A trip on a day the shift no longer runs is dropped, the rest take the new times,
-// driver, vehicle and route, and trips that have started are never touched.
+// driver, vehicle and route, and trips that have started are never touched, a trip
+// its driver started early included.
 func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []postgress.ShiftLocation, service postgress.PickDropService, driver postgress.UserAccount, vehicle postgress.Vehicle) error {
 	now := database.BusinessNowMinute()
 
 	var stale []string
 	if err := tx.Model(&postgress.ShiftOccurrence{}).
 		Where("shift_id = ?", shift.ID).
+		Where("status = ?", constants.Occurrence_Status_Scheduled).
 		Where("starts_at > ?", now).
 		Where(`NOT (
 			EXTRACT(ISODOW FROM occurrence_date::date)::int = ANY(?::integer[])
@@ -897,14 +912,14 @@ func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []pos
 			driver_id = ?, vehicle_id = ?,
 			shift_name = ?, service_name = ?, driver_name = ?, driver_mobile = ?, vehicle_number = ?,
 			route = ?, updated_at = ?
-		WHERE shift_id = ? AND starts_at > ?
+		WHERE shift_id = ? AND status = ? AND starts_at > ?
 	`,
 		shift.StartTime, shift.EndTime,
 		shift.StartTime, shift.EndTime,
 		shift.DriverID, shift.VehicleID,
 		shift.Name, service.Name, driver.Name, driver.Mobile, vehicle.VehicleNumber,
 		routeJSON(locations), time.Now(),
-		shift.ID, now,
+		shift.ID, constants.Occurrence_Status_Scheduled, now,
 	).Error; err != nil {
 		return err
 	}
@@ -915,10 +930,11 @@ func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []pos
 		FROM shift_occurrences, shift_locations
 		WHERE shift_occurrences.id = shift_attendances.occurrence_id
 		  AND shift_occurrences.shift_id = ?
+		  AND shift_occurrences.status = ?
 		  AND shift_occurrences.starts_at > ?
 		  AND shift_locations.shift_id = shift_occurrences.shift_id
 		  AND shift_locations.sequence = shift_attendances.location_sequence
-	`, time.Now(), shift.ID, now).Error; err != nil {
+	`, time.Now(), shift.ID, constants.Occurrence_Status_Scheduled, now).Error; err != nil {
 		return err
 	}
 
@@ -1050,8 +1066,8 @@ func updateShiftPassengers(orgCtx *gin.Context, sessionId, ownerId string, reque
 				SET location_sequence = ?, location = ?, location_time = ?, updated_at = ?
 				WHERE shift_id = ?
 				  AND passenger_id = ?
-				  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND starts_at > ?)
-			`, move.LocationSequence, stop.Location, stop.Time, now, shift.ID, move.PassengerId, shift.ID, nowMinute).Error; e != nil {
+				  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND status = ? AND starts_at > ?)
+			`, move.LocationSequence, stop.Location, stop.Time, now, shift.ID, move.PassengerId, shift.ID, constants.Occurrence_Status_Scheduled, nowMinute).Error; e != nil {
 				return e
 			}
 
@@ -1146,7 +1162,8 @@ func vehicleNumberOf(tx *gorm.DB, vehicleId string) string {
 // deleteShift archives a shift with its route and hard deletes it, the pattern rides
 // follow. Trips still ahead go with it. Trips already made, their attendance and the
 // shift passenger rows stay, the rows marked removed, which is what keeps travel
-// history and passenger history true after the shift is gone.
+// history and passenger history true after the shift is gone. A trip under way is
+// left for its driver to finish.
 func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (result shiftContext, err error) {
 	logger.LogInfo("Request received in deleteShift", sessionId)
 
@@ -1217,6 +1234,7 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 		var upcoming []string
 		if e = tx.Model(&postgress.ShiftOccurrence{}).
 			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Occurrence_Status_Scheduled).
 			Where("starts_at > ?", database.BusinessNowMinute()).
 			Pluck("id", &upcoming).Error; e != nil {
 			return e
@@ -1335,29 +1353,44 @@ func getActiveShiftPassengers(db *gorm.DB, shiftId string) (passengers []postgre
 	return
 }
 
-// loadShiftView reads a shift with its route and passengers in three queries.
-func loadShiftView(orgCtx *gin.Context, shiftId string) (
-	details postgress.ShiftDetails,
-	locations []postgress.ShiftLocation,
-	passengers []postgress.ShiftPassengerDetails,
-	err error,
-) {
+// loadShiftView reads a shift with its route, its passengers and one page of its
+// announcements.
+func loadShiftView(orgCtx *gin.Context, shiftId string, announcementPage int) (view shiftView, err error) {
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
 	db := database.DatabaseConn.Postgres.WithContext(ctx)
 
-	if details, err = getShiftDetails(db, shiftId); err != nil {
+	if view.Details, err = getShiftDetails(db, shiftId); err != nil {
 		return
 	}
 
-	if locations, err = getShiftRoute(db, shiftId); err != nil {
+	if view.Locations, err = getShiftRoute(db, shiftId); err != nil {
 		return
 	}
 
-	passengers, err = getActiveShiftPassengers(db, shiftId)
+	if view.Passengers, err = getActiveShiftPassengers(db, shiftId); err != nil {
+		return
+	}
+
+	view.Announcements, view.TotalAnnouncements, err = getAnnouncements(db, shiftId, announcementPage)
 
 	return
+}
+
+// mayReadShift allows a shift's owner, its driver and the owner of its vehicle.
+func mayReadShift(details postgress.ShiftDetails, userId string) bool {
+	return details.OwnerDriverID == userId || details.DriverID == userId || details.VehicleOwnerID == userId
+}
+
+func onShift(passengers []postgress.ShiftPassengerDetails, passengerId string) bool {
+	for _, passenger := range passengers {
+		if passenger.PassengerID == passengerId {
+			return true
+		}
+	}
+
+	return false
 }
 
 func applyShiftListFilter(query *gorm.DB, filter shiftListFilter) *gorm.DB {
@@ -1481,7 +1514,7 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 		"deleted":   constants.Shift_Status_Deleted,
 		"present":   constants.Attendance_Present,
 		"absent":    constants.Attendance_Absent,
-		"now":       database.BusinessNowMinute(),
+		"travelled": []string{constants.Occurrence_Status_In_Transit, constants.Occurrence_Status_Completed},
 		"members":   []string{constants.Membership_Status_Approved, constants.Membership_Status_Left, constants.Membership_Status_Removed, constants.Membership_Status_Closed},
 		"limit":     limit,
 		"offset":    offset,
@@ -1523,7 +1556,7 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 				WHERE shift_attendances.shift_id = shift_passengers.shift_id
 				  AND shift_attendances.passenger_id = shift_passengers.passenger_id
 				  AND shift_attendances.status = @present
-				  AND shift_occurrences.starts_at <= @now
+				  AND shift_occurrences.status IN @travelled
 			) AS trips_present,
 			(
 				SELECT COUNT(*) FROM shift_attendances
@@ -1531,7 +1564,7 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 				WHERE shift_attendances.shift_id = shift_passengers.shift_id
 				  AND shift_attendances.passenger_id = shift_passengers.passenger_id
 				  AND shift_attendances.status = @absent
-				  AND shift_occurrences.starts_at <= @now
+				  AND shift_occurrences.status IN @travelled
 			) AS trips_absent
 		FROM shift_passengers
 		LEFT JOIN shifts ON shifts.id = shift_passengers.shift_id
@@ -1546,44 +1579,116 @@ func getPassengerHistory(orgCtx *gin.Context, serviceId, passengerId string, pag
 	return
 }
 
-// getOccurrences lists trips with their attendance counted, scoped to a service or to
-// the driver who drove them.
-func getOccurrences(orgCtx *gin.Context, scopeColumn, scopeValue, shiftId string, page int) (occurrences []postgress.ShiftOccurrenceDetails, totalRows int64, err error) {
+// tripColumns describes a trip the way every trip list and a trip's own page show it.
+// The next stop is the next one somebody travels from, read with the counts so a list
+// costs one query however many trips are on it.
+const tripColumns = `
+	shift_occurrences.id,
+	shift_occurrences.shift_id,
+	shift_occurrences.service_id,
+	shift_occurrences.shift_name,
+	shift_occurrences.service_name,
+	shift_occurrences.occurrence_date,
+	shift_occurrences.start_time,
+	shift_occurrences.end_time,
+	shift_occurrences.driver_id,
+	shift_occurrences.driver_name,
+	shift_occurrences.driver_mobile,
+	shift_occurrences.vehicle_number,
+	shift_occurrences.route,
+	shift_occurrences.status,
+	shift_occurrences.started_at,
+	shift_occurrences.completed_at,
+	shift_occurrences.auto_completed,
+	shift_occurrences.reached_sequence,
+	(SELECT MIN(travelling.location_sequence) FROM shift_attendances AS travelling
+		WHERE travelling.occurrence_id = shift_occurrences.id AND travelling.status = ?
+		  AND travelling.location_sequence > shift_occurrences.reached_sequence) AS next_sequence,
+	(SELECT COUNT(*) FROM shift_attendances AS counted
+		WHERE counted.occurrence_id = shift_occurrences.id AND counted.status = ?) AS present_count,
+	(SELECT COUNT(*) FROM shift_attendances AS counted
+		WHERE counted.occurrence_id = shift_occurrences.id AND counted.status = ?) AS absent_count`
+
+// tripQuery starts reading trips. A passenger's trips are read through their own
+// attendance, which is what puts a trip on their list, and carry their stop and rating.
+func tripQuery(db *gorm.DB, passengerId string) *gorm.DB {
+	query := db.Table("shift_occurrences")
+
+	if utils.IsStringEmpty(passengerId) {
+		return query
+	}
+
+	return query.
+		Joins("JOIN shift_attendances ON shift_attendances.occurrence_id = shift_occurrences.id AND shift_attendances.passenger_id = ?", passengerId).
+		Joins(`LEFT JOIN driver_ratings ON driver_ratings.trip_id = shift_occurrences.id
+			AND driver_ratings.source = ? AND driver_ratings.passenger_id = shift_attendances.passenger_id`, constants.Rating_Source_Shift)
+}
+
+func selectTrips(query *gorm.DB, passengerId string) *gorm.DB {
+	columns := tripColumns
+	if !utils.IsStringEmpty(passengerId) {
+		columns += `,
+			shift_attendances.location_sequence,
+			shift_attendances.location,
+			shift_attendances.location_time,
+			shift_attendances.status AS attendance,
+			COALESCE(driver_ratings.rating, 0) AS my_rating`
+	}
+
+	return query.Select(columns, constants.Attendance_Present, constants.Attendance_Present, constants.Attendance_Absent)
+}
+
+// listTrips pages through the trips one scope may see: a service, a driver, or a
+// passenger. A day's trips read in the order they run, and so do the trips still to
+// come and the ones under way, finished trips read newest first. Without a day a list
+// stops where the scheduler has written trips up to, a week ahead; a later day is
+// written on the spot when it is asked for, the same as marking attendance for it.
+func listTrips(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, passengerId string, filter tripFilter, page int) (trips []postgress.ShiftTripDetails, totalRows int64, err error) {
 	limit, offset := pageBounds(page)
 
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
-	query := database.DatabaseConn.Postgres.WithContext(ctx).
-		Table("shift_occurrences").
-		Where("shift_occurrences."+scopeColumn+" = ?", scopeValue)
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+	horizon := database.AddDays(database.BusinessToday(), constants.Occurrence_Horizon_Days)
 
-	if !utils.IsStringEmpty(shiftId) {
-		query = query.Where("shift_occurrences.shift_id = ?", shiftId)
+	if filter.Date > horizon {
+		if err = database.MaterializeOccurrences(db, filter.Date, filter.Date, ""); err != nil {
+			return
+		}
+	}
+
+	query := scope(tripQuery(db, passengerId))
+
+	if filter.Status != constants.Shift_Status_All {
+		query = query.Where("shift_occurrences.status = ?", filter.Status)
+	}
+
+	if !utils.IsStringEmpty(filter.ShiftId) {
+		query = query.Where("shift_occurrences.shift_id = ?", filter.ShiftId)
+	}
+
+	order := "shift_occurrences.starts_at DESC"
+	if !utils.IsStringEmpty(filter.Date) {
+		query = query.Where("shift_occurrences.occurrence_date = ?", filter.Date)
+		order = "shift_occurrences.starts_at ASC"
+	} else {
+		query = query.Where("shift_occurrences.occurrence_date <= ?", horizon)
+
+		if filter.Status == constants.Occurrence_Status_Scheduled || filter.Status == constants.Occurrence_Status_In_Transit {
+			order = "shift_occurrences.starts_at ASC"
+		}
 	}
 
 	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
 		return
 	}
 
-	err = query.Select(`
-			shift_occurrences.id,
-			shift_occurrences.shift_id,
-			shift_occurrences.shift_name,
-			shift_occurrences.service_name,
-			shift_occurrences.occurrence_date,
-			shift_occurrences.start_time,
-			shift_occurrences.end_time,
-			shift_occurrences.driver_name,
-			shift_occurrences.vehicle_number,
-			shift_occurrences.status,
-			(SELECT COUNT(*) FROM shift_attendances WHERE shift_attendances.occurrence_id = shift_occurrences.id AND shift_attendances.status = ?) AS present_count,
-			(SELECT COUNT(*) FROM shift_attendances WHERE shift_attendances.occurrence_id = shift_occurrences.id AND shift_attendances.status = ?) AS absent_count
-		`, constants.Attendance_Present, constants.Attendance_Absent).
-		Order("shift_occurrences.starts_at DESC").
+	err = selectTrips(query, passengerId).
+		Order(order + ", shift_occurrences.shift_name ASC, shift_occurrences.id ASC").
 		Limit(limit).
 		Offset(offset).
-		Find(&occurrences).Error
+		Find(&trips).Error
 
 	return
 }
@@ -1626,125 +1731,6 @@ func getServiceOwner(db *gorm.DB, serviceId string) (ownerId string, err error) 
 	}
 
 	return service.OwnerDriverID, nil
-}
-
-// attendanceView reads who travels on one trip and whether the caller may see it. The
-// owner, the driver of the day and the passengers of that trip may, and a passenger
-// sees the others' names and attendance but not their numbers. A trip the scheduler has
-// not written yet is projected from the shift as it stands, everybody present.
-func attendanceView(orgCtx *gin.Context, userId, shiftId, date string, asPassenger bool) (resp AttendanceResponse, err error) {
-	ctx, cancel := withTimeout(orgCtx)
-	defer cancel()
-
-	db := database.DatabaseConn.Postgres.WithContext(ctx)
-
-	live := true
-	details, err := getShiftDetails(db, shiftId)
-	if err != nil {
-		if !isNotFound(err) {
-			return
-		}
-		live, err = false, nil
-	}
-
-	occurrence, found, err := getOccurrence(db, shiftId, date)
-	if err != nil {
-		return
-	}
-
-	if !live && !found {
-		err = utils.Refuse(constants.Shift_Not_Found)
-		return
-	}
-
-	var entries []postgress.ShiftAttendanceDetails
-
-	if found {
-		if entries, err = getOccurrenceAttendance(db, occurrence.ID); err != nil {
-			return
-		}
-
-		resp = AttendanceResponse{
-			ShiftId:   shiftId,
-			ShiftName: occurrence.ShiftName,
-			Date:      date,
-			StartTime: occurrence.StartTime,
-			EndTime:   occurrence.EndTime,
-			Status:    occurrence.Status,
-		}
-	} else {
-		if details.Status != constants.Shift_Status_Active || !database.OccursOn(detailsWindow(details), date) || date < database.BusinessToday() {
-			err = utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, date))
-			return
-		}
-
-		passengers, e := getActiveShiftPassengers(db, shiftId)
-		if e != nil {
-			err = e
-			return
-		}
-
-		locations, e := getShiftRoute(db, shiftId)
-		if e != nil {
-			err = e
-			return
-		}
-
-		for _, passenger := range passengers {
-			stop := locationBySequence(locations, passenger.LocationSequence)
-			entries = append(entries, postgress.ShiftAttendanceDetails{
-				PassengerID:      passenger.PassengerID,
-				PassengerName:    passenger.PassengerName,
-				PassengerMobile:  passenger.PassengerMobile,
-				LocationSequence: passenger.LocationSequence,
-				Location:         stop.Location,
-				LocationTime:     stop.Time,
-				Status:           constants.Attendance_Present,
-			})
-		}
-
-		resp = AttendanceResponse{
-			ShiftId:   shiftId,
-			ShiftName: details.Name,
-			Date:      date,
-			StartTime: details.StartTime,
-			EndTime:   details.EndTime,
-			Status:    constants.Occurrence_Status_Scheduled,
-		}
-	}
-
-	allowed := false
-
-	if asPassenger {
-		for _, entry := range entries {
-			if entry.PassengerID == userId {
-				allowed = true
-			}
-		}
-	} else {
-		if live && (details.OwnerDriverID == userId || details.DriverID == userId) {
-			allowed = true
-		}
-
-		if found && occurrence.DriverID == userId {
-			allowed = true
-		}
-
-		if found && !allowed {
-			if ownerId, e := getServiceOwner(db, occurrence.ServiceID); e == nil && ownerId == userId {
-				allowed = true
-			}
-		}
-	}
-
-	if !allowed {
-		err = utils.Refuse(constants.Operation_Not_Permitted)
-		return
-	}
-
-	resp.Attendance = attendanceEntries(entries, userId, asPassenger)
-
-	return
 }
 
 // markAttendance records a passenger's absence, or their return, for one trip. The
@@ -1792,11 +1778,20 @@ func markAttendance(orgCtx *gin.Context, sessionId, passengerId string, request 
 			return e
 		}
 
-		if e := tx.Where("shift_id = ?", shift.ID).Where("occurrence_date = ?", request.Date).First(&change.Occurrence).Error; e != nil {
+		// shared with the driver starting the trip, who takes it for update, so an
+		// absence is either marked before the trip starts or refused after
+		if e := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("shift_id = ?", shift.ID).
+			Where("occurrence_date = ?", request.Date).
+			First(&change.Occurrence).Error; e != nil {
 			if isNotFound(e) {
 				return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, request.Date))
 			}
 			return e
+		}
+
+		if change.Occurrence.Status != constants.Occurrence_Status_Scheduled {
+			return utils.Refuse(constants.Occurrence_Started)
 		}
 
 		if e := forUpdate(tx).
@@ -1844,67 +1839,485 @@ func markAttendance(orgCtx *gin.Context, sessionId, passengerId string, request 
 	return
 }
 
-// sendDriverUpdate stores what a driver tells the passengers of today's trip. Only the
-// driver of the shift may send it and it only reaches passengers travelling today, an
-// absent passenger or somebody not on the shift never gets it.
-func sendDriverUpdate(orgCtx *gin.Context, sessionId, driverId string, request DriverLocationRequest) (result driverUpdateResult, err error) {
-	logger.LogInfo("Request received in sendDriverUpdate", sessionId)
+// mayReadTrip allows the owner of the trip's service, the driver of that day and the
+// owner of the vehicle it ran in.
+func mayReadTrip(db *gorm.DB, userId string, occurrence postgress.ShiftOccurrence) (bool, error) {
+	if occurrence.DriverID == userId {
+		return true, nil
+	}
+
+	var allowed int64
+	err := db.Raw(`
+		SELECT
+			(SELECT COUNT(*) FROM pick_drop_services WHERE id = ? AND owner_driver_id = ?) +
+			(SELECT COUNT(*) FROM vehicles WHERE id = ? AND driver_id = ?)
+	`, occurrence.ServiceID, userId, occurrence.VehicleID, userId).Scan(&allowed).Error
+
+	return allowed > 0, err
+}
+
+// tripView reads one trip with every stop, who travels from each and how far its
+// driver has got, and the shift's announcements. Its owner, its driver and the owner
+// of its vehicle may read it, and its passengers, who see the others' names but not
+// their numbers. A day the scheduler has not reached yet is written on the spot, the
+// same as marking attendance for it would.
+func tripView(orgCtx *gin.Context, userId, shiftId, date string, asPassenger bool) (resp TripDetailResponse, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	occurrence, found, err := getOccurrence(db, shiftId, date)
+	if err != nil {
+		return
+	}
+
+	if !found && date >= database.BusinessToday() {
+		if err = database.MaterializeOccurrences(db, date, date, shiftId); err != nil {
+			return
+		}
+
+		if occurrence, found, err = getOccurrence(db, shiftId, date); err != nil {
+			return
+		}
+	}
+
+	if !found {
+		err = utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, date))
+		return
+	}
+
+	passengerId := ""
+	if asPassenger {
+		passengerId = userId
+	} else {
+		allowed, e := mayReadTrip(db, userId, occurrence)
+		if e != nil {
+			err = e
+			return
+		}
+
+		if !allowed {
+			err = utils.Refuse(constants.Operation_Not_Permitted)
+			return
+		}
+	}
+
+	var summary postgress.ShiftTripDetails
+	if e := selectTrips(tripQuery(db, passengerId), passengerId).
+		Where("shift_occurrences.id = ?", occurrence.ID).
+		Take(&summary).Error; e != nil {
+		if isNotFound(e) {
+			err = utils.Refuse(constants.Not_Shift_Passenger)
+			return
+		}
+		err = e
+		return
+	}
+
+	attendance, err := getOccurrenceAttendance(db, occurrence.ID)
+	if err != nil {
+		return
+	}
+
+	var stops []postgress.ShiftOccurrenceStop
+	if err = db.Where("occurrence_id = ?", occurrence.ID).Order("sequence ASC").Find(&stops).Error; err != nil {
+		return
+	}
+
+	announcements, totalAnnouncements, err := getAnnouncements(db, occurrence.ShiftID, 1)
+	if err != nil {
+		return
+	}
+
+	resp = tripDetailResp(summary, attendance, stops, announcements, totalAnnouncements, userId, asPassenger)
+
+	return
+}
+
+// loadTripAudience reads who travels on a trip, in the order of their stops, and who
+// owns its service: everything the notifications about it need.
+func loadTripAudience(tx *gorm.DB, change *tripChange) error {
+	change.Route = parseRoute(change.Occurrence.Route)
+
+	if err := tx.Where("occurrence_id = ?", change.Occurrence.ID).
+		Where("status = ?", constants.Attendance_Present).
+		Order("location_sequence ASC").
+		Find(&change.Travelling).Error; err != nil {
+		return err
+	}
+
+	ownerId, err := getServiceOwner(tx, change.Occurrence.ServiceID)
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	change.OwnerId = ownerId
+
+	return nil
+}
+
+// startTrip puts the shift's trip that is due under way. A trip is due from an hour
+// before its start time until the scheduler closes it, two hours after its end, which
+// can make it tomorrow's just before midnight. Only the driver of that trip starts it,
+// and a driver, a vehicle and a shift are only ever on one trip at a time.
+func startTrip(orgCtx *gin.Context, sessionId, driverId string, request StartTripRequest) (change tripChange, err error) {
+	logger.LogInfo("Request received in startTrip", sessionId)
 
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// shared with the owner editing or deleting the shift, which take it for
+		// update: the trip starts either before the change, which then leaves it
+		// alone as a trip under way, or after it, as the change left it
 		var shift postgress.Shift
-		if e := tx.Where("id = ?", request.ShiftId).Where("status = ?", constants.Shift_Status_Active).First(&shift).Error; e != nil {
+		if e := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("id = ?", request.ShiftId).
+			Where("status = ?", constants.Shift_Status_Active).
+			First(&shift).Error; e != nil {
 			if isNotFound(e) {
 				return utils.Refuse(constants.Shift_Not_Found)
 			}
 			return e
 		}
 
-		if shift.DriverID != driverId {
-			return utils.Refuse(constants.Not_Shift_Driver)
-		}
+		now := database.BusinessNow()
+		today := now.Format(constants.Date_Layout)
 
-		today := database.BusinessToday()
-		if !database.OccursOn(windowOf(shift), today) {
-			return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, today))
-		}
-
-		if e := database.MaterializeOccurrences(tx, today, today, shift.ID); e != nil {
+		if e := database.MaterializeOccurrences(tx, today, database.AddDays(today, 1), shift.ID); e != nil {
 			return e
 		}
 
-		if e := tx.Where("shift_id = ?", shift.ID).Where("occurrence_date = ?", today).First(&result.Occurrence).Error; e != nil {
+		if e := database.LockShiftResources(tx, []string{driverId}, []string{shift.VehicleID}, nil); e != nil {
+			return e
+		}
+
+		latest := now.Add(time.Duration(constants.Trip_Start_Early_Minutes) * time.Minute).Format(constants.Minute_Datetime_Layout)
+		closed := now.Add(-time.Duration(constants.Trip_Close_Grace_Minutes) * time.Minute).Format(constants.Minute_Datetime_Layout)
+
+		if e := forUpdate(tx).
+			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Occurrence_Status_Scheduled).
+			Where("starts_at <= ?", latest).
+			Where("ends_at > ?", closed).
+			Order("starts_at ASC").
+			First(&change.Occurrence).Error; e != nil {
 			if isNotFound(e) {
-				return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, today))
+				return whyNoTripDue(tx, shift.ID, latest)
 			}
 			return e
 		}
 
-		if e := tx.Model(&postgress.ShiftAttendance{}).
-			Where("occurrence_id = ?", result.Occurrence.ID).
-			Where("status = ?", constants.Attendance_Present).
-			Pluck("passenger_id", &result.Recipients).Error; e != nil {
+		if change.Occurrence.DriverID != driverId {
+			return utils.Refuse(constants.Not_Shift_Driver)
+		}
+
+		var busy postgress.ShiftOccurrence
+		e := tx.Where("status = ?", constants.Occurrence_Status_In_Transit).
+			Where("(driver_id = ? OR vehicle_id = ? OR shift_id = ?)", driverId, change.Occurrence.VehicleID, shift.ID).
+			First(&busy).Error
+		if e == nil {
+			if busy.DriverID == driverId {
+				return utils.Refuse(fmt.Sprintf(constants.Trip_Driver_Busy, displayName(busy.ShiftName)))
+			}
+			return utils.Refuse(fmt.Sprintf(constants.Trip_Vehicle_Busy, busy.VehicleNumber, displayName(busy.ShiftName)))
+		}
+		if !isNotFound(e) {
 			return e
 		}
 
-		result.Update = postgress.ShiftDriverUpdate{
-			ID:           database.GenerateUUID(),
-			ShiftID:      shift.ID,
-			OccurrenceID: result.Occurrence.ID,
-			DriverID:     driverId,
-			Message:      request.Message,
-			Location:     request.Location,
-			Lat:          request.Lat,
-			Lng:          request.Lng,
-			Recipients:   len(result.Recipients),
+		started := time.Now()
+		if e = tx.Model(&postgress.ShiftOccurrence{}).Where("id = ?", change.Occurrence.ID).Updates(map[string]interface{}{
+			"status":     constants.Occurrence_Status_In_Transit,
+			"started_at": &started,
+			"updated_at": started,
+		}).Error; e != nil {
+			return e
 		}
 
-		return tx.Create(&result.Update).Error
+		change.Occurrence.Status = constants.Occurrence_Status_In_Transit
+		change.Occurrence.StartedAt = &started
+		change.At = started
+
+		return loadTripAudience(tx, &change)
 	})
 
-	logger.LogInfo("Response returned from sendDriverUpdate", sessionId)
+	logger.LogInfo("Response returned from startTrip", sessionId)
+
+	return
+}
+
+// whyNoTripDue says why a shift has no trip to start: today's trip is already under
+// way, finished or closed as missed, or the next one is not due yet.
+func whyNoTripDue(tx *gorm.DB, shiftId, latest string) error {
+	today := database.BusinessToday()
+
+	var last postgress.ShiftOccurrence
+	err := tx.Where("shift_id = ?", shiftId).Where("starts_at <= ?", latest).Order("starts_at DESC").First(&last).Error
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+
+	if err == nil && last.OccurrenceDate >= today {
+		switch last.Status {
+		case constants.Occurrence_Status_In_Transit:
+			return utils.Refuse(constants.Trip_In_Transit)
+		case constants.Occurrence_Status_Completed:
+			return utils.Refuse(constants.Trip_Completed)
+		default:
+			return utils.Refuse(constants.Trip_Missed)
+		}
+	}
+
+	var next postgress.ShiftOccurrence
+	if err = tx.Where("shift_id = ?", shiftId).
+		Where("status = ?", constants.Occurrence_Status_Scheduled).
+		Where("starts_at > ?", latest).
+		Order("starts_at ASC").
+		First(&next).Error; err != nil {
+		if isNotFound(err) {
+			return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, today))
+		}
+		return err
+	}
+
+	from := next.StartsAt
+	if startsAt, e := time.ParseInLocation(constants.Minute_Datetime_Layout, next.StartsAt, constants.Business_Location); e == nil {
+		opens := startsAt.Add(-time.Duration(constants.Trip_Start_Early_Minutes) * time.Minute)
+
+		from = opens.Format(constants.Clock_Layout)
+		if day := opens.Format(constants.Date_Layout); day != today {
+			from = database.WeekdayDate(day) + " " + from
+		}
+	}
+
+	return utils.Refuse(fmt.Sprintf(constants.Trip_Too_Early, from))
+}
+
+// whyNotUnderWay says why a stop cannot be marked on a shift with no trip under way:
+// today's trip has not been started, or is already finished or closed as missed.
+func whyNotUnderWay(tx *gorm.DB, shiftId string) error {
+	var trip postgress.ShiftOccurrence
+	err := tx.Where("shift_id = ?", shiftId).Where("occurrence_date = ?", database.BusinessToday()).First(&trip).Error
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+
+	switch trip.Status {
+	case constants.Occurrence_Status_Completed:
+		return utils.Refuse(constants.Trip_Completed)
+	case constants.Occurrence_Status_Missed:
+		return utils.Refuse(constants.Trip_Missed)
+	default:
+		return utils.Refuse(constants.Trip_Not_Started)
+	}
+}
+
+// reachStop marks a stop of the trip under way reached. A trip only moves forward, in
+// the order of its route: a stop nobody travels from that day may be gone past, and is
+// kept as skipped, but a stop somebody is waiting at has to be reached before any stop
+// after it. Reaching the last stop completes the trip.
+func reachStop(orgCtx *gin.Context, sessionId, driverId string, request ReachStopRequest) (change tripChange, err error) {
+	logger.LogInfo("Request received in reachStop", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := forUpdate(tx).
+			Where("shift_id = ?", request.ShiftId).
+			Where("status = ?", constants.Occurrence_Status_In_Transit).
+			First(&change.Occurrence).Error; e != nil {
+			if isNotFound(e) {
+				return whyNotUnderWay(tx, request.ShiftId)
+			}
+			return e
+		}
+
+		if change.Occurrence.DriverID != driverId {
+			return utils.Refuse(constants.Not_Shift_Driver)
+		}
+
+		if e := loadTripAudience(tx, &change); e != nil {
+			return e
+		}
+
+		stops := len(change.Route)
+		if request.Sequence > stops {
+			return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("sequence, the route has %d stop(s)", stops)))
+		}
+
+		if request.Sequence <= change.Occurrence.ReachedSequence {
+			return utils.Refuse(fmt.Sprintf(constants.Stop_Already_Passed, request.Sequence))
+		}
+
+		waiting := map[int]int{}
+		for _, passenger := range change.Travelling {
+			waiting[passenger.LocationSequence]++
+		}
+
+		now := time.Now()
+		rows := make([]postgress.ShiftOccurrenceStop, 0, request.Sequence-change.Occurrence.ReachedSequence)
+
+		for sequence := change.Occurrence.ReachedSequence + 1; sequence <= request.Sequence; sequence++ {
+			stop := stopAt(change.Route, sequence)
+
+			status := constants.Stop_Status_Reached
+			if sequence < request.Sequence {
+				if waiting[sequence] > 0 {
+					return utils.Refuse(fmt.Sprintf(constants.Stop_Has_Passengers, sequence, stop.Location, waiting[sequence]))
+				}
+				status = constants.Stop_Status_Skipped
+			}
+
+			rows = append(rows, postgress.ShiftOccurrenceStop{
+				ID:           database.GenerateUUID(),
+				OccurrenceID: change.Occurrence.ID,
+				ShiftID:      change.Occurrence.ShiftID,
+				Sequence:     sequence,
+				Location:     stop.Location,
+				Status:       status,
+				ReachedAt:    now,
+			})
+		}
+
+		if e := tx.Create(&rows).Error; e != nil {
+			return e
+		}
+
+		updates := map[string]interface{}{
+			"reached_sequence": request.Sequence,
+			"updated_at":       now,
+		}
+
+		change.Reached = request.Sequence
+		change.Completed = request.Sequence == stops
+		change.At = now
+		change.Occurrence.ReachedSequence = request.Sequence
+
+		if change.Completed {
+			updates["status"] = constants.Occurrence_Status_Completed
+			updates["completed_at"] = &now
+			change.Occurrence.Status = constants.Occurrence_Status_Completed
+			change.Occurrence.CompletedAt = &now
+		}
+
+		return tx.Model(&postgress.ShiftOccurrence{}).Where("id = ?", change.Occurrence.ID).Updates(updates).Error
+	})
+
+	logger.LogInfo("Response returned from reachStop", sessionId)
+
+	return
+}
+
+// createAnnouncement keeps what the owner or the driver of a shift tells everybody on
+// it, and works out who hears it: every passenger on the shift, and the driver when
+// the owner speaks or the owner when the driver does, unless they are one person.
+func createAnnouncement(orgCtx *gin.Context, sessionId, userId string, request AnnouncementRequest) (result announcementResult, err error) {
+	logger.LogInfo("Request received in createAnnouncement", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var shift postgress.Shift
+		if e := tx.Where("id = ?", request.ShiftId).First(&shift).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Shift_Not_Found)
+			}
+			return e
+		}
+
+		var service postgress.PickDropService
+		if e := tx.Where("id = ?", shift.ServiceID).First(&service).Error; e != nil {
+			return e
+		}
+
+		role, other := constants.Service_Role_Owner, shift.DriverID
+		switch userId {
+		case service.OwnerDriverID:
+		case shift.DriverID:
+			role, other = constants.Service_Role_Driver, service.OwnerDriverID
+		default:
+			return utils.Refuse(constants.Not_Shift_Announcer)
+		}
+
+		if shift.Status != constants.Shift_Status_Active {
+			return utils.Refuse(fmt.Sprintf(constants.Shift_Not_Active, shift.Status))
+		}
+
+		var passengerIds []string
+		if e := tx.Model(&postgress.ShiftPassenger{}).
+			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Shift_Passenger_Active).
+			Pluck("passenger_id", &passengerIds).Error; e != nil {
+			return e
+		}
+
+		author, e := readAccount(tx, userId, constants.Role_Driver)
+		if e != nil {
+			return e
+		}
+
+		name := displayName(shift.Name)
+		message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_ANNOUNCEMENT_DRIVER, author.Name, name, request.Message)
+		if role == constants.Service_Role_Owner {
+			message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_ANNOUNCEMENT_OWNER, author.Name, service.Name, name, request.Message)
+		}
+
+		for _, passengerId := range passengerIds {
+			result.Recipients = append(result.Recipients, passengerNotice(passengerId,
+				constants.NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT, constants.NOTIFICATION_TITLE_SHIFT_ANNOUNCEMENT, message))
+		}
+
+		if !utils.IsStringEmpty(other) && other != userId {
+			result.Recipients = append(result.Recipients, driverNotice(other,
+				constants.NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT, constants.NOTIFICATION_TITLE_SHIFT_ANNOUNCEMENT, message))
+		}
+
+		result.Announcement = postgress.ShiftAnnouncement{
+			ID:         database.GenerateUUID(),
+			ShiftID:    shift.ID,
+			ServiceID:  shift.ServiceID,
+			AuthorID:   userId,
+			AuthorRole: role,
+			Message:    request.Message,
+			Recipients: len(result.Recipients),
+		}
+
+		return tx.Create(&result.Announcement).Error
+	})
+
+	logger.LogInfo("Response returned from createAnnouncement", sessionId)
+
+	return
+}
+
+// getAnnouncements pages through what was announced on a shift, newest first.
+func getAnnouncements(db *gorm.DB, shiftId string, page int) (announcements []postgress.ShiftAnnouncementDetails, totalRows int64, err error) {
+	limit, offset := pageBounds(page)
+
+	query := db.Table("shift_announcements").Where("shift_announcements.shift_id = ?", shiftId)
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Select(`
+			shift_announcements.id,
+			shift_announcements.shift_id,
+			shift_announcements.message,
+			shift_announcements.author_id,
+			COALESCE(authors.name, del_authors.name, '') AS author_name,
+			shift_announcements.author_role,
+			shift_announcements.created_at
+		`).
+		Joins("LEFT JOIN users AS authors ON authors.id = shift_announcements.author_id").
+		Joins("LEFT JOIN del_users AS del_authors ON del_authors.id = shift_announcements.author_id").
+		Order("shift_announcements.created_at DESC, shift_announcements.id DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&announcements).Error
 
 	return
 }
@@ -2093,55 +2506,10 @@ func deleteShiftRequest(orgCtx *gin.Context, sessionId, passengerId, requestId s
 	return
 }
 
-// getTravelHistory lists the trips a passenger was on, newest first, read entirely from
-// the frozen occurrences so it stays true after the shift changes or is deleted.
-func getTravelHistory(orgCtx *gin.Context, passengerId string, page int) (trips []postgress.TravelHistoryDetails, totalRows int64, err error) {
-	limit, offset := pageBounds(page)
-
-	ctx, cancel := withTimeout(orgCtx)
-	defer cancel()
-
-	query := database.DatabaseConn.Postgres.WithContext(ctx).
-		Table("shift_attendances").
-		Joins("JOIN shift_occurrences ON shift_occurrences.id = shift_attendances.occurrence_id").
-		Where("shift_attendances.passenger_id = ?", passengerId).
-		Where("shift_occurrences.starts_at <= ?", database.BusinessNowMinute())
-
-	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
-		return
-	}
-
-	err = query.Select(`
-			shift_occurrences.id AS occurrence_id,
-			shift_occurrences.shift_id,
-			shift_occurrences.shift_name,
-			shift_occurrences.service_name,
-			shift_occurrences.occurrence_date,
-			shift_occurrences.start_time,
-			shift_occurrences.end_time,
-			shift_occurrences.driver_name,
-			shift_occurrences.driver_mobile,
-			shift_occurrences.vehicle_number,
-			shift_occurrences.route,
-			shift_attendances.location_sequence,
-			shift_attendances.location,
-			shift_attendances.location_time,
-			shift_attendances.status,
-			COALESCE(driver_ratings.rating, 0) AS my_rating
-		`).
-		Joins(`LEFT JOIN driver_ratings ON driver_ratings.trip_id = shift_occurrences.id
-			AND driver_ratings.source = ? AND driver_ratings.passenger_id = shift_attendances.passenger_id`, constants.Rating_Source_Shift).
-		Order("shift_occurrences.starts_at DESC").
-		Limit(limit).
-		Offset(offset).
-		Find(&trips).Error
-
-	return
-}
-
 // checkTripRateable returns the occurrence of the shift on that date when the passenger
-// was on it and travelled, and it has started, and refuses otherwise. The occurrence
-// is read rather than the shift, so a trip stays rateable after its shift is deleted.
+// was on it and travelled, and it has started, by its driver or by the clock, and
+// refuses otherwise. The occurrence is read rather than the shift, so a trip stays
+// rateable after its shift is deleted.
 func checkTripRateable(orgCtx *gin.Context, passengerId, shiftId, date string) (occurrence postgress.ShiftOccurrence, err error) {
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
@@ -2155,7 +2523,7 @@ func checkTripRateable(orgCtx *gin.Context, passengerId, shiftId, date string) (
 		return
 	}
 
-	if occurrence.StartsAt > database.BusinessNowMinute() {
+	if occurrence.Status == constants.Occurrence_Status_Scheduled && occurrence.StartsAt > database.BusinessNowMinute() {
 		return occurrence, utils.Refuse(constants.Rating_Trip_Not_Started)
 	}
 
@@ -2332,31 +2700,105 @@ func notifyAttendance(ctx *gin.Context, sessionId string, change attendanceChang
 	sendNotices(ctx, sessionId, data, notices)
 }
 
-func notifyDriverUpdate(ctx *gin.Context, sessionId string, request DriverLocationRequest, result driverUpdateResult) {
-	occurrence := result.Occurrence
+// tripData is what every notification about a trip carries, and the stop it is about.
+func tripData(occurrence postgress.ShiftOccurrence, sequence int) map[string]string {
+	data := shiftData(occurrence.ShiftID, occurrence.ServiceID)
+	data[constants.NOTIFICATION_KEY_OCCURRENCE_DATE] = occurrence.OccurrenceDate
 
-	text := request.Message
-	if !utils.IsStringEmpty(request.Location) {
-		if utils.IsStringEmpty(text) {
-			text = "I am at " + request.Location
-		} else {
-			text += ", at " + request.Location
+	if sequence > 0 {
+		data[constants.NOTIFICATION_KEY_STOP_SEQUENCE] = strconv.Itoa(sequence)
+	}
+
+	return data
+}
+
+// nextStopAfter is the next stop somebody travels from, 0 when nobody is left.
+func nextStopAfter(travelling []postgress.ShiftAttendance, after int) int {
+	next := 0
+	for _, passenger := range travelling {
+		if passenger.LocationSequence > after && (next == 0 || passenger.LocationSequence < next) {
+			next = passenger.LocationSequence
 		}
 	}
 
-	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_DRIVER_UPDATE, occurrence.DriverName, occurrence.ServiceName,
-		occurrence.VehicleNumber, displayName(occurrence.ShiftName), text, database.BusinessNow().Format(constants.Minute_Datetime_Layout))
+	return next
+}
 
-	data := shiftData(occurrence.ShiftID, occurrence.ServiceID)
-	data[constants.NOTIFICATION_KEY_OCCURRENCE_DATE] = occurrence.OccurrenceDate
-	data[constants.NOTIFICATION_KEY_LOCATION] = request.Location
-	data[constants.NOTIFICATION_KEY_LAT] = fmt.Sprintf("%f", request.Lat)
-	data[constants.NOTIFICATION_KEY_LNG] = fmt.Sprintf("%f", request.Lng)
+func clockOf(at time.Time) string {
+	return at.In(constants.Business_Location).Format(constants.Clock_Layout)
+}
 
-	notices := make([]notice, 0, len(result.Recipients))
-	for _, passengerId := range result.Recipients {
-		notices = append(notices, passengerNotice(passengerId, constants.NOTIFICATION_TYPE_SHIFT_DRIVER_UPDATE, constants.NOTIFICATION_TITLE_SHIFT_DRIVER, message))
+// notifyTripStarted tells everybody travelling that the trip is under way, the ones at
+// the first stop the driver heads for that they are next instead, and the owner.
+func notifyTripStarted(ctx *gin.Context, sessionId string, change tripChange) {
+	occurrence := change.Occurrence
+	name := displayName(occurrence.ShiftName)
+	next := nextStopAfter(change.Travelling, 0)
+
+	var started, coming []notice
+
+	for _, passenger := range change.Travelling {
+		if passenger.LocationSequence == next {
+			coming = append(coming, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_STOP_NEXT, constants.NOTIFICATION_TITLE_SHIFT_STOP_NEXT,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED_NEXT, occurrence.DriverName, name, passenger.Location, occurrence.VehicleNumber)))
+			continue
+		}
+
+		started = append(started, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_TRIP_STARTED, constants.NOTIFICATION_TITLE_SHIFT_TRIP_STARTED,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED, occurrence.DriverName, name, occurrence.VehicleNumber, passenger.Location, passenger.LocationTime)))
 	}
 
-	sendNotices(ctx, sessionId, data, notices)
+	if !utils.IsStringEmpty(change.OwnerId) && change.OwnerId != occurrence.DriverID {
+		started = append(started, driverNotice(change.OwnerId, constants.NOTIFICATION_TYPE_SHIFT_TRIP_STARTED, constants.NOTIFICATION_TITLE_SHIFT_TRIP_STARTED,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_STARTED_OWNER, occurrence.DriverName, name,
+				database.WeekdayDate(occurrence.OccurrenceDate), clockOf(change.At))))
+	}
+
+	sendNotices(ctx, sessionId, tripData(occurrence, 0), started)
+	sendNotices(ctx, sessionId, tripData(occurrence, next), coming)
+}
+
+// notifyStopReached tells the passengers of the stop just reached that the driver is
+// there, the passengers of the next stop somebody travels from that they are next, and
+// the owner once the trip is over.
+func notifyStopReached(ctx *gin.Context, sessionId string, change tripChange) {
+	occurrence := change.Occurrence
+	name := displayName(occurrence.ShiftName)
+	reached := stopAt(change.Route, change.Reached)
+
+	next := 0
+	if !change.Completed {
+		next = nextStopAfter(change.Travelling, change.Reached)
+	}
+
+	var arrived, coming []notice
+
+	for _, passenger := range change.Travelling {
+		switch passenger.LocationSequence {
+		case change.Reached:
+			arrived = append(arrived, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_STOP_REACHED, constants.NOTIFICATION_TITLE_SHIFT_STOP_REACHED,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_STOP_REACHED, occurrence.DriverName, reached.Location, name, occurrence.VehicleNumber)))
+		case next:
+			coming = append(coming, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_STOP_NEXT, constants.NOTIFICATION_TITLE_SHIFT_STOP_NEXT,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_STOP_NEXT, occurrence.DriverName, reached.Location, passenger.Location, name, occurrence.VehicleNumber)))
+		}
+	}
+
+	sendNotices(ctx, sessionId, tripData(occurrence, change.Reached), arrived)
+	sendNotices(ctx, sessionId, tripData(occurrence, next), coming)
+
+	if change.Completed && !utils.IsStringEmpty(change.OwnerId) && change.OwnerId != occurrence.DriverID {
+		sendNotices(ctx, sessionId, tripData(occurrence, 0), []notice{
+			driverNotice(change.OwnerId, constants.NOTIFICATION_TYPE_SHIFT_TRIP_COMPLETED, constants.NOTIFICATION_TITLE_SHIFT_TRIP_COMPLETED,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_TRIP_COMPLETED, occurrence.DriverName, name,
+					database.WeekdayDate(occurrence.OccurrenceDate), clockOf(change.At))),
+		})
+	}
+}
+
+func notifyAnnouncement(ctx *gin.Context, sessionId string, result announcementResult) {
+	data := shiftData(result.Announcement.ShiftID, result.Announcement.ServiceID)
+	data[constants.NOTIFICATION_KEY_ANNOUNCEMENT_ID] = result.Announcement.ID
+
+	sendNotices(ctx, sessionId, data, result.Recipients)
 }
