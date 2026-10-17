@@ -288,7 +288,7 @@ func UpdateDriverStatus(ctx *gin.Context, sessionId, adminId, driverId, status s
 		return
 	}
 
-	notices, err := updateDriverStatus(ctx, sessionId, driverId, status, adminId)
+	notices, onHold, err := updateDriverStatus(ctx, sessionId, driverId, status, adminId)
 	if err != nil {
 		logger.LogError(sessionId, "failed to update the driver error: "+err.Error())
 		err = fmt.Errorf(constants.Update_Failed, "driver")
@@ -296,6 +296,7 @@ func UpdateDriverStatus(ctx *gin.Context, sessionId, adminId, driverId, status s
 	}
 
 	utils.SendOwnerNotices(ctx, sessionId, notices)
+	utils.NotifyRidesOnHold(ctx, sessionId, onHold)
 
 	logger.LogInfo("Response returned from UpdateDriverStatus", sessionId)
 

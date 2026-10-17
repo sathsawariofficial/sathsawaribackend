@@ -110,7 +110,7 @@ func getAllRides(orgCtx *gin.Context, page int) (rides []postgress.RideDetails, 
 		return
 	}
 
-	err = query.Order("created_at desc").Limit(pageSize).Offset(offset).Find(&rides).Error
+	err = query.Order("rides.created_at desc, rides.id").Limit(pageSize).Offset(offset).Find(&rides).Error
 
 	return
 }
@@ -146,7 +146,7 @@ func getAllVehicles(orgCtx *gin.Context, page int) (vehicles []postgress.Vehicle
 	}
 
 	err = query.
-		Order("created_at desc").
+		Order("vehicles.created_at desc, vehicles.id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&vehicles).Error
@@ -182,7 +182,7 @@ func getAllDriversWithVehicles(orgCtx *gin.Context, page int) (drivers []AdminDr
 	err = database.UserAccountQuery(db, constants.Role_Driver).
 		Where("users.status = ?", constants.Status_Active).
 		Where("user_roles.status = ?", constants.Status_Active).
-		Order("users.created_at DESC").
+		Order("users.created_at DESC, users.id").
 		Limit(pageSize).
 		Offset(offset).
 		Scan(&accounts).Error
@@ -308,7 +308,7 @@ func getApprochRequests(orgCtx *gin.Context, sessionId, approchType string, page
 
 	// Step 2: Fetch paginated data
 	query := baseQuery.
-		Order("created_at DESC").
+		Order("created_at DESC, id").
 		Limit(pageSize).
 		Offset(offset)
 
@@ -427,7 +427,7 @@ func getAllPassengers(orgCtx *gin.Context, sessionId, search, status string, pag
 	}
 
 	err = query.
-		Order("users.created_at DESC").
+		Order("users.created_at DESC, users.id").
 		Limit(pageSize).
 		Offset(offset).
 		Scan(&passengers).Error
@@ -475,12 +475,19 @@ func updatePassengerStatus(orgCtx *gin.Context, sessionId, passengerId, status, 
 // updateDriverStatus switches a driver's role. A suspended driver's shifts are left as
 // they are, with nobody able to drive them, so every owner whose shift they drive is
 // told to assign somebody else; the shift reads driverSuspended until they do.
-func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, updatedBy string) (notices []database.OwnerNotice, err error) {
+func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, updatedBy string) (notices []database.OwnerNotice, onHold []database.RideOnHold, err error) {
 	logger.LogInfo("Request received in updateDriverStatus", sessionId)
 
 	err = withRoleStatus(orgCtx, driverId, constants.Role_Driver, status, updatedBy, func(tx *gorm.DB) error {
 		if status != constants.Status_InActive {
 			return nil
+		}
+
+		// the driver's rides drop out of sight while they cannot drive, and the riders
+		// already holding seats on them are told
+		var e error
+		if onHold, e = database.RidesOnHold(tx, driverId); e != nil {
+			return e
 		}
 
 		var shiftIds []string
@@ -490,7 +497,6 @@ func updateDriverStatus(orgCtx *gin.Context, sessionId, driverId, status, update
 			return e
 		}
 
-		var e error
 		notices, e = database.ShiftOwnerNotices(tx, shiftIds, driverId, constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED,
 			constants.NOTIFICATION_TITLE_SHIFT_ASSIGNED, constants.NOTIFICATION_MESSAGE_SHIFT_DRIVER_SUSPENDED)
 		return e
@@ -579,7 +585,7 @@ func getAllPickDropServices(orgCtx *gin.Context, search, status string, page int
 		constants.Membership_Status_Approved,
 		constants.Shift_Status_Active,
 	).
-		Order("pick_drop_services.created_at DESC").
+		Order("pick_drop_services.created_at DESC, pick_drop_services.id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&services).Error
@@ -747,7 +753,7 @@ func listShiftsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page int) (sh
 	}
 
 	err = query.Select(shiftAdminColumns).
-		Order("shifts.start_time ASC, shifts.created_at DESC").
+		Order("shifts.start_time ASC, shifts.created_at DESC, shifts.id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&shifts).Error
@@ -807,7 +813,7 @@ func listShiftRequestsAdmin(orgCtx *gin.Context, filter adminShiftFilter, page i
 			shift_requests.end_time,
 			shift_requests.created_at
 		`).
-		Order("shift_requests.created_at DESC").
+		Order("shift_requests.created_at DESC, shift_requests.id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&requests).Error
@@ -861,7 +867,7 @@ func listAdvertisementsAdmin(orgCtx *gin.Context, search string, page int) (ads 
 				  AND pick_drop_vehicles.status = ?) AS vehicle_count,
 			pick_drop_advertisements.created_at
 		`, constants.Status_Active, constants.Membership_Status_Approved).
-		Order("pick_drop_advertisements.created_at DESC").
+		Order("pick_drop_advertisements.created_at DESC, pick_drop_advertisements.id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&ads).Error

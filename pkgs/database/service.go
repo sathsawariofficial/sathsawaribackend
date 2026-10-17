@@ -464,6 +464,62 @@ func checkDriverPickDropTies(ctx context.Context, driverId string) error {
 	return nil
 }
 
+// DriveableRide is the condition a ride's driver has to meet for the ride to be seen
+// and booked: their driver role and their account are both active. A suspended driver,
+// or one who switched driving off, keeps their rides, and they come back with the role.
+func DriveableRide(driverColumn string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM user_roles AS ride_driver_roles
+		JOIN users AS ride_driver_accounts ON ride_driver_accounts.id = ride_driver_roles.user_id
+		WHERE ride_driver_roles.user_id = %s AND ride_driver_roles.role = '%s' AND ride_driver_roles.status = '%s'
+		AND ride_driver_accounts.status = '%s')`, driverColumn, constants.Role_Driver, constants.Status_Active, constants.Status_Active)
+}
+
+// RefuseBookedRides turns down a deletion while a ride still to come or under way that
+// it would take with it has seats booked, the same rule as cancelling that one ride.
+// The rides are locked first so a booking cannot land between the check and the
+// delete. column is the rides column the deletion is keyed on, never client input.
+func RefuseBookedRides(tx *gorm.DB, column, id, subject string) error {
+	var rides []postgress.Ride
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(column+" = ?", id).
+		Where("is_active = ?", true).
+		Find(&rides).Error; err != nil {
+		return err
+	}
+
+	booked := 0
+	for _, ride := range rides {
+		if ride.SeatsTaken > 0 {
+			booked++
+		}
+	}
+
+	if booked > 0 {
+		return constants.Refuse(fmt.Sprintf(constants.Rides_Have_Bookings, subject, booked))
+	}
+
+	return nil
+}
+
+// RidesOnHold reads the riders with an account holding seats on a driver's rides still
+// to come or under way, to be told the ride is on hold once the driver's role is
+// switched off. A rider who booked by number alone has no app to hear it on.
+func RidesOnHold(tx *gorm.DB, driverId string) (rides []RideOnHold, err error) {
+	err = tx.Table("ride_bookings").
+		Select("DISTINCT riders.id AS user_id, rides.id AS ride_id, rides.start_location, rides.end_location, rides.start_datetime").
+		Joins("JOIN rides ON rides.id = ride_bookings.ride_id").
+		Joins("JOIN users AS riders ON riders.mobile = ride_bookings.mobile_number").
+		Joins("JOIN user_roles AS rider_roles ON rider_roles.user_id = riders.id AND rider_roles.role = ? AND rider_roles.status = ?",
+			constants.Role_Passenger, constants.Status_Active).
+		Where("rides.driver_id = ?", driverId).
+		Where("rides.is_active = ?", true).
+		Where("riders.status = ?", constants.Status_Active).
+		Where("riders.id <> rides.driver_id").
+		Scan(&rides).Error
+
+	return
+}
+
 // DeleteDriver gives up the driver role and everything that hung off it: the
 // templates, the rides, the vehicles and the Pick & Drop ties. It does not
 // necessarily delete the person. Somebody who also rides as a passenger keeps their
@@ -487,6 +543,13 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.UserAccount, updateById 
 	tx := DatabaseConn.Postgres.WithContext(ctx).Begin()
 	if tx.Error != nil {
 		return false, tx.Error
+	}
+
+	// riders holding seats would lose them without a word, so the driver goes once
+	// those rides are unbooked or over
+	if err = RefuseBookedRides(tx, "driver_id", driver.ID, "This driver has"); err != nil {
+		tx.Rollback()
+		return
 	}
 
 	////////// DELETE TEMPLATES //////////

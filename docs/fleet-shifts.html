@@ -698,17 +698,19 @@
           <tr><td>A shift has to run</td><td>None of its days falls between its start and end date, so it would never have a trip.</td></tr>
           <tr><td>A route goes somewhere</td><td>Two stops in a row at the same place, in a shift, an advertisement or a shift request. A loop back to the start through other stops is fine.</td></tr>
           <tr><td>Route edits keep passengers' places</td><td>A new route no longer visits a place somebody boards at. Otherwise every passenger follows their place to its new stop number, on the shift and on every trip still to come.</td></tr>
-          <tr><td>Ownership of rides</td><td>A ride on another driver's vehicle, a ride updated by a driver who does not own it, a ride that has already ended switched back on.</td></tr>
+          <tr><td>Ownership of rides</td><td>A ride on another driver's vehicle, a ride updated by a driver who does not own it, a ride that has already ended switched back on, a ride template deleted by a driver who did not make it.</td></tr>
           <tr><td>Suspended passengers</td><td>A suspended passenger logs in, keeps using a session they already held, or is put on a shift. Suspending them (or their switching riding off) takes them off every active shift; their memberships stay so an owner can seat them again once restored.</td></tr>
           <tr><td>Attendance</td><td>A date the shift does not run, a trip that has started, by the clock or by its driver, a date more than 90 days ahead, a passenger who is not on the shift.</td></tr>
           <tr><td>Shift requests</td><td>A passenger already keeps five open.</td></tr>
-          <tr><td>Ride bookings</td><td>Another driver reads a ride's bookings (the ride is not found for them), or a number that already holds a booking on the ride books it again.</td></tr>
+          <tr><td>Ride bookings</td><td>Another driver reads a ride's bookings (the ride is not found for them), a number that already holds a booking on the ride books it again, or the ride's driver cannot drive (suspended or switched driving off): the ride is not found in search or by its link and cannot be booked until they drive again. A ride with seats booked is never cancelled, and a cancel racing a booking waits for it.</td></tr>
           <tr><td>Accounts</td><td>A wrong password for an account still waiting on its code (nothing is texted), a session held from before a password change or reset. Forgot password answers the same for a number nobody has, and a resend issues a fresh code whenever something still waits on one, even after the last expired.</td></tr>
           <tr><td>Trip tracking</td><td>Anybody but that day's driver starts a trip or marks a stop. A trip started more than an hour before its time, after it was closed, or twice. A second trip while the driver, the vehicle or the shift is still on one. A stop marked twice, a stop not on the route, or a stop somebody travels from gone past.</td></tr>
           <tr><td>Announcements</td><td>From anybody but the owner or the shift's driver, empty, over 500 characters, carrying markup, or on a shift that is no longer active. Only the shift's people read them.</td></tr>
           <tr><td>Leaving</td><td>An owner leaves, a driver leaves while they or a vehicle they brought are on an active shift. A passenger leaving is taken off the shifts instead.</td></tr>
           <tr><td>Disabling</td><td>The service still has active shifts.</td></tr>
-          <tr><td>Deleting accounts</td><td>A driver who owns a service or drives an active shift.</td></tr>
+          <tr><td>Deleting accounts</td><td>A driver who owns a service, drives an active shift, or has seats booked on a ride still to come.</td></tr>
+          <tr><td>Retiring a vehicle</td><td>It is on an active shift, or one of its rides still to come has seats booked.</td></tr>
+          <tr><td>Deleting a shift</td><td>One of its trips is under way.</td></tr>
           <tr><td>Sub accounts</td><td>A standard account makes one, a parent makes an eleventh, a name repeats one the parent already has (ignoring case and spaces), a parent turns the type off while any is left, or a request names a sub account that is not the caller's, is deleted, or is sent by a caller that is not a parent (403).</td></tr>
         </tbody>
       </table>
@@ -723,7 +725,7 @@
       <p>On every tick the worker writes the trips of the day before through a week ahead, in one statement for every shift, and never for a time before the shift existed. Looking a later day up, or marking absent for it, writes that trip on the spot, up to 90 days out. Each occurrence freezes the driver, vehicle, names and route of that day, which is why travel history still reads true after the shift is edited or deleted, the passenger leaves, or the account is removed.</p>
       <p>Attendance is one row per trip and passenger, present unless they mark themselves absent. Who was on a trip is worked out from when each passenger was added to and removed from the shift, so a replacement passenger never inherits a trip made before them, and a removed passenger's row is kept rather than reused.</p>
       <p>The driver moves the trip along. They start it, from an hour before its start time: everybody travelling hears it has started, the passengers of the first stop somebody travels from hear the driver is coming to them next, and the owner hears it too. They then mark each stop reached in the order of the route. That stop's passengers hear the driver is there, the next stop somebody travels from hears it is next. A stop nobody travels from that day may be gone past and is kept as skipped, a stop somebody waits at may not. The last stop completes the trip and the owner hears it. A driver, a vehicle and a shift are only ever on one trip at a time, which partial unique indexes hold as well as the check.</p>
-      <p>A trip under way belongs to its driver. Editing the shift, changing its passengers or deleting it rewrites only the trips still to come, so a trip started before its start time keeps its route and its passengers and is finished as it began, and nobody can mark themselves absent from it any more.</p>
+      <p>A trip under way belongs to its driver. Editing the shift or changing its passengers rewrites only the trips still to come, so a trip started before its start time keeps its route and its passengers and is finished as it began, and nobody can mark themselves absent from it any more. The shift itself cannot be deleted until that trip ends.</p>
       <p>Owners read the trips of their service a day at a time, drivers the trips they drive and passengers the trips they are on, each by status: scheduled, in transit, completed or missed.</p>
     </div>
 
@@ -792,6 +794,7 @@
           <tr><td>The service is disabled</td><td>Its drivers and passengers. The owner keeps reading its shift, passenger and trip history, and later services list it under <code>pastServices</code></td></tr>
           <tr><td>An admin suspends a passenger on a shift, or a passenger switches riding off</td><td>The owner of every shift they were taken off</td></tr>
           <tr><td>An admin suspends a driver who drives a shift</td><td>The owner of each such shift, which reads <code>driverSuspended</code> until another driver is assigned</td></tr>
+          <tr><td>An admin suspends a driver, or a driver switches driving off, with seats booked on their rides</td><td>Every rider holding a seat whose booking number has an account: <code>ride_on_hold</code>, "Ride On Hold"</td></tr>
           <tr><td>A shift is created, edited or deleted</td><td>Its driver and passengers (a replaced driver too)</td></tr>
           <tr><td>A vehicle is put on or taken off a shift, or its shift is edited or cancelled</td><td>The driver who brought the vehicle, unless they drive it themselves</td></tr>
           <tr><td>Passengers added, moved or removed</td><td>Those passengers and the driver</td></tr>

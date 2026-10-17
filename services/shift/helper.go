@@ -1176,6 +1176,19 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 			return e
 		}
 
+		// its riders are on the road, a shift is only deleted once that trip ends. The
+		// shift row is held, and starting a trip takes it too, so none can start meanwhile
+		var underWay int64
+		if e = tx.Model(&postgress.ShiftOccurrence{}).
+			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Occurrence_Status_In_Transit).
+			Count(&underWay).Error; e != nil {
+			return e
+		}
+		if underWay > 0 {
+			return utils.Refuse(constants.Shift_Trip_Under_Way)
+		}
+
 		var locations []postgress.ShiftLocation
 		if e = tx.Where("shift_id = ?", shift.ID).Order("sequence ASC").Find(&locations).Error; e != nil {
 			return e
@@ -1439,7 +1452,7 @@ func listShifts(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, filter shift
 	}
 
 	err = query.Select(shiftColumns).
-		Order("shifts.start_time ASC, shifts.created_at DESC").
+		Order("shifts.start_time ASC, shifts.created_at DESC, shifts.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&shifts).Error
@@ -2460,7 +2473,7 @@ func getShiftRequests(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, filter
 			shift_requests.end_time,
 			shift_requests.created_at
 		`).
-		Order("shift_requests.created_at DESC").
+		Order("shift_requests.created_at DESC, shift_requests.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&requests).Error; err != nil {

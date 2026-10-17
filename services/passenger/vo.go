@@ -18,7 +18,7 @@ func bookSeatResponse(msg, uuid string) utils.APIResponse {
 	}
 }
 
-func filteredRideRequestsResp(requests []postgress.RideRequest, totalRows int) utils.APIResponse {
+func filteredRideRequestsResp(requests []postgress.RideRequest, totalPages int) utils.APIResponse {
 	var rideRequests []RideRequestDetails
 	for _, request := range requests {
 		openUrl := utils.CreateOpenRideLink(constants.LIKE_TYPE_RIDE_REQUEST_URL, utils.GenerateShortCode(request.ID))
@@ -40,7 +40,7 @@ func filteredRideRequestsResp(requests []postgress.RideRequest, totalRows int) u
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: RidesRequestsDetailsResponse{
-			TotalPages: utils.CalculatePagesize(int64(totalRows)),
+			TotalPages: totalPages, // already a page count, see getFilterAndPaginateRideRequests
 			Rides:      rideRequests,
 		},
 	}

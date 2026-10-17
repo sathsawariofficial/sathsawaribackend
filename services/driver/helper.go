@@ -223,6 +223,14 @@ func updateVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request 
 			return err
 		}
 
+		// retiring it would delete its rides, and riders holding seats on one would lose
+		// them without a word
+		if err := database.RefuseBookedRides(tx, "vehicle_id", request.VehicleId, "This vehicle has"); err != nil {
+			tx.Rollback()
+			logger.LogError(sessionId, err)
+			return utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "vehicle"))
+		}
+
 		// the service it was offered to stops counting on it
 		if err := database.EndOpenMemberships(tx, &postgress.PickDropVehicle{}, "vehicle_id", request.VehicleId, driverId); err != nil {
 			tx.Rollback()
@@ -562,7 +570,7 @@ func bookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSeatR
 
 	if result.RowsAffected == 0 {
 		tx.Rollback()
-		return uuid, fmt.Errorf("ride not found or insufficient seats available")
+		return uuid, constants.Refuse(constants.Ride_Not_Bookable_Driver)
 	}
 
 	if err := database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
@@ -773,7 +781,7 @@ func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings [
 			COALESCE(shift_occurrences.shift_name, rides.start_location || ' to ' || rides.end_location, '') AS trip_name,
 			COALESCE(shift_occurrences.occurrence_date, SUBSTRING(rides.start_datetime FROM 1 FOR 10), '') AS trip_date
 		`).
-		Order("driver_ratings.created_at DESC").
+		Order("driver_ratings.created_at DESC, driver_ratings.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&ratings).Error

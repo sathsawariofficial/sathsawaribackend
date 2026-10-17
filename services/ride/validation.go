@@ -65,6 +65,22 @@ func ValidateRideCreation(sessionId, driverId string, request *RideCreationReque
 	if routePointsLen != 0 && routePointsLen > constants.RoutePoints_Max_Len {
 		return fmt.Errorf("route points should be not be more then %v", constants.RoutePoints_Max_Len)
 	}
+	for _, point := range request.RoutePoints {
+		if len(point) > constants.General_Max_Len {
+			return fmt.Errorf("length of each route point should be at most %v characters", constants.General_Max_Len)
+		}
+		if err := utils.RefuseMarkup("Route point", point); err != nil {
+			return err
+		}
+	}
+
+	// rides are shown to everybody, on the board and through their links
+	for field, text := range map[string]string{"Start location": request.StartLocation, "End location": request.EndLocation,
+		"Route details": request.RouteDetails} {
+		if err := utils.RefuseMarkup(field, text); err != nil {
+			return err
+		}
+	}
 
 	// ride times are Pakistan wall clock, the worker closes rides and the clash checks
 	// read them the same way, whatever time zone the server runs in

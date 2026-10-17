@@ -201,30 +201,31 @@ func getRideTemplatesResp(sessionId string, templates []postgress.RideTemplate) 
 	var rideTemplates []RideTemplate
 
 	for _, template := range templates {
-		startDate, err := time.ParseInLocation(constants.DateTimeLayout, template.StartDatetime, time.Local)
+		startDate, err := time.ParseInLocation(constants.DateTimeLayout, template.StartDatetime, constants.Business_Location)
 		if err != nil {
 			logger.LogError(sessionId, err)
 			continue
 		}
 
-		endDate, err := time.ParseInLocation(constants.DateTimeLayout, template.EstimatedEndDatetime, time.Local)
+		endDate, err := time.ParseInLocation(constants.DateTimeLayout, template.EstimatedEndDatetime, constants.Business_Location)
 		if err != nil {
 			logger.LogError(sessionId, err)
 			continue
 		}
 
-		now := time.Now()
+		// today is today in Pakistan, where the ride is driven, not on the server
+		now := time.Now().In(constants.Business_Location)
 
 		newStart := time.Date(
 			now.Year(), now.Month(), now.Day(),
 			startDate.Hour(), startDate.Minute(), startDate.Second(), startDate.Nanosecond(),
-			time.Local,
+			constants.Business_Location,
 		)
 
 		newEnd := time.Date(
 			now.Year(), now.Month(), now.Day(),
 			endDate.Hour(), endDate.Minute(), endDate.Second(), endDate.Nanosecond(),
-			time.Local,
+			constants.Business_Location,
 		)
 
 		rideTemplates = append(rideTemplates, RideTemplate{

@@ -85,13 +85,24 @@ func ValidateRideRequest(sessionId string, request RideRequest) error {
 		return fmt.Errorf("length of the route details should be between %v and %v characters", constants.RouteDetails_Min_Len, constants.RouteDetails_Max_Len)
 	}
 
-	// Parse with local timezone (important for consistency)
-	startDate, err := time.ParseInLocation(constants.DateTimeLayout, request.StartDatetime, time.Local)
+	if err := utils.RefuseMarkup("Start location", request.StartLocation); err != nil {
+		return err
+	}
+	if err := utils.RefuseMarkup("End location", request.EndLocation); err != nil {
+		return err
+	}
+	if err := utils.RefuseMarkup("Route details", request.RouteDetails); err != nil {
+		return err
+	}
+
+	// request times are Pakistan wall clock like ride times, whatever time zone the
+	// server runs in (the production image has no zone data, so its local time is UTC)
+	startDate, err := time.ParseInLocation(constants.DateTimeLayout, request.StartDatetime, constants.Business_Location)
 	if err != nil {
 		return fmt.Errorf("invalid start date")
 	}
 
-	endDate, err := time.ParseInLocation(constants.DateTimeLayout, request.EstimatedEndDatetime, time.Local)
+	endDate, err := time.ParseInLocation(constants.DateTimeLayout, request.EstimatedEndDatetime, constants.Business_Location)
 	if err != nil {
 		return fmt.Errorf("invalid estimated end date")
 	}

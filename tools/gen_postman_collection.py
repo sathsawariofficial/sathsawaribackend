@@ -314,8 +314,10 @@ accounts = {"name": "1 · Accounts", "item": (
             body={"vehicleId": "{{vehicle_id}}", "numberOfSeats": 8, "hasAC": True, "hasHeating": False, "pin": "121212"},
             desc=("Every active shift on the vehicle takes the new seat count, and the vehicle cannot drop below "
                   "the passengers an active shift already carries in it. A shift is named after its vehicle, so "
-                  "a new vehicleNumber renames its active shifts and their upcoming trips."),
-            examples=["Grow the vehicle", "Shrink the vehicle under a seated shift (refused)", "Rename the vehicle"]),
+                  "a new vehicleNumber renames its active shifts and their upcoming trips. Retiring it "
+                  "(status inactive) is refused while it is on an active shift or a ride of it has seats booked."),
+            examples=["Grow the vehicle", "Shrink the vehicle under a seated shift (refused)", "Rename the vehicle",
+                      "Driver · Retire a vehicle whose ride has a booked seat (refused)"]),
     ] +
     driver_account("Second Driver", "second driver", "Second Driver", "+923400000002", "flow2", "131313",
                    "driver2_session", "driver2_id", "driver2_otp") + [
@@ -800,9 +802,11 @@ shifts_owner = {"name": "5 · Shifts · Owner", "item": [
 
     req("Delete Shift", "DELETE", "/api/v1/shift", "owner_session",
         query=[q("shift_id", "{{shift_c_id}}")],
-        desc="Archived to del_shifts, deleted, and the driver and passengers are told. Its trips stay as travel history.",
+        desc=("Archived to del_shifts, deleted, and the driver and passengers are told. Its trips stay as travel history. "
+              "A shift with a trip under way is refused until that trip ends."),
         examples=["Delete the touching shift", "Delete shift", "Delete today's shift",
-                  "Delete the shift on the member's van", "Delete the shift on the member's car"]),
+                  "Delete the shift on the member's van", "Delete the shift on the member's car",
+                  "Delete a shift while its trip is under way (refused)"]),
 ]}
 
 # ------------------------------------------------------- 6 shifts driver ----
@@ -1027,6 +1031,7 @@ rideshare = {"name": "8 · Ride Share", "item": [
         examples=["Create carpool ride", "Ride from a place to itself (refused)",
                   "Ride with more seats than the vehicle (refused)",
                   "Ride on another driver's vehicle (refused)", "Ride on top of a shift trip (refused)",
+                  "Ride with markup in a place (refused)", "Ride with a route point over 50 characters (refused)",
                   "Overlapping ride on the same vehicle (refused)",
                   "Same driver on another vehicle at the same time (refused)", "Ride right after another ride",
                   "Recurring series landing on a ride (refused)", "The refused series left nothing behind",
@@ -1047,7 +1052,9 @@ rideshare = {"name": "8 · Ride Share", "item": [
         query=[q("page", "1"), q("status", "all")], examples=["Driver rides"]),
     req("Get One Ride", "GET", "/api/v1/ride", "open_token", query=[q("ride_id", "{{ride_id}}")],
         tests=save("ride_code", "r.data.ride.code"),
-        examples=["Get one ride", "Get a ride series", "The ride is still active"]),
+        desc="A ride that is gone, closed, or whose driver cannot drive right now (suspended or switched driving off) is not found.",
+        examples=["Get one ride", "Get a ride series", "The ride is still active",
+                  "Read a ride that does not exist (refused)", "A ride whose driver stopped driving is not found"]),
     req("Filtered Rides", "GET", "/api/v1/ride/filtered", "open_token",
         query=[q("page", "1"), q("search", "LocationA1"),
                q("start_time", "{{ride_date}} 00:00:00"), q("estimated_end_time", "{{ride_date}} 23:59:59")],
@@ -1057,12 +1064,15 @@ rideshare = {"name": "8 · Ride Share", "item": [
         tests=save_from_list("ride_template_id", "r.data", "rideId", "ride_id", "id"),
         examples=["Ride templates"]),
     req("Delete Ride Template", "DELETE", "/api/v1/ride/template", "owner_session",
-        query=[q("ride_template_id", "{{ride_template_id}}")], examples=["Delete ride template"]),
+        query=[q("ride_template_id", "{{ride_template_id}}")],
+        desc="Deletes one of your own templates. Another driver's template id is not found.",
+        examples=["Delete ride template", "Another driver deletes the template (refused)"]),
     req("Passenger Ride Request", "POST", "/api/v1/passenger/ride/request", "open_token",
         body={"startDatetime": "{{ride_date}} 15:30:00", "estimatedEndDatetime": "{{ride_date}} 17:00:00",
               "numberOfSeats": 2, "startLocation": "Location A", "endLocation": "Location B",
               "routeDetails": "via gt road", "contactNumber": "+923301221121"},
-        tests=save("ride_request_id", "r.data.requestId"), examples=["Passenger ride request"]),
+        tests=save("ride_request_id", "r.data.requestId"),
+        examples=["Passenger ride request", "Ride request for a time already passed (refused)", "Ride request with markup (refused)"]),
     req("Get A Posted Ride Request", "GET", "/api/v1/ride/request", "open_token",
         query=[q("request_id", "{{ride_request_id}}")],
         desc="request_id accepts the id or the short code from the openUrl above.",
@@ -1095,7 +1105,8 @@ rideshare = {"name": "8 · Ride Share", "item": [
               "call needed. seats must be positive — zero or negative is refused. One booking per number per "
               "ride: unbook it to change the seats."),
         examples=["Passenger books a seat directly", "Passenger books a seat with a negative seat count (refused)",
-                  "The same number books the ride again (refused)"]),
+                  "The same number books the ride again (refused)",
+                  "Book a seat on a ride whose driver stopped driving (refused)"]),
     req("Rate The Driver", "POST", "/api/v1/driver/rate", "open_token",
         body={"driverId": "{{owner_id}}", "rideId": "{{ride_id}}", "mobileNumber": "+923001112244", "rating": 5},
         desc="Left after a ride. Public because the rider who is rating may not hold a driver session.",
@@ -1188,6 +1199,8 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
               "anything back on — that request is refused and the account should be deleted instead. "
               "The owner of a live Pick & Drop service cannot switch driving off; they disable the service first."),
         examples=["Driver · Switch own driving off", "Driver · Switch own driving back on",
+                  "A ride whose driver stopped driving is not found",
+                  "Book a seat on a ride whose driver stopped driving (refused)",
                   "Driver · Switch off the only role there is (refused)",
                   "Owner switches driving off while running the service (refused)"]),
 
@@ -1244,8 +1257,9 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
     req("Driver · Give Up Driving", "DELETE", "/api/v1/driver/delete", "lifecycle_driver_session",
         query=[q("pin", "171717")],
         desc=("Gives up the driver role with its vehicles, rides and Pick & Drop ties. Like the passenger "
-              "one, it leaves the person behind it alone unless this was their last role."),
-        examples=["Driver · Give up driving"]),
+              "one, it leaves the person behind it alone unless this was their last role. Refused while a ride "
+              "still to come has seats booked (the riders are unbooked or the ride finishes first)."),
+        examples=["Driver · Give up driving", "Driver · Give up driving while a rider holds a seat (refused)"]),
 
     req("Get In Touch", "POST", "/api/v1/approach", "open_token",
         body={"name": "Interested Fleet Owner", "number": "+923001234599", "email": "owner@example.com",

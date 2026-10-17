@@ -1223,6 +1223,8 @@ r = call("Start today's trip", "POST", "/api/v1/shift/trip/start", DRV2, {"shift
 check("The trip is under way and heads for the first stop",
       data(r, "trip", "status") == "in_transit" and data(r, "trip", "nextStop", "sequence") == 1 and data(r, "trip", "startedAt"),
       json.dumps(data(r, "trip"))[:160])
+call("Delete a shift while its trip is under way (refused)", "DELETE", f"/api/v1/shift?shift_id={T}", OWNER,
+     expect=400, note="its riders are on the road, the shift can be deleted once the trip ends")
 call("Start the same trip again (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
      expect=400, note="a trip is started once")
 r = call("Start a second trip while on one (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T2},
@@ -1426,6 +1428,12 @@ call("Ride with more seats than the vehicle (refused)", "POST", "/api/v1/ride/cr
      dict(ride_body, numberOfSeats=12, makeTemplate=False), expect=400, note="the vehicle has 8 seats")
 call("Ride on another driver's vehicle (refused)", "POST", "/api/v1/ride/create", OWNER,
      dict(ride_body, vehicleId=V2, makeTemplate=False), expect=400, note="a ride goes on your own vehicle")
+call("Ride with markup in a place (refused)", "POST", "/api/v1/ride/create", OWNER,
+     dict(ride_body, startLocation="<b>Location A</b>", makeTemplate=False), expect=400,
+     note="rides are public, so places, route points and route details refuse < and >")
+call("Ride with a route point over 50 characters (refused)", "POST", "/api/v1/ride/create", OWNER,
+     dict(ride_body, routePoints=["Location A1", "x" * 51], makeTemplate=False), expect=400,
+     note="each route point is a place name of at most 50 characters, like the start and the end")
 call("Ride on top of a shift trip (refused)", "POST", "/api/v1/ride/create", OWNER,
      dict(ride_body, startDatetime=f"{D1} 07:10:00", estimatedEndDatetime=f"{D1} 07:40:00", makeTemplate=False),
      expect=400, note="the driver and the vehicle are on the morning run")
@@ -1488,6 +1496,8 @@ call("Update somebody else's ride (refused)", "PATCH", f"/api/v1/driver/ride/upd
      {"numberOfSeats": 2}, expect=400, note="only the driver of a ride can change it")
 call("Driver rides", "GET", "/api/v1/driver/rides?page=1&status=all", OWNER)
 call("Get one ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OPEN_TOKEN)
+call("Read a ride that does not exist (refused)", "GET", "/api/v1/ride?ride_id=00000000-0000-4000-8000-000000000000", OPEN_TOKEN,
+     expect=400, note="a ride that is gone, closed or whose driver cannot drive is not found")
 r = call("Filtered rides", "GET",
          f"/api/v1/ride/filtered?page=1&search=LocationA1&start_time={quote(D_RIDE + ' 00:00:00')}"
          f"&estimated_end_time={quote(D_RIDE + ' 23:59:59')}", OPEN_TOKEN,
@@ -1496,12 +1506,24 @@ check("The search finds the carpool ride", ENV["ride"] in ids_of(data(r, "rides"
 r = call("Ride templates", "GET", "/api/v1/ride/templates", OWNER)
 templates = data(r) or []
 ENV["ride_template"] = next((t["id"] for t in templates if t.get("rideId") == ENV["ride"]), None)
+call("Another driver deletes the template (refused)", "DELETE", f"/api/v1/ride/template?ride_template_id={ENV['ride_template']}", DRV2,
+     expect=400, note="a template belongs to the driver who made it, anybody else's id is not found")
 call("Delete ride template", "DELETE", f"/api/v1/ride/template?ride_template_id={ENV['ride_template']}", OWNER)
 r = call("Passenger ride request", "POST", "/api/v1/passenger/ride/request", OPEN_TOKEN, {
     "startDatetime": f"{D_RIDE} 15:30:00", "estimatedEndDatetime": f"{D_RIDE} 17:00:00",
     "numberOfSeats": 2, "startLocation": "Location A", "endLocation": "Location B",
     "routeDetails": "via gt road", "contactNumber": "+923301221121"})
 ENV["ride_request"] = data(r, "requestId")
+_PAST = pkt_now() - timedelta(hours=2)
+call("Ride request for a time already passed (refused)", "POST", "/api/v1/passenger/ride/request", OPEN_TOKEN, {
+    "startDatetime": _PAST.strftime("%Y-%m-%d %H:%M:%S"), "estimatedEndDatetime": (_PAST + timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S"),
+    "numberOfSeats": 1, "startLocation": "Location A", "endLocation": "Location B",
+    "routeDetails": "via gt road", "contactNumber": "+923301221122"}, expect=400,
+    note="request times are Pakistan time, whatever time zone the server runs in")
+call("Ride request with markup (refused)", "POST", "/api/v1/passenger/ride/request", OPEN_TOKEN, {
+    "startDatetime": f"{D_RIDE} 15:30:00", "estimatedEndDatetime": f"{D_RIDE} 17:00:00",
+    "numberOfSeats": 1, "startLocation": "<i>Location A</i>", "endLocation": "Location B",
+    "routeDetails": "via gt road", "contactNumber": "+923301221123"}, expect=400)
 call("Get a posted ride request", "GET", f"/api/v1/ride/request?request_id={ENV['ride_request']}", OPEN_TOKEN)
 call("Get ride requests", "GET", "/api/v1/driver/ride/requests?page=1", OWNER)
 call("Get announcements", "GET", "/api/v1/announcements", OPEN_TOKEN)
@@ -1685,11 +1707,41 @@ call("Lifecycle driver · Also take up riding", "POST", "/api/v1/user/role", LC,
 r = call("Lifecycle driver · Sign in again for a token carrying both", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "lc", "mobile": LC_M, "password": "Golang@12124"})
 LC = data(r, "sessionId")
+r = call("Lifecycle driver · Register a car", "POST", "/api/v1/vehicle/register", LC,
+         {"vehicleNumber": f"PD-{SUF}L", "vehicleInfo": "Suzuki Swift", "numberOfSeats": 3, "hasAC": True,
+          "hasHeating": False, "pin": "171717"})
+LC_V = data(r, "vehicleId")
+r = call("Lifecycle driver · Offer a ride", "POST", "/api/v1/ride/create", LC,
+         {"startDatetime": f"{D_RIDE} 16:00:00", "estimatedEndDatetime": f"{D_RIDE} 17:00:00", "numberOfSeats": 3,
+          "startLocation": "Gulberg Greens", "endLocation": "Blue Area", "routePoints": [], "fare": 300,
+          "routeDetails": "Expressway", "vehicleId": LC_V, "makeTemplate": False, "isRecurring": False,
+          "frequency": 1, "period": 1, "daysOfWeek": [1]})
+LC_RIDE = data(r, "id")
+r = call("Lifecycle driver's ride", "GET", f"/api/v1/ride?ride_id={LC_RIDE}", OPEN_TOKEN)
+LC_CODE = data(r, "ride", "code")
+call("A passenger with an account books the lifecycle driver's ride", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN,
+     {"rideId": LC_RIDE, "name": "Ayesha", "mobileNumber": PSG1_M, "seats": 1, "code": LC_CODE})
 call("Driver · Switch own driving off", "PATCH", "/api/v1/user/role/status", LC,
      {"role": "driver", "status": "inactive"},
-     note="one role at a time: the account and any other role it holds are untouched")
+     note="one role at a time: the account and any other role it holds are untouched; their rides go out of sight "
+          "and riders with an account who hold seats are told the ride is on hold")
+call("A ride whose driver stopped driving is not found", "GET", f"/api/v1/ride?ride_id={LC_RIDE}", OPEN_TOKEN,
+     expect=400, note="it comes back when the driver drives again")
+r = call("Book a seat on a ride whose driver stopped driving (refused)", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN,
+         {"rideId": LC_RIDE, "name": "Late Rider", "mobileNumber": "+923001112255", "seats": 1, "code": LC_CODE}, expect=400)
+check("The rider is told the ride cannot be booked", "cannot be booked" in str(r.get("message")), str(r.get("message")))
+check("The rider holding a seat was told the ride is on hold", await_notification(P1, "Ride On Hold", None, "ride_on_hold"))
 call("Driver · Switch own driving back on", "PATCH", "/api/v1/user/role/status", LC,
      {"role": "driver", "status": "active"})
+r = call("The ride is back once its driver drives again", "GET", f"/api/v1/ride?ride_id={LC_RIDE}", OPEN_TOKEN)
+check("The ride and its booked seat are back", data(r, "ride", "seatsTaken") == 1, json.dumps(data(r, "ride"))[:200])
+call("Driver · Retire a vehicle whose ride has a booked seat (refused)", "PATCH", "/api/v1/vehicle/update", LC,
+     {"vehicleId": LC_V, "status": "inactive", "pin": "171717"}, expect=400,
+     note="retiring it would delete the ride under its riders; unbook them or let the ride finish first")
+call("Driver · Give up driving while a rider holds a seat (refused)", "DELETE", "/api/v1/driver/delete?pin=171717", LC,
+     expect=400, note="the same rule as cancelling that one ride")
+call("Driver · Unbook the rider", "POST", "/api/v1/driver/seat/book", LC,
+     {"rideId": LC_RIDE, "mobileNumber": PSG1_M, "code": LC_CODE, "isBook": False})
 
 r = call("Lifecycle passenger · Register", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
          {"deviceId": "lcp", "mobile": LC_P_M, "name": "Lifecycle Passenger", "gender": "female", "password": "Golang@12122"})

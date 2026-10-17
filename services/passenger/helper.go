@@ -55,6 +55,7 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (s
 		  AND code = ?
 		  AND is_active = true
 		  AND seats_taken + ? <= number_of_seats
+		  AND `+database.DriveableRide("rides.driver_id")+`
 	`,
 		request.Seats,
 		request.RideId,
@@ -69,7 +70,10 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (s
 
 	if result.RowsAffected == 0 {
 		tx.Rollback()
-		return bookingId, fmt.Errorf("invalid ride code, ride not found, or insufficient seats available")
+		// a wrong code, a full ride and one that is gone or whose driver cannot drive all
+		// look the same from here, and the rider is told it cannot be booked rather than
+		// that something failed
+		return bookingId, constants.Refuse(constants.Ride_Not_Bookable)
 	}
 
 	if err := database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
@@ -174,7 +178,7 @@ func getFilterAndPaginateRideRequests(
 
 	// 7. Execute paginated query
 	err = query.
-		Order("start_datetime ASC").
+		Order("start_datetime ASC, id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&rides).

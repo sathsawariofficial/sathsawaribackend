@@ -295,7 +295,7 @@ func countDriverTotals(orgCtx context.Context, userId string) (rides, vehicles i
 // setRoleStatus switches one of the person's own roles. Switching riding off takes them
 // off every active shift, the same as an admin suspension does, since nobody can ride a
 // seat they cannot see; the owners who lost a passenger are returned to be told.
-func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices []database.OwnerNotice, err error) {
+func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices []database.OwnerNotice, onHold []database.RideOnHold, err error) {
 	ctx, cancel := timeoutContext(orgCtx)
 	defer cancel()
 
@@ -326,7 +326,19 @@ func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices
 			return gorm.ErrRecordNotFound
 		}
 
-		if role != constants.Role_Passenger || status == constants.Status_Active {
+		if status == constants.Status_Active {
+			return nil
+		}
+
+		// a driver who stops driving keeps their rides out of sight until they drive
+		// again, and the riders holding seats on them are told
+		if role == constants.Role_Driver {
+			var e error
+			onHold, e = database.RidesOnHold(tx, userId)
+			return e
+		}
+
+		if role != constants.Role_Passenger {
 			return nil
 		}
 

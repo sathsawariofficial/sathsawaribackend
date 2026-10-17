@@ -798,7 +798,7 @@ func searchServices(orgCtx *gin.Context, userId, search string, page int) (servi
 			userId, openStatuses,
 			userId, openStatuses,
 		).
-		Order("pick_drop_services.created_at DESC").
+		Order("pick_drop_services.created_at DESC, pick_drop_services.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&services).Error
@@ -1425,7 +1425,7 @@ func getDriverRequests(orgCtx *gin.Context, serviceId, status string, page int) 
 	}
 
 	if err = query.Select(driverRequestColumns).
-		Order("pick_drop_drivers.requested_at DESC").
+		Order("pick_drop_drivers.requested_at DESC, pick_drop_drivers.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error; err != nil {
@@ -1456,7 +1456,7 @@ func getVehicleRequests(orgCtx *gin.Context, serviceId, status string, page int)
 	}
 
 	err = query.Select(vehicleColumns, constants.Shift_Status_Active).
-		Order("pick_drop_vehicles.requested_at DESC").
+		Order("pick_drop_vehicles.requested_at DESC, pick_drop_vehicles.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error
@@ -1478,7 +1478,7 @@ func getPassengerRequests(orgCtx *gin.Context, serviceId, status string, page in
 	}
 
 	err = query.Select(passengerRequestColumns, constants.Shift_Status_Active, constants.Shift_Passenger_Active).
-		Order("pick_drop_passengers.requested_at DESC").
+		Order("pick_drop_passengers.requested_at DESC, pick_drop_passengers.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error
@@ -1952,7 +1952,7 @@ func getAvailableVehicles(orgCtx *gin.Context, serviceId string, page int) (rows
 	}
 
 	err = query.Select(vehicleColumns, constants.Shift_Status_Active).
-		Order("vehicles.vehicle_number ASC").
+		Order("vehicles.vehicle_number ASC, vehicles.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error
@@ -1995,7 +1995,7 @@ func getAvailablePassengers(orgCtx *gin.Context, serviceId string, dayOfWeek, pa
 	}
 
 	if err = query.Select(passengerRequestColumns, constants.Shift_Status_Active, constants.Shift_Passenger_Active).
-		Order("passengers.name ASC").
+		Order("passengers.name ASC, passengers.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error; err != nil {
@@ -3170,7 +3170,7 @@ func getDriverPayments(orgCtx *gin.Context, serviceId, driverId string, filter D
 			pick_drop_driver_payments.acknowledged_at,
 			pick_drop_driver_payments.acknowledgement_note,
 			pick_drop_driver_payments.created_at`).
-		Order("pick_drop_driver_payments.paid_at DESC, pick_drop_driver_payments.created_at DESC").
+		Order("pick_drop_driver_payments.paid_at DESC, pick_drop_driver_payments.created_at DESC, pick_drop_driver_payments.id").
 		Limit(limit).
 		Offset(offset).
 		Find(&rows).Error

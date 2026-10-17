@@ -224,17 +224,19 @@ check("B3 they join the shift but not the trip already driven",
           f"WHERE o.shift_id='{X}' AND o.occurrence_date='{TODAY}' AND a.passenger_id='{PC_ID}'") == "0")
 
 st, r = call("DELETE", f"/shift?shift_id={X}", OWNER)
-check("B4 the owner deletes the shift while its trip is under way", st == 200, (st, r))
-check("B4 the trip is left for its driver to finish", occurrence(X, "status") == "in_transit")
+check("B4 the owner cannot delete the shift while its trip is under way", st == 400 and "under way" in str(r.get("message")), (st, r))
+check("B4 the trip carries on for its driver to finish", occurrence(X, "status") == "in_transit")
 st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 4})
 check("B5 a stop somebody was still waiting at cannot be gone past", st == 400 and "Stop X2" in str(r.get("message")), (st, r))
 call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 2})
 st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 4})
-check("B5 the driver finishes the trip of the deleted shift", st == 200 and d(r, "trip", "status") == "completed", (st, r))
+check("B5 the driver finishes the trip", st == 200 and d(r, "trip", "status") == "completed", (st, r))
 check("B5 every stop is accounted for",
       sql(f"SELECT string_agg(s.sequence || ':' || s.status, ',' ORDER BY s.sequence) FROM shift_occurrence_stops s "
           f"JOIN shift_occurrences o ON o.id = s.occurrence_id WHERE o.shift_id='{X}' AND o.occurrence_date='{TODAY}'")
       == "1:reached,2:reached,3:skipped,4:reached")
+st, r = call("DELETE", f"/shift?shift_id={X}", OWNER)
+check("B5 once the trip is over the owner deletes the shift", st == 200, (st, r))
 st, r = call("GET", "/passenger/shift/trips?status=completed&page=1", PA)
 check("B6 the passenger still finds the finished trip", X in [x["shiftId"] for x in (d(r, "trips") or [])], (st, r))
 

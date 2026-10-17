@@ -307,6 +307,17 @@ func EndUserSessions(ctx context.Context, sessionId, mobileNumber string) {
 	}
 }
 
+// NotifyRidesOnHold tells each rider with an account that a ride they booked is on
+// hold because its driver stopped driving, once that change has committed.
+func NotifyRidesOnHold(ctx *gin.Context, sessionId string, rides []database.RideOnHold) {
+	for _, ride := range rides {
+		SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_ON_HOLD, ride.UserId, constants.Role_Passenger,
+			constants.NOTIFICATION_TITLE_RIDE_ON_HOLD,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_RIDE_ON_HOLD, ride.StartLocation, ride.EndLocation, DisplayDateTime(ride.StartDatetime)),
+			map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: ride.RideId})
+	}
+}
+
 // SendOwnerNotices tells service owners what was built for them inside a transaction,
 // once it has committed.
 func SendOwnerNotices(ctx *gin.Context, sessionId string, notices []database.OwnerNotice) {
@@ -375,7 +386,7 @@ func SendUserNotification(orgCtx *gin.Context, sessionId, notificationType, user
 			return
 		}
 	default:
-		if !constants.IsPickDropNotificationType(notificationType) {
+		if !constants.IsUserNotificationType(notificationType) {
 			logger.LogWarning(sessionId, fmt.Sprintf("unhandled notification type: %s", notificationType))
 			return
 		}

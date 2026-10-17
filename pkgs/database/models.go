@@ -88,6 +88,16 @@ type PlaceAlertRecipient struct {
 	FCM       string
 }
 
+// RideOnHold is a rider with an account holding a seat on a ride whose driver has just
+// stopped driving, read inside the transaction and told once it commits.
+type RideOnHold struct {
+	UserId        string
+	RideId        string
+	StartLocation string
+	EndLocation   string
+	StartDatetime string
+}
+
 // OwnerNotice is what the owner of a service is told about somebody on one of its
 // shifts, built inside a transaction and sent once it commits.
 type OwnerNotice struct {

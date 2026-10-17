@@ -83,6 +83,14 @@ DELETION — the owner is explicit about this:
   del_shift_requests (+ locations) and del_passenger_availabilities (+ locations).
 - A deletion must never leave a dangling reference. Free the seats, end the
   memberships, or refuse the deletion and say what has to be sorted out first.
+- A ride still to come or under way with seats booked is never deleted by anything
+  but its riders unbooking: cancelling it, retiring its vehicle and deleting its
+  driver (self or admin) are all refused (database.RefuseBookedRides, which locks the
+  rides). The cancel reads the ride FOR UPDATE so a booking cannot race it.
+- A driver whose role or account is not active keeps their rides, but nobody sees or
+  books them (database.DriveableRide in search, GET /ride and booking); riders with an
+  account who already hold seats are pushed "Ride On Hold" (utils.NotifyRidesOnHold).
+- A shift with a trip under way cannot be deleted until that trip ends.
 - Shifts, advertisements and shift requests are archived and then hard deleted.
   Memberships (pick_drop_drivers, pick_drop_vehicles, pick_drop_passengers) and
   shift_passengers rows are never deleted, they end with a status, and
@@ -218,7 +226,10 @@ INPUT:
 PERFORMANCE:
 - No N+1 queries. One joined query or one IN (...) query, never one per item.
 - Bulk endpoints use bulk inserts and grouped updates.
-- Every list endpoint is paginated.
+- Every list endpoint is paginated. Count before Limit/Offset are added, and end
+  every paginated ORDER BY with a unique column (the table's id): rows sharing a
+  sort value (a ride series written in one insert, rides at the same time) are
+  otherwise returned in any order, so pages repeat some rows and skip others.
 - Count on a cloned session (query.Session(&gorm.Session{})), never on the same
   chain that is about to page.
 
@@ -475,6 +486,11 @@ cmd_db() {
         -- the names were frozen onto the occurrence and del_users keeps the rest
         SELECT 'historical attendance of deleted passengers (expected)', count(*) FROM shift_attendances a
           WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.passenger_id)
+        UNION ALL
+        -- a booking on a ride that finished and was archived with its driver is history
+        SELECT 'ride bookings of a ride that never existed', count(*) FROM ride_bookings b
+          WHERE NOT EXISTS (SELECT 1 FROM rides r WHERE r.id = b.ride_id)
+            AND NOT EXISTS (SELECT 1 FROM del_rides d WHERE d.id = b.ride_id AND d.estimated_end_datetime <= to_char(now() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI:SS'))
         UNION ALL
         SELECT 'trip stops without their trip', count(*) FROM shift_occurrence_stops s
           WHERE NOT EXISTS (SELECT 1 FROM shift_occurrences o WHERE o.id = s.occurrence_id)

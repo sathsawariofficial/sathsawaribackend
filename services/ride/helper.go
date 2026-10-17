@@ -316,7 +316,7 @@ func getAllRidesByDriver(orgCtx *gin.Context, page int, driverId, startTime, end
 	}
 	pages = int(math.Ceil(float64(totalRows) / float64(pageSize)))
 
-	err = query.Order("rides.start_datetime ASC").Limit(pageSize).Offset(offset).Find(&rides).Error
+	err = query.Order("rides.start_datetime ASC, rides.id").Limit(pageSize).Offset(offset).Find(&rides).Error
 
 	return
 }
@@ -348,7 +348,9 @@ func getFilteredRides(
 	}
 
 	if startTime == "" && endTime == "" {
-		now := time.Now()
+		// ride times are Pakistan wall clock text, so the window is too, whatever time
+		// zone the server runs in
+		now := database.BusinessNow()
 		weekLater := now.AddDate(0, 0, 7)
 
 		startTime = now.Format("2006-01-02 15:04:05")
@@ -396,7 +398,8 @@ func getFilteredRides(
 		Joins("JOIN users AS drivers ON rides.driver_id = drivers.id").
 		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
-		Where("ride_searches.is_active = ?", true)
+		Where("ride_searches.is_active = ?", true).
+		Where(database.DriveableRide("rides.driver_id"))
 
 	// High-performance location match utilizing Trigram and GIN indexes
 	if strings.TrimSpace(searchLoc) != "" {
@@ -431,7 +434,7 @@ func getFilteredRides(
 	}
 
 	err = query.
-		Order("ride_searches.start_datetime ASC").
+		Order("ride_searches.start_datetime ASC, ride_searches.ride_id").
 		Limit(pageSize).
 		Offset(offset).
 		Find(&rides).Error
@@ -625,9 +628,13 @@ func getRide(
 		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = drivers.id").
 		Joins("JOIN vehicles ON rides.vehicle_id = vehicles.id").
 		Where("rides.id = ? AND rides.is_active = ?", rideId, true).
+		Where(database.DriveableRide("rides.driver_id")).
 		First(&ride).Error
 	if err != nil {
+		// a ride that is gone, closed or whose driver cannot drive is not found, rather
+		// than an empty ride with whatever repeats it had
 		logger.LogError(sessionId, err)
+		return
 	}
 
 	err = db.
@@ -665,7 +672,7 @@ func getRideTemplates(orgCtx *gin.Context, sessionId, driverId string) (rideTemp
 	return
 }
 
-func deleteRideTemplate(orgCtx *gin.Context, sessionId, rideTemplateId string) (err error) {
+func deleteRideTemplate(orgCtx *gin.Context, sessionId, driverId, rideTemplateId string) (err error) {
 	logger.LogInfo("Request received in deleteRideTemplate", sessionId)
 	logger.LogDebug("Request received in deleteRideTemplate", sessionId, rideTemplateId)
 
@@ -675,9 +682,15 @@ func deleteRideTemplate(orgCtx *gin.Context, sessionId, rideTemplateId string) (
 	)
 	defer cancel()
 
-	err = database.DatabaseConn.Postgres.WithContext(ctx).
+	// a template is only ever deleted by the driver it belongs to, somebody else's id
+	// is not found
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
 		Where("id = ?", rideTemplateId).
-		Delete(&postgress.RideTemplate{}).Error
+		Where("driver_id = ?", driverId).
+		Delete(&postgress.RideTemplate{})
+	if err = result.Error; err == nil && result.RowsAffected == 0 {
+		err = gorm.ErrRecordNotFound
+	}
 
 	logger.LogInfo("Response returned from deleteRideTemplate", sessionId)
 	return

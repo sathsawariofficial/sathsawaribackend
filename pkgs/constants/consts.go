@@ -60,6 +60,10 @@ const (
 	Ride_Clash                = "%s already has a ride from %s to %s"
 	Ride_Series_Overlap       = "The rides of this series would overlap each other on %s, each ride has to end before the next one starts"
 	Ride_Has_Ended            = "This ride has already ended and cannot be made active again"
+	Rides_Have_Bookings       = "%s %d upcoming ride(s) with seats booked, unbook those riders or let the rides finish first"
+	Ride_Template_Not_Found   = "Ride template not found"
+	Ride_Not_Bookable         = "This ride cannot be booked, it is full, no longer available or the code is wrong"
+	Ride_Not_Bookable_Driver  = "This ride cannot be booked, it is full or no longer available"
 
 	// sub account errors
 	Not_Parent_Account     = "Only a parent account can have sub accounts, turn the parent account type on first"
@@ -98,6 +102,7 @@ const (
 
 	// shift errors
 	Shift_Not_Found                     = "Shift not found"
+	Shift_Trip_Under_Way                = "This shift has a trip under way, it can be deleted once the trip ends"
 	Vehicle_Seats_Missing               = "Vehicle %s must have its number of seats set before it can be used for a shift"
 	Vehicle_Capacity_Exceeded           = "Vehicle %s has %d seat(s), it cannot carry %d passenger(s)"
 	Resource_Shift_Clash                = "%s is already on the shift %q on %s from %s to %s"
@@ -212,6 +217,7 @@ const (
 	NOTIFICATION_TITLE_RIDE_CREATION  = "Ride Created"
 	NOTIFICATION_TITLE_PIN_CREATION   = "Pin Created"
 	NOTIFICATION_TITLE_RIDE_BOOKED    = "Ride Booked"
+	NOTIFICATION_TITLE_RIDE_ON_HOLD   = "Ride On Hold"
 	NOTIFICATION_TITLE_SMS_TO_SERVICE = "SathSawari sent an OTP"
 
 	NOTIFICATION_TITLE_PICKDROP_REQUEST  = "New Pick & Drop Request"
@@ -247,6 +253,7 @@ const (
 	NOTIFICATION_MESSAGE_RIDE_CREATION      = "You have created a ride"
 	NOTIFICATION_MESSAGE_PIN_CREATION       = "Please remember your secure PIN “%s” for future operations in the app"
 	NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER = "%v seat(s) booked for vehicle %s."
+	NOTIFICATION_MESSAGE_RIDE_ON_HOLD       = "Your ride from %s to %s on %s is on hold, its driver cannot drive on SathSawari at the moment"
 	NOTIFICATION_MESSAGE_PIN_UPDATED        = "Your pin has been updated, Please do not share it with anyone"
 	NOTIFICATION_MESSAGE_SMS_TO_SERVICE     = "<#> Sathsawari verification code: %s. Do not share this code with anyone.\n%s"
 

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func CreateRide(ctx *gin.Context, sessionId string, request RideCreationRequest) (rideId, openURL string, err error) {
@@ -167,8 +169,10 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 		}
 	}()
 
+	// the row is held until the change commits, so a booking landing at the same time
+	// either goes first and is seen by the guards below, or waits and finds the ride gone
 	var ride postgress.Ride
-	if err := tx.Where("id = ?", rideId).First(&ride).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", rideId).First(&ride).Error; err != nil {
 		tx.Rollback()
 		logger.LogError(sessionId, err)
 		return errors.New(constants.Ride_Not_Found)
@@ -405,6 +409,10 @@ func GetRide(ctx *gin.Context, sessionId, rideId string) (ride postgress.RideDet
 	ride, childRides, err = getRide(ctx, sessionId, rideId)
 	if err != nil {
 		logger.LogError(sessionId, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = fmt.Errorf(constants.Not_Found, "ride")
+			return
+		}
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "get ride")
 		return
 	}
@@ -437,9 +445,13 @@ func GetRideTemplates(ctx *gin.Context, sessionId string) (rideTemplates []postg
 func DeleteRideTemplate(ctx *gin.Context, sessionId, rideTemplateId string) (err error) {
 	logger.LogInfo("Request returned from DeleteRideTemplate", sessionId)
 
-	err = deleteRideTemplate(ctx, sessionId, rideTemplateId)
+	err = deleteRideTemplate(ctx, sessionId, ctx.GetString(constants.User_KEY), rideTemplateId)
 	if err != nil {
 		logger.LogError(sessionId, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = errors.New(constants.Ride_Template_Not_Found)
+			return
+		}
 		err = fmt.Errorf(constants.Failed_To_Do_Job, "delete template")
 		return
 	}

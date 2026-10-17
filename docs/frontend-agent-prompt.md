@@ -2,7 +2,7 @@
 
 You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
 
-This prompt covers two changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11.
+This prompt covers three changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19.
 
 The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
 
@@ -160,6 +160,7 @@ Attendance (per passenger per trip): `present` (the default) or `absent`.
 - Pass `date` for a day view; the trips come in the order they run. Use `status` for the filter chips.
 - Without `service_id` it reads the owner's active service, or the last one they ran if it has been disabled. Use `service_id` for an older service (its id is in `pastServices` on `GET /api/v1/pickdrop`).
 - Trip detail: `GET /api/v1/shift/trip` (5.1). The owner reads it but cannot start or mark a trip unless they are its driver.
+- An owner cannot delete a shift while one of its trips is under way (`400 This shift has a trip under way, it can be deleted once the trip ends`). Show the message; the delete works once the driver finishes the trip.
 
 ### 5.3 Passenger (passenger token, `X-Sub-Account` allowed)
 
@@ -304,6 +305,7 @@ There is no live socket for trips. Use pushes as the trigger, plus light polling
 | Announcement, empty or markup | `Message is missing`, `Message cannot contain < or >` |
 | Announcements, passenger not on shift | `You are not a passenger of this shift` |
 | Mark absent after the start | `This trip has already started` |
+| Delete a shift, a trip under way | `This shift has a trip under way, it can be deleted once the trip ends` |
 
 ---
 
@@ -583,3 +585,123 @@ Refetch the open fees or payments screen when a `pickdrop_fee` or `pickdrop_driv
 - [ ] A driver sees every payment received and can mark it received or not received. Not received can still become received; received is final.
 - [ ] Pushes of type `pickdrop_fee` and `pickdrop_driver_payment` open the right screen.
 - [ ] Amounts show as whole rupees (`Rs 12,500`), months as names (`October 2026`), and times in PKT.
+
+---
+
+## 19. Part C: fixes after the QA pass, in one minute
+
+Parts A and B are already built. Part C changes no endpoint path and no response shape. It adds refusals, one push type, and fixes three ride share responses the app may have worked around. Everything here is on `feature/shift-management`.
+
+- **A driver who can't drive has their rides hidden.** This happens when an admin suspends the driver, or when the driver switches driving off themselves (`PATCH /api/v1/user/role/status`).
+  - Their rides drop out of search, their ride links stop opening, and nobody can book them.
+  - When the driver is active again, the rides come back exactly as they were, bookings included.
+- **Riders who booked are told.** A rider whose booking number belongs to a SathSawari account gets a new `ride_on_hold` push. A number with no account is not told.
+- **Booked seats are protected.** While a ride still to come has seats booked, its vehicle cannot be retired and its driver's account cannot be deleted. This is the same rule that already stops a booked ride from being cancelled.
+- **A shift with a trip under way cannot be deleted** until that trip ends.
+- **Rides and ride requests refuse `<` and `>`** in their places and route details. Each route point is at most 50 characters, like the start and the end.
+- **Ride requests are read in Pakistan time.** A request starting in the past (PKT) is refused.
+- **Responses that changed:**
+  - `GET /api/v1/ride` now returns `400 ride not found` for a ride that is missing, closed, cancelled or hidden. Before, it returned `200` with an empty ride.
+  - `GET /api/v1/driver/ride/requests` now returns the real `totalPages`. Before, it was always `1`.
+  - A refused booking now says why. Before, it said `Failed to book the seat`.
+- **Paged lists are stable.** Pages no longer repeat some rows and skip others when rows share a time (for example a ride series). Nothing to change; any de-duplication by id can stay.
+
+---
+
+## 20. New refusals and changed responses
+
+Show `message` as it is, like every other refusal. Each one below is a recorded example in the Postman collection.
+
+| Call | When | `message` (HTTP 400) |
+|---|---|---|
+| `POST /api/v1/ride/create` | `<` or `>` in a place, a route point or the route details | `Start location cannot contain < or >`, or the same with `End location`, `Route point` or `Route details` |
+| `POST /api/v1/ride/create` | A route point longer than 50 characters | `length of each route point should be at most 50 characters` |
+| `POST /api/v1/passenger/ride/request` | Starts in the past, Pakistan time | `start date cannot be in the past` |
+| `POST /api/v1/passenger/ride/request` | `<` or `>` in a place or the route details | `Start location cannot contain < or >` (or `End location`, `Route details`) |
+| `GET /api/v1/ride?ride_id=` (id or short code) | The ride is missing, closed or cancelled, or its driver cannot drive right now | `ride not found` |
+| `POST /api/v1/passenger/seat/book` | Wrong code, the ride is full, or the ride is not available (including hidden) | `This ride cannot be booked, it is full, no longer available or the code is wrong` |
+| `POST /api/v1/driver/seat/book` (`isBook: true`) | The ride is full or not available | `This ride cannot be booked, it is full or no longer available` |
+| `DELETE /api/v1/ride/template?ride_template_id=` | The template is not yours | `Ride template not found` |
+| `PATCH /api/v1/vehicle/update` with `"status": "inactive"` | A ride of the vehicle still to come has seats booked | `This vehicle has 1 upcoming ride(s) with seats booked, unbook those riders or let the rides finish first` |
+| `DELETE /api/v1/driver/delete?pin=` | A ride still to come has seats booked | `This driver has 1 upcoming ride(s) with seats booked, unbook those riders or let the rides finish first` |
+| `DELETE /api/v1/shift?shift_id=` | One of its trips is `in_transit` | `This shift has a trip under way, it can be deleted once the trip ends` |
+
+`GET /api/v1/driver/ride/requests` keeps its shape, `{ "totalPages": 2, "rides": [ … ] }`. Only `totalPages` is now correct. Page with it.
+
+---
+
+## 21. New push: `ride_on_hold`
+
+| `data.type` | Title | Sent to | When | Extra `data` keys |
+|---|---|---|---|---|
+| `ride_on_hold` | Ride On Hold | Each rider holding a seat on the driver's rides still to come or under way, when the booking number belongs to a passenger account | An admin suspends the driver, or the driver switches driving off | `rideId` |
+
+- Example body: `Your ride from gulberg greens to blue area on 26 Oct 04:00 PM is on hold, its driver cannot drive on SathSawari at the moment`. Ride places come back in lower case, as everywhere in ride share.
+- The notification is also in the passenger's inbox (`GET /api/v1/user/notifications`), with `data.type` and `data.rideId`.
+- One per ride per rider. Nothing is sent when the driver drives again; the ride simply opens again.
+
+---
+
+## 22. Screens and behaviour
+
+### 22.1 Passenger app: ride share
+
+1. **Ride screen** (`GET /api/v1/ride`, opened from a link, from search, from a push or from the inbox):
+   - On `400 ride not found`, show a "This ride isn't available" state with the server message, and a **Check again** button that refetches.
+   - Never render an empty ride.
+2. **Book a seat:** show the refusal message as it is; it now says why.
+3. **`ride_on_hold`:** route on `data.type`. A tap opens the ride screen for `data.rideId`. While the ride is on hold, that screen shows the unavailable state from step 1.
+4. **Post a ride request:**
+   - Send Pakistan wall-clock times (`YYYY-MM-DD HH:MM:SS`), even when the phone is set to another time zone.
+   - Block `<` and `>` in the place and route fields, and show server refusals.
+
+### 22.2 Driver app: ride share
+
+1. **Create a ride:**
+   - Cap each route point input at 50 characters.
+   - Block `<` and `>` in places, route points and route details.
+   - Show the server message on refusal.
+2. **Ride requests list** (`GET /api/v1/driver/ride/requests`): page with `totalPages`. If the app worked around the old value of 1 (for example, by loading until a page came back empty), switch to `totalPages`.
+3. **Switch driving off** (the role toggle):
+   - First read `GET /api/v1/driver/rides?status=active&page=…` and count the rides with `seatsTaken > 0`. `seatsTaken` is left out when it is 0.
+   - If there are any, ask for confirmation: "N of your upcoming rides have booked seats. They will be hidden, and riders with a SathSawari account will be told they are on hold. They come back when you switch driving on again."
+4. **Retire a vehicle / delete the driver account:**
+   - Show the new refusal.
+   - Offer a shortcut to the driver's rides, so they can unbook riders (`POST /api/v1/driver/seat/book` with `"isBook": false`) or wait until those rides are over.
+5. **Delete a ride template:** only your own templates are listed, so nothing changes; show the message if it is refused.
+
+### 22.3 Driver app: owner (Pick & Drop)
+
+1. **Delete shift:**
+   - Show the refusal message.
+   - While the shift's trip of today is `in_transit` (from `GET /api/v1/shift/service/trips?date=<today>` or the trip screen), disable Delete with a hint: "Available once today's trip ends".
+   - Still handle the refusal: the server decides.
+
+---
+
+## 23. Postman collection: what's new
+
+No requests were added. New recorded examples, all on existing requests:
+- **1 · Accounts → Update Vehicle (seats / number)**: retiring a vehicle whose ride has a booked seat (refused).
+- **5 · Shifts · Owner → Delete Shift**: deleting a shift while its trip is under way (refused).
+- **8 · Ride Share:**
+  - **Create Ride**: markup in a place; a route point over 50 characters.
+  - **Get One Ride**: a ride that does not exist; a ride whose driver stopped driving.
+  - **Delete Ride Template**: another driver's template.
+  - **Passenger Ride Request**: a time already passed; markup.
+  - **Passenger Books A Seat Directly**: a ride whose driver stopped driving.
+- **9 · Account Lifecycle & Support:**
+  - **Switch A Role Off Or Back On**: the driver's ride is not found while driving is off, and booking it is refused.
+  - **Driver · Give Up Driving**: a rider holds a seat (refused).
+
+---
+
+## 24. Done when (Part C)
+
+- [ ] A ride that is not found shows an unavailable state, never an empty ride: from a link, search, a push and the inbox.
+- [ ] `ride_on_hold` pushes and inbox items route on `data.type` to the ride screen for `data.rideId`.
+- [ ] Booking refusals (rider and driver) show the server's message.
+- [ ] Ride creation caps route points at 50 characters and blocks `<` and `>`. Ride requests block `<` and `>`, and send Pakistan times.
+- [ ] The driver's ride requests list pages by `totalPages`.
+- [ ] Switching driving off warns when upcoming rides have booked seats. Retiring a vehicle and deleting the account show the new refusals, with a way to the rides.
+- [ ] The owner sees why a shift can't be deleted during a trip, and Delete is disabled while today's trip is under way.

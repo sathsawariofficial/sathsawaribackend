@@ -359,7 +359,7 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 		}
 	}
 
-	notices, err := setRoleStatus(ctx, userId, role, status)
+	notices, onHold, err := setRoleStatus(ctx, userId, role, status)
 	if err != nil {
 		logger.LogError(sessionId, err)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -372,6 +372,7 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 	}
 
 	utils.SendOwnerNotices(ctx, sessionId, notices)
+	utils.NotifyRidesOnHold(ctx, sessionId, onHold)
 
 	logger.LogInfo("Response returned from SetRoleStatus", sessionId)
 
