@@ -1,8 +1,8 @@
-# Backend changes: trip tracking, shift announcements, passenger fees and driver payments
+# Backend changes: trip tracking, shift announcements, passenger fees and driver payments, withdrawing requests
 
 You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
 
-This prompt covers three changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19.
+This prompt covers three changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25.
 
 The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
 
@@ -705,3 +705,84 @@ No requests were added. New recorded examples, all on existing requests:
 - [ ] The driver's ride requests list pages by `totalPages`.
 - [ ] Switching driving off warns when upcoming rides have booked seats. Retiring a vehicle and deleting the account show the new refusals, with a way to the rides.
 - [ ] The owner sees why a shift can't be deleted during a trip, and Delete is disabled while today's trip is under way.
+
+---
+
+## 25. Part D: take back anything sent for approval, in one minute
+
+Parts A–C are already built. The rule is now the same everywhere: **whoever sends something for approval can take it back until it is decided.** Two new endpoints and one changed response, nothing removed.
+
+| What was sent | Who decides | Take it back with | Until |
+|---|---|---|---|
+| Driver's request to join a service | Owner | `DELETE /api/v1/pickdrop/leave` (unchanged) | The owner approves or rejects it |
+| Vehicle offer | Owner | `DELETE /api/v1/pickdrop/vehicle/offer?vehicle_id=` (changed, see below) | The owner approves or rejects it |
+| Passenger's request to join a service | Owner | `DELETE /api/v1/passenger/pickdrop/leave?service_id=` (unchanged) | The owner approves or rejects it |
+| Passenger's fee payment | Owner confirms | **New:** `DELETE /api/v1/passenger/pickdrop/fee/payment?payment_id=` | The owner confirms or disputes it (only `claimed` can be taken back) |
+| Owner's payment to a driver | Driver acknowledges | **New:** `DELETE /api/v1/pickdrop/driver/payment?payment_id=` | The driver answers, received or not (only `pending` can be taken back) |
+
+- **The bug this fixes.** A driver who asked to join with `joinType: "vehicles"` and offered one vehicle could not take the request back. Withdrawing that vehicle was refused with "You joined with vehicles only, so your last vehicle cannot be taken out…". Now withdrawing the last vehicle of a request that is **still pending** withdraws the whole request.
+- **A member who is already approved** and joined with vehicles only still cannot take their last vehicle out. They leave the service instead. That refusal is unchanged.
+- **This changes one Part B rule.** A passenger's payment still can never be edited, but it can now be withdrawn until the owner answers it.
+- **A withdrawn payment counts nowhere.** It disappears from every list and total: the month roster, My Fees, a passenger's months, both driver payment lists and their summaries. It cannot be confirmed or acknowledged any more.
+
+---
+
+## 26. Endpoints
+
+**Withdraw a vehicle (changed response).** `DELETE /api/v1/pickdrop/vehicle/offer?vehicle_id=`. `data` is new:
+```json
+{ "code": 200, "message": "Vehicle and join request withdrawn successfully", "data": { "requestWithdrawn": true } }
+```
+`requestWithdrawn` is `false` (message `Vehicle withdrawn successfully`) when only the vehicle went.
+
+**Passenger withdraws a fee payment (new).** `DELETE /api/v1/passenger/pickdrop/fee/payment?payment_id=<paymentId>`. No body.
+- Response: `{ "code": 200, "message": "Payment withdrawn successfully", "data": null }`.
+- A parent withdraws a sub account's payment by sending the `X-Sub-Account` header, as for paying.
+- `paymentId` is in `payments[].paymentId` of `GET /api/v1/passenger/pickdrop/fees`.
+
+**Owner withdraws a driver payment (new).** `DELETE /api/v1/pickdrop/driver/payment?payment_id=<paymentId>`. No body.
+- Response: `{ "code": 200, "message": "Payment withdrawn successfully", "data": null }`.
+- Only the owner who recorded it can withdraw it.
+
+---
+
+## 27. Push notifications
+
+| `data.type` | Title | Sent to | When | Extra `data` keys |
+|---|---|---|---|---|
+| `pickdrop_update` | Pick & Drop Update | Owner | A pending vehicles-only request is withdrawn with its last vehicle (body: `<name> has withdrawn their request to join <service>`) | — |
+| `pickdrop_fee` | Fee Payment Withdrawn | Owner | A passenger withdraws a payment (body: `<name> withdrew the payment of Rs 700 they said they made for October 2026.`) | `month`, `paymentId` |
+| `pickdrop_driver_payment` | Payment Withdrawn | Driver | The owner withdraws a payment (body: `<service> withdrew the payment of Rs 1,234 they recorded to you on 19 Oct 2026.`) | `paymentId` |
+
+The rupee and date formats are the ones the existing fee pushes already use. A push that opens a withdrawn payment should just refresh the list, because the payment is no longer in it.
+
+---
+
+## 28. Screens and behaviour
+
+1. **Driver: my request to join** (`GET /api/v1/pickdrop`, `membership.status == "pending"`):
+   - Show **Withdraw request** (`DELETE /api/v1/pickdrop/leave`). This works for every join type.
+   - Each offered vehicle keeps its own **Withdraw**. When `joinType` is `vehicles` and only one vehicle is left, confirm first: "This is the only vehicle in your request. Withdrawing it withdraws the request too."
+   - After a withdrawal with `requestWithdrawn: true`, refetch `GET /api/v1/pickdrop`. The driver now has `role: "none"` and can ask again straight away; withdrawing starts no cooldown.
+2. **Passenger: My Fees** (`GET /api/v1/passenger/pickdrop/fees`). On each payment with `status` `claimed`, show **Withdraw**, with a confirmation. Hide it for `confirmed` and `disputed`, and for payments `recordedBy: "owner"`. Afterwards refetch; the payment is gone and the month's amounts are recomputed.
+3. **Owner: driver payments** (`GET /api/v1/pickdrop/driver/payments`). On each payment whose `acknowledgement` is `pending`, show **Withdraw**, with a confirmation. Hide it for `received` and `not_received`. Afterwards refetch.
+4. **Owner: confirm/dispute and the driver's acknowledge.** A payment withdrawn in the meantime comes back skipped or refused with `This payment was withdrawn`. Show that message and refetch.
+
+---
+
+## 29. Refusals and done when (Part D)
+
+| Call | When | `message` (HTTP 400) |
+|---|---|---|
+| `DELETE /pickdrop/vehicle/offer` | An **approved** vehicles-only member takes out their last vehicle | `You joined with vehicles only, so your last vehicle cannot be taken out, leave the service instead` |
+| `DELETE /passenger/pickdrop/fee/payment` | The owner confirmed or disputed it | `This payment is already confirmed, so it can no longer be withdrawn`, `This payment is already disputed, so it can no longer be withdrawn` |
+| `DELETE /pickdrop/driver/payment` | The driver said received, or not received | `This payment is already received, so it can no longer be withdrawn`, `This payment is already marked not received, so it can no longer be withdrawn` |
+| Either withdraw, `PATCH /pickdrop/fee/payments`, `PATCH /pickdrop/payment/acknowledge` | Already withdrawn | `This payment was withdrawn` (in `skipped[].reason` for the bulk confirm/dispute) |
+| Either withdraw | Not yours, or no such payment | `Payment not found` |
+
+Postman (folder 11): new requests **Withdraw My Payment** and **Withdraw A Driver Payment**. Each has a pre-request script that records a fresh payment to withdraw, so the folder still runs top to bottom. **Withdraw A Vehicle** (folder 3) has the new `requestWithdrawn` example.
+
+- [ ] A driver can withdraw a pending request of any join type, including through its last offered vehicle, and the screen refreshes to "not in a service".
+- [ ] Passengers can withdraw a `claimed` payment; owners can withdraw a `pending` driver payment; neither button shows once the other side has answered.
+- [ ] The three new pushes route on `data.type` and refresh the matching list.
+- [ ] `This payment was withdrawn` is shown and the list refetched when an owner or driver acts on a stale screen.

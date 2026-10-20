@@ -334,7 +334,8 @@ func OfferVehiclesHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Request_Received_Successfully))
 }
 
-// a driver takes back a vehicle offer, or an approved vehicle no shift depends on
+// a driver takes back a vehicle offer, or an approved vehicle no shift depends on. The
+// last vehicle of a request to join with vehicles only takes the request with it.
 func WithdrawVehicleHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in WithdrawVehicleHandler", sessionId)
@@ -351,7 +352,8 @@ func WithdrawVehicleHandler(ctx *gin.Context) {
 		return
 	}
 
-	if err := WithdrawVehicle(ctx, sessionId, driverId, vehicleId); err != nil {
+	requestWithdrawn, err := WithdrawVehicle(ctx, sessionId, driverId, vehicleId)
+	if err != nil {
 		logger.LogError(sessionId, "withdraw vehicle error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -362,7 +364,7 @@ func WithdrawVehicleHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from WithdrawVehicleHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Vehicle withdrawn")))
+	ctx.JSON(http.StatusOK, vehicleWithdrawnResp(requestWithdrawn))
 }
 
 // a driver leaves their service, or withdraws the request still waiting
@@ -962,6 +964,37 @@ func RecordFeePaymentHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, paymentRecordedResp(paymentId))
 }
 
+// a passenger takes back a payment they said they made, before the owner answers it
+func WithdrawFeePaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in WithdrawFeePaymentHandler", sessionId)
+
+	passengerId := ctx.GetString(constants.User_KEY)
+	paymentId := ctx.Query(constants.Payment_Key)
+
+	if err := ValidateId(paymentId, "payment id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := WithdrawFeePayment(ctx, sessionId, passengerId, paymentId); err != nil {
+		logger.LogError(sessionId, "withdraw fee payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawFeePaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Payment withdrawn")))
+}
+
 // the months a passenger owes or paid one service, newest first
 func GetMyFeesHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
@@ -1301,6 +1334,37 @@ func RecordDriverPaymentHandler(ctx *gin.Context) {
 	logger.LogInfo("Response returned from RecordDriverPaymentHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, paymentRecordedResp(paymentId))
+}
+
+// the owner takes back a payment they recorded to a driver, before the driver answers it
+func WithdrawDriverPaymentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in WithdrawDriverPaymentHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+	paymentId := ctx.Query(constants.Payment_Key)
+
+	if err := ValidateId(paymentId, "payment id"); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := WithdrawDriverPayment(ctx, sessionId, driverId, paymentId); err != nil {
+		logger.LogError(sessionId, "withdraw driver payment error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawDriverPaymentHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Payment withdrawn")))
 }
 
 func readDriverPaymentFilter(ctx *gin.Context, driverId string) (DriverPaymentFilter, error) {

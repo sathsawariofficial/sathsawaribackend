@@ -856,6 +856,19 @@ r = call("Passenger pays the rest", "POST", "/api/v1/passenger/pickdrop/fee/paym
          {"serviceId": S, "month": THIS_MONTH, "amount": 2000},
          note="paying in parts is one payment per part, paidAt is now when left out")
 FEE_PAY2 = data(r, "paymentId")
+# a payment still waiting on the owner can be taken back; it then counts nowhere, which
+# the month's list below proves by still showing just the two parts
+r = call("Passenger reports a payment by mistake", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
+         {"serviceId": S, "month": THIS_MONTH, "amount": 700, "note": "Wrong amount"})
+FEE_PAY_MISTAKE = data(r, "paymentId")
+call("Passenger withdraws the payment", "DELETE", f"/api/v1/passenger/pickdrop/fee/payment?payment_id={FEE_PAY_MISTAKE}", P1,
+     note="until the owner confirms it; the owner is told and it no longer counts anywhere")
+check("Owner hears the payment was withdrawn", await_notification(OWNER, "Fee Payment Withdrawn", None, kind="pickdrop_fee"))
+call("Withdraw a payment twice (refused)", "DELETE", f"/api/v1/passenger/pickdrop/fee/payment?payment_id={FEE_PAY_MISTAKE}", P1,
+     expect=400)
+call("Withdraw somebody else's payment (refused)", "DELETE", f"/api/v1/passenger/pickdrop/fee/payment?payment_id={FEE_PAY1}", P2,
+     expect=400, note="only the passenger the payment is for")
+call("Withdraw a payment with no id (refused)", "DELETE", "/api/v1/passenger/pickdrop/fee/payment", P1, expect=400)
 r = call("Pay for a month before joining (refused)", "POST", "/api/v1/passenger/pickdrop/fee/payment", P1,
          {"serviceId": S, "month": PREV_MONTH, "amount": 5000}, expect=400,
          note="a fee is owed only for months the passenger belonged to the service")
@@ -937,6 +950,12 @@ r = call("Dispute a confirmed payment (skipped)", "PATCH", "/api/v1/pickdrop/fee
          {"decisions": [{"paymentId": FEE_PAY1, "action": "dispute"}]}, note="a confirmed payment is final")
 check("It comes back skipped, saying it is confirmed",
       "confirmed" in str((data(r, "skipped") or [{}])[0].get("reason")), json.dumps(data(r, "skipped")))
+call("Withdraw a confirmed payment (refused)", "DELETE", f"/api/v1/passenger/pickdrop/fee/payment?payment_id={FEE_PAY1}", P1,
+     expect=400, note="a confirmed payment is final")
+r = call("Confirm a withdrawn payment (skipped)", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
+         {"decisions": [{"paymentId": FEE_PAY_MISTAKE, "action": "confirm"}]}, note="the passenger took it back")
+check("It comes back skipped, saying it was withdrawn",
+      "withdrawn" in str((data(r, "skipped") or [{}])[0].get("reason")), json.dumps(data(r, "skipped")))
 r = call("Owner's list after the dispute", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&search=ayes&page=1", OWNER)
 check("A disputed part no longer counts as paid",
       roster_row(r, P1_ID).get("status") == "partial" and roster_row(r, P1_ID).get("disputed") == 2000,
@@ -944,6 +963,17 @@ check("A disputed part no longer counts as paid",
 r = call("Confirm a disputed payment once the money turns up", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
          {"decisions": [{"paymentId": FEE_PAY2, "action": "confirm", "note": "Arrived late, thanks"}]})
 check("It applied", len(data(r, "applied") or []) == 1, json.dumps(data(r)))
+# once the owner has answered a claim it can no longer be taken back, even a disputed
+# one that could still be confirmed later
+r = call("Bilal reports a payment", "POST", "/api/v1/passenger/pickdrop/fee/payment", P2,
+         {"serviceId": S, "month": THIS_MONTH, "amount": 999, "paidAt": AN_HOUR_AGO})
+BILAL_PAY = data(r, "paymentId")
+r = call("Owner disputes Bilal's payment", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER,
+         {"decisions": [{"paymentId": BILAL_PAY, "action": "dispute", "note": "Nothing came"}]})
+check("The dispute applied", len(data(r, "applied") or []) == 1, json.dumps(data(r)))
+r = call("Withdraw a disputed payment (refused)", "DELETE", f"/api/v1/passenger/pickdrop/fee/payment?payment_id={BILAL_PAY}", P2,
+         expect=400, note="the owner has answered it")
+check("The refusal says it is disputed", "disputed" in str(r.get("message")), str(r.get("message")))
 r = call("Decide another service's payment (skipped)", "PATCH", "/api/v1/pickdrop/fee/payments", OWNER3,
          {"decisions": [{"paymentId": FEE_PAY1, "action": "confirm"}]}, note="an owner only sees their own service's payments")
 check("Another owner cannot touch it",
@@ -972,9 +1002,11 @@ call("Owner records for somebody who never joined (refused)", "POST", "/api/v1/p
      {"passengerId": P3_ID, "month": THIS_MONTH, "amount": 1500}, expect=400)
 r = call("Owner reads one passenger's months", "GET", f"/api/v1/pickdrop/fees/passenger?passenger_id={P2_ID}&page=1", OWNER)
 bilal_month = (data(r, "months") or [{}])[0]
-check("Bilal paid part, written down by the owner",
+check("Bilal paid part, written down by the owner, and his disputed claim stays listed",
       bilal_month.get("status") == "partial" and bilal_month.get("outstanding") == 2500
-      and (bilal_month.get("payments") or [{}])[0].get("recordedBy") == "owner", json.dumps(bilal_month))
+      and bilal_month.get("disputed") == 999
+      and sorted(p.get("recordedBy") for p in bilal_month.get("payments") or []) == ["owner", "passenger"],
+      json.dumps(bilal_month))
 
 r = call("Remind who still owes", "POST", "/api/v1/pickdrop/fees/remind", OWNER, {"month": THIS_MONTH},
          note="pushes every passenger still owing all or part of the month, at most once a day")
@@ -1013,6 +1045,23 @@ r = call("Owner's driver payments", "GET", "/api/v1/pickdrop/driver/payments?pag
 check("Both payments, 30000 in all, not yet acknowledged",
       data(r, "summary", "totalAmount") == 30000 and data(r, "summary", "pendingAmount") == 30000,
       json.dumps(data(r, "summary")))
+# a payment the driver has not said reached them can be taken back; it then counts
+# nowhere, which the driver's list below proves by still showing just the two
+r = call("Owner records a payment by mistake", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+         {"driverId": DRV2_ID, "amount": 1234, "note": "Wrong driver"})
+DRIVER_PAY_MISTAKE = data(r, "paymentId")
+call("Owner withdraws the payment", "DELETE", f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY_MISTAKE}", OWNER,
+     note="until the driver says it reached them; the driver is told and it no longer counts anywhere")
+check("The driver hears it was withdrawn", await_notification(DRV2, "Payment Withdrawn", None, kind="pickdrop_driver_payment"))
+call("Withdraw a driver payment twice (refused)", "DELETE",
+     f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY_MISTAKE}", OWNER, expect=400)
+call("Acknowledge a withdrawn payment (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY_MISTAKE, "acknowledgement": "received"}, expect=400, note="the owner took it back")
+call("Another owner withdraws the payment (refused)", "DELETE",
+     f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY1}", OWNER3, expect=400,
+     note="only the owner who recorded it")
+call("The driver withdraws the payment (refused)", "DELETE",
+     f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY1}", DRV2, expect=400, note="only the owner who recorded it")
 
 r = call("Driver's payments", "GET", "/api/v1/pickdrop/payments/mine?page=1", DRV2,
          note="every payment the driver was given, by every owner, newest first")
@@ -1032,8 +1081,25 @@ call("Say not received twice (refused)", "PATCH", "/api/v1/pickdrop/payment/ackn
 r = call("Owner's driver payments not received", "GET", "/api/v1/pickdrop/driver/payments?status=not_received&page=1", OWNER)
 check("The advance is listed as not received", ids_of(data(r, "payments"), "paymentId") == [DRIVER_PAY2],
       json.dumps(data(r, "summary")))
+call("Withdraw a payment the driver received (refused)", "DELETE",
+     f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY1}", OWNER, expect=400, note="received is final")
 call("The advance turns up after all", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
      {"paymentId": DRIVER_PAY2, "acknowledgement": "received"}, note="not received can still turn into received")
+# once the driver has answered a payment it can no longer be taken back, even one
+# marked not received that could still turn into received
+r = call("Owner records a bonus", "POST", "/api/v1/pickdrop/driver/payment", OWNER,
+         {"driverId": DRV2_ID, "amount": 2000, "paidAt": AN_HOUR_AGO, "note": "Eid bonus"})
+DRIVER_PAY_BONUS = data(r, "paymentId")
+call("Driver says the bonus never came", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
+     {"paymentId": DRIVER_PAY_BONUS, "acknowledgement": "not_received"})
+r = call("Withdraw a payment the driver marked not received (refused)", "DELETE",
+         f"/api/v1/pickdrop/driver/payment?payment_id={DRIVER_PAY_BONUS}", OWNER, expect=400, note="the driver has answered it")
+check("The refusal says it was marked not received", "not received" in str(r.get("message")), str(r.get("message")))
+r = call("Driver's payments after the withdrawals", "GET", "/api/v1/pickdrop/payments/mine?page=1", DRV2)
+check("The withdrawn payment is gone, the answered ones stay",
+      len(data(r, "payments") or []) == 3 and data(r, "summary", "totalAmount") == 32000
+      and data(r, "summary", "notReceivedAmount") == 2000
+      and DRIVER_PAY_MISTAKE not in ids_of(data(r, "payments"), "paymentId"), json.dumps(data(r, "summary")))
 call("Acknowledge somebody else's payment (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", OWNER,
      {"paymentId": DRIVER_PAY1, "acknowledgement": "received"}, expect=400, note="only the driver who was paid")
 call("Unknown acknowledgement (refused)", "PATCH", "/api/v1/pickdrop/payment/acknowledge", DRV2,
@@ -1146,6 +1212,27 @@ V6 = ENV["vehicle6"] = data(r, "vehicleId")
 call("Join with vehicles only and no vehicle (refused)", "POST", "/api/v1/pickdrop/request", DRV3,
      {"serviceId": S, "joinType": "vehicles", "vehicleIds": []},
      expect=400, note="somebody who joins only through their vehicles has to bring at least one")
+# a request still waiting can always be taken back: withdrawing the one vehicle a
+# vehicles only request brought withdraws the request with it
+r = call("Join with vehicles only, one vehicle", "POST", "/api/v1/pickdrop/request", DRV3,
+         {"serviceId": S, "joinType": "vehicles", "vehicleIds": [V5]})
+first_request = data(r, "requestId")
+r = call("Withdraw the only vehicle of a waiting vehicles only request", "DELETE",
+         f"/api/v1/pickdrop/vehicle/offer?vehicle_id={V5}", DRV3,
+         note="the request means nothing without a vehicle, so it is withdrawn with it")
+check("The response says the request went too", data(r, "requestWithdrawn") is True, json.dumps(r))
+check("The owner hears the request was withdrawn",
+      await_notification(OWNER, "Pick & Drop Update", None, kind="pickdrop_update"))
+r = call("Vehicle owner's service after withdrawing", "GET", "/api/v1/pickdrop", DRV3)
+check("They no longer belong to or wait on any service",
+      data(r, "role") == "none" and not data(r, "membership"), json.dumps(data(r)))
+r = call("Driver requests after the withdrawal", "GET", "/api/v1/pickdrop/requests?type=driver&page=1", OWNER)
+check("The withdrawn request is no longer waiting on the owner",
+      first_request not in ids_of(data(r, "requests"), "requestId"))
+r = call("Approve a withdrawn request (skipped)", "PATCH", "/api/v1/pickdrop/requests", OWNER,
+         {"decisions": [{"type": "driver", "requestId": first_request, "action": "approve"}]})
+check("It comes back skipped, saying it was withdrawn",
+      "withdrawn" in str((data(r, "skipped") or [{}])[0].get("reason")), json.dumps(data(r, "skipped")))
 r = call("Join with vehicles only", "POST", "/api/v1/pickdrop/request", DRV3,
          {"serviceId": S, "joinType": "vehicles", "vehicleIds": [V5, V6]},
          note="they belong to the service through their vehicles and never drive its shifts")

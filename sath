@@ -213,6 +213,16 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   payments belong to no month; the driver says received or not_received, not
   received may become received, received is final. Payment rows are history and
   outlive the people on them (names fall back to del_users).
+- Anything sent for approval can be taken back by whoever sent it until it is
+  decided (user rule, 2026-10-19), and every new approval flow needs that path.
+  Join requests: /pickdrop/leave and /passenger/pickdrop/leave; vehicle offers:
+  /pickdrop/vehicle/offer, whose last vehicle takes a still pending vehicles only
+  request with it; fee claims (only while claimed): DELETE
+  /passenger/pickdrop/fee/payment; driver payments (only while pending): DELETE
+  /pickdrop/driver/payment. Once the other side has answered (disputed, not
+  received) it can no longer be withdrawn (user, 2026-10-20). A withdrawn payment keeps its row
+  (status / acknowledgement 'withdrawn') but every list, sum and roster query
+  must leave it out, and deciding or acknowledging it is refused.
 
 INPUT:
 - Names of people go through utils.CleanName, plates through
@@ -440,6 +450,8 @@ cmd_db() {
         UNION ALL SELECT 'shift_announcements', count(*) FROM shift_announcements
         UNION ALL SELECT 'pick_drop_advertisements', count(*) FROM pick_drop_advertisements
         UNION ALL SELECT 'fee payments claimed, waiting on an owner', count(*) FROM pick_drop_fee_payments WHERE status = 'claimed'
+        UNION ALL SELECT 'fee payments withdrawn by the passenger', count(*) FROM pick_drop_fee_payments WHERE status = 'withdrawn'
+        UNION ALL SELECT 'driver payments withdrawn by the owner', count(*) FROM pick_drop_driver_payments WHERE acknowledgement = 'withdrawn'
         UNION ALL SELECT 'pick_drop_fee_payments', count(*) FROM pick_drop_fee_payments
         UNION ALL SELECT 'pick_drop_driver_payments', count(*) FROM pick_drop_driver_payments
         UNION ALL SELECT 'shift_requests', count(*) FROM shift_requests

@@ -155,10 +155,13 @@ func OfferVehicles(ctx *gin.Context, sessionId, driverId string, request Vehicle
 	return
 }
 
-func WithdrawVehicle(ctx *gin.Context, sessionId, driverId, vehicleId string) (err error) {
+// WithdrawVehicle takes a vehicle back, and with it a request to join with vehicles
+// only that is still waiting when it was the last vehicle on offer. requestWithdrawn
+// says the request went too.
+func WithdrawVehicle(ctx *gin.Context, sessionId, driverId, vehicleId string) (requestWithdrawn bool, err error) {
 	logger.LogInfo("Request received in WithdrawVehicle", sessionId)
 
-	service, notices, err := withdrawVehicle(ctx, sessionId, driverId, vehicleId)
+	service, requestWithdrawn, notices, err := withdrawVehicle(ctx, sessionId, driverId, vehicleId)
 	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "withdraw the vehicle"))
 		return
@@ -587,6 +590,24 @@ func RecordFeePayment(ctx *gin.Context, sessionId, passengerId, recordedBy strin
 	return
 }
 
+// WithdrawFeePayment is a passenger, or a parent for one of their sub accounts, taking
+// back a payment they said they made while the owner has not answered it.
+func WithdrawFeePayment(ctx *gin.Context, sessionId, passengerId, paymentId string) (err error) {
+	logger.LogInfo("Request received in WithdrawFeePayment", sessionId)
+
+	service, notices, err := withdrawFeePayment(ctx, sessionId, passengerId, paymentId)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "withdraw the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from WithdrawFeePayment", sessionId)
+
+	return
+}
+
 // GetMyFees lists the months a passenger owes or paid a service, newest first.
 func GetMyFees(ctx *gin.Context, sessionId, passengerId, serviceId string, page int) (resp PassengerFeesResponse, err error) {
 	logger.LogInfo("Request received in GetMyFees", sessionId)
@@ -775,6 +796,24 @@ func RecordDriverPayment(ctx *gin.Context, sessionId, driverId string, request D
 	sendNotices(ctx, sessionId, service.ID, notices)
 
 	logger.LogInfo("Response returned from RecordDriverPayment", sessionId)
+
+	return
+}
+
+// WithdrawDriverPayment is the owner taking back a payment they recorded to a driver,
+// while the driver has not answered it.
+func WithdrawDriverPayment(ctx *gin.Context, sessionId, driverId, paymentId string) (err error) {
+	logger.LogInfo("Request received in WithdrawDriverPayment", sessionId)
+
+	service, notices, err := withdrawDriverPayment(ctx, sessionId, driverId, paymentId)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "withdraw the payment"))
+		return
+	}
+
+	sendNotices(ctx, sessionId, service.ID, notices)
+
+	logger.LogInfo("Response returned from WithdrawDriverPayment", sessionId)
 
 	return
 }

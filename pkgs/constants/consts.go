@@ -144,6 +144,8 @@ const (
 	Payment_Already_Decided    = "This payment is already %s"
 	Payment_Already_Received   = "You have already said you received this payment"
 	Payment_Already_Missing    = "You have already said this payment did not reach you"
+	Payment_Withdrawn          = "This payment was withdrawn"
+	Payment_Not_Withdrawable   = "This payment is already %s, so it can no longer be withdrawn"
 	Payment_In_The_Future      = "paidAt cannot be in the future"
 	Fee_Month_Too_Far          = "A fee can be paid at most one month ahead, for %s"
 	Fee_Month_Not_Member       = "%s was not a passenger of this Pick & Drop service in %s"
@@ -197,6 +199,7 @@ const (
 	Driver_Key             = "driver_id"
 	Passenger_Key          = "passenger_id"
 	Month_Key              = "month"
+	Payment_Key            = "payment_id"
 )
 
 // ride status
@@ -238,14 +241,16 @@ const (
 	NOTIFICATION_TITLE_SHIFT_TRIP_MISSED    = "Trip Missed"
 	NOTIFICATION_TITLE_SHIFT_ANNOUNCEMENT   = "Shift Announcement"
 
-	NOTIFICATION_TITLE_FEE_PAID         = "Fee Paid"
-	NOTIFICATION_TITLE_FEE_CONFIRMED    = "Fee Confirmed"
-	NOTIFICATION_TITLE_FEE_DISPUTED     = "Fee Not Received"
-	NOTIFICATION_TITLE_FEE_RECORDED     = "Fee Recorded"
-	NOTIFICATION_TITLE_FEE_REMINDER     = "Fee Reminder"
-	NOTIFICATION_TITLE_DRIVER_PAID      = "Payment Recorded"
-	NOTIFICATION_TITLE_PAYMENT_RECEIVED = "Payment Received"
-	NOTIFICATION_TITLE_PAYMENT_MISSING  = "Payment Not Received"
+	NOTIFICATION_TITLE_FEE_PAID          = "Fee Paid"
+	NOTIFICATION_TITLE_FEE_CONFIRMED     = "Fee Confirmed"
+	NOTIFICATION_TITLE_FEE_DISPUTED      = "Fee Not Received"
+	NOTIFICATION_TITLE_FEE_RECORDED      = "Fee Recorded"
+	NOTIFICATION_TITLE_FEE_REMINDER      = "Fee Reminder"
+	NOTIFICATION_TITLE_DRIVER_PAID       = "Payment Recorded"
+	NOTIFICATION_TITLE_PAYMENT_RECEIVED  = "Payment Received"
+	NOTIFICATION_TITLE_PAYMENT_MISSING   = "Payment Not Received"
+	NOTIFICATION_TITLE_FEE_WITHDRAWN     = "Fee Payment Withdrawn"
+	NOTIFICATION_TITLE_PAYMENT_WITHDRAWN = "Payment Withdrawn"
 )
 
 // notification message
@@ -309,6 +314,8 @@ const (
 	NOTIFICATION_MESSAGE_DRIVER_PAID          = "%s recorded a payment of %s to you on %s."
 	NOTIFICATION_MESSAGE_PAYMENT_RECEIVED     = "%s confirmed receiving the %s you paid on %s."
 	NOTIFICATION_MESSAGE_PAYMENT_MISSING      = "%s says they did not receive the %s you paid on %s."
+	NOTIFICATION_MESSAGE_FEE_WITHDRAWN        = "%s withdrew the payment of %s they said they made for %s."
+	NOTIFICATION_MESSAGE_PAYMENT_WITHDRAWN    = "%s withdrew the payment of %s they recorded to you on %s."
 )
 
 // genders
@@ -611,6 +618,9 @@ const (
 	Fee_Status_Claimed   = "claimed"
 	Fee_Status_Confirmed = "confirmed"
 	Fee_Status_Disputed  = "disputed"
+	// the passenger took a claim back before the owner answered it. The row is kept,
+	// but no list or sum counts it any more.
+	Fee_Status_Withdrawn = "withdrawn"
 
 	Fee_Action_Confirm = "confirm"
 	Fee_Action_Dispute = "dispute"
@@ -632,6 +642,9 @@ const (
 	Payment_Ack_Received     = "received"
 	Payment_Ack_Not_Received = "not_received"
 	Payment_Ack_All          = "all"
+	// the owner took the payment back before the driver answered it. The row is kept,
+	// but no list or sum counts it any more.
+	Payment_Ack_Withdrawn = "withdrawn"
 )
 
 // OTP Operations

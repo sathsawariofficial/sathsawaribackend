@@ -685,7 +685,7 @@
           <tr><td>Rejoin cooldown</td><td>A passenger the owner rejected or removed asks the same service again within seven days; the refusal says from when. Leaving on your own carries no wait.</td></tr>
           <tr><td>Unique names and plates</td><td>A live service takes a name another live service has, or a vehicle a plate another live vehicle has, compared ignoring case and spacing. Names of people, services and sub accounts are trimmed and their spaces collapsed, so a name of only spaces is refused.</td></tr>
           <tr><td>Vehicles follow their driver</td><td>A vehicle is approved before the driver who offered it (skipped with the reason).</td></tr>
-          <tr><td>Vehicles only members</td><td>Joining with vehicles only and no vehicle, approving such a member with no vehicle left on offer, putting them behind the wheel of a shift, or taking their last vehicle out, they leave the service instead.</td></tr>
+          <tr><td>Vehicles only members</td><td>Joining with vehicles only and no vehicle, approving such a member with no vehicle left on offer, putting them behind the wheel of a shift, or an approved member taking their last vehicle out, they leave the service instead. A request still pending is withdrawn together with its last vehicle.</td></tr>
           <tr><td>Only approved can be removed</td><td>Removing a request that was never approved (skipped).</td></tr>
           <tr><td>Availability after approval</td><td>A passenger who is not an approved member sets availability, a day carries more than six places, a day off carries places.</td></tr>
           <tr><td>Advertisement limit</td><td>An owner holds approved vehicles × 2 advertisements already, or sends more than ten places.</td></tr>
@@ -929,7 +929,7 @@
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/vehicle</td><td>Owner takes a vehicle out</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/request</td><td>Driver asks to join, as a driver or with vehicles only (joinType)</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/vehicles/offer</td><td>Member driver offers more vehicles</td></tr>
-          <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/vehicle/offer</td><td>Withdraw an offered or approved vehicle</td></tr>
+          <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/vehicle/offer</td><td>Withdraw an offered or approved vehicle; the last vehicle of a pending vehicles only request withdraws the request</td></tr>
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/leave</td><td>Driver withdraws a request or leaves</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/requests</td><td>Requests of one type: driver, vehicle or passenger</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/request</td><td>One request in detail</td></tr>
@@ -947,6 +947,7 @@
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/fee/payment</td><td>Owner writes down cash a passenger handed them, confirmed at once</td></tr>
           <tr><td><span class="verb">PATCH</span></td><td class="mono">/pickdrop/fee/payments</td><td>Confirm or dispute payments in bulk</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/driver/payment</td><td>Owner writes down a payment to a driver</td></tr>
+          <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/driver/payment</td><td>Owner takes a payment back, by <code>?payment_id=</code>, until the driver answers it</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/driver/payments</td><td>What the owner paid drivers, by driver, acknowledgement and dates, with totals</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/payments/mine</td><td>What the calling driver was paid, by every owner</td></tr>
           <tr><td><span class="verb">PATCH</span></td><td class="mono">/pickdrop/payment/acknowledge</td><td>Driver says a payment was received or not received</td></tr>
@@ -1005,7 +1006,8 @@
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop</td><td>Every service the caller belongs to or is waiting on</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/request</td><td>Ask to join a service, joining others already held is fine</td></tr>
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/passenger/pickdrop/leave</td><td>Withdraw the request or leave one service, named by <code>?service_id=</code></td></tr>
-          <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/fee/payment</td><td>Say a payment toward a month was made; never changed afterwards</td></tr>
+          <tr><td><span class="verb">POST</span></td><td class="mono">/passenger/pickdrop/fee/payment</td><td>Say a payment toward a month was made; never edited afterwards</td></tr>
+          <tr><td><span class="verb">DELETE</span></td><td class="mono">/passenger/pickdrop/fee/payment</td><td>Take a payment back, by <code>?payment_id=</code>, until the owner confirms or disputes it</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/pickdrop/fees</td><td>The caller's months in one service, by <code>?service_id=</code>, newest first</td></tr>
           <tr><td><span class="verb">PUT</span></td><td class="mono">/passenger/availability</td><td>Set weekly availability</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/passenger/availability</td><td>The whole week of availability</td></tr>

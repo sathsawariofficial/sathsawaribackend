@@ -29,6 +29,19 @@ func joinRequestResp(requestId string) utils.APIResponse {
 	}
 }
 
+func vehicleWithdrawnResp(requestWithdrawn bool) utils.APIResponse {
+	message := fmt.Sprintf(constants.Success_Info, "Vehicle withdrawn")
+	if requestWithdrawn {
+		message = fmt.Sprintf(constants.Success_Info, "Vehicle and join request withdrawn")
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: message,
+		Data:    VehicleWithdrawnResponse{RequestWithdrawn: requestWithdrawn},
+	}
+}
+
 func mapServiceSummary(details *postgress.PickDropServiceDetails) *ServiceSummary {
 	if details == nil {
 		return nil

@@ -47,6 +47,13 @@ type JoinRequestResponse struct {
 	RequestId string `json:"requestId"`
 }
 
+// VehicleWithdrawnResponse says whether taking the vehicle back also withdrew the
+// request to join, which happens when it was the last vehicle of a request to join
+// with vehicles only that is still waiting.
+type VehicleWithdrawnResponse struct {
+	RequestWithdrawn bool `json:"requestWithdrawn"`
+}
+
 // RequestDecision is one line of the bulk decide api. requestId is the id of the
 // request row itself, not of the driver, vehicle or passenger behind it.
 type RequestDecision struct {

@@ -548,8 +548,11 @@ member = {"name": "3 · Pick & Drop · Joining Driver", "item": [
     req("Withdraw A Vehicle", "DELETE", "/api/v1/pickdrop/vehicle/offer", "driver2_session",
         query=[q("vehicle_id", "{{vehicle4_id}}")],
         desc=("Withdraws a waiting offer, or takes an approved vehicle out when it is on no active shift. A member "
-              "who joined with vehicles only keeps at least one."),
-        examples=["Withdraw the offered vehicle", "Vehicles only member takes a vehicle out",
+              "who joined with vehicles only keeps at least one. A request to join with vehicles only that is still "
+              "waiting is withdrawn together with its last vehicle: data.requestWithdrawn is then true and the owner "
+              "is told the request was withdrawn."),
+        examples=["Withdraw the offered vehicle", "Withdraw the only vehicle of a waiting vehicles only request",
+                  "Vehicles only member takes a vehicle out",
                   "Withdraw a vehicle that is not offered (refused)", "Withdraw a vehicle that is on a shift (refused)",
                   "Take the last vehicle of a vehicles only member out (refused)"]),
 
@@ -1358,6 +1361,21 @@ MONTHS = [
     "pm.environment.set('next_month', next.toISOString().slice(0, 7));",
     "pm.environment.set('an_hour_ago', new Date(now.getTime() - 3600 * 1000).toISOString().slice(0, 16).replace('T', ' '));",
 ]
+def record_first(path, session, body_js, var):
+    """A pre-request script that records a fresh payment and keeps its id in var, so a
+    withdraw request has something of its own to take back."""
+    return [
+        "pm.sendRequest({",
+        f"    url: pm.variables.get('base-url') + '{path}',",
+        "    method: 'POST',",
+        f"    header: {{'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pm.environment.get('{session}')}},",
+        f"    body: {{mode: 'raw', raw: JSON.stringify({body_js})}}",
+        "}, (err, res) => {",
+        f"    if (!err && res.json().data) pm.environment.set('{var}', res.json().data.paymentId);",
+        "});",
+    ]
+
+
 fees = {"name": "11 · Fees & Driver Payments", "description": (
     "Money changes hands outside the app; the app only keeps track of it.\n\n"
     "PASSENGER FEES. The owner sets each passenger's monthly fee, in force from a month on until it is set again "
@@ -1366,14 +1384,16 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
     "it was paid as YYYY-MM-DD HH:MM in Pakistan time (now when left out, never in the future) and an optional "
     "note of up to 200 characters. A payment is never changed afterwards, paying in parts is one payment per "
     "part. It is claimed until the owner confirms it, or disputes it when the money never came; a disputed "
-    "payment can still be confirmed later, a confirmed one is final. The owner can also write down cash handed "
+    "payment can still be confirmed later, a confirmed one is final. Until the owner answers it the passenger "
+    "can withdraw it; a withdrawn payment counts nowhere and can no longer be decided. The owner can also write down cash handed "
     "to them, confirmed from the start, and remind everybody still owing a month, once a day.\n\n"
     "A passenger owes for every month they belonged to the service at any point, and can pay one month ahead "
     "while a member. A month is paid once what was paid (not disputed, confirmed or not) reaches the fee, "
     "partial below it, pending when nothing was paid; with no fee set, any payment makes it paid.\n\n"
     "DRIVER PAYMENTS. The owner writes down what they paid a driver of their service, on any date, belonging to "
     "no month. The driver says whether it reached them: not received can still turn into received, received is "
-    "final. Both sides are pushed (type pickdrop_fee or pickdrop_driver_payment in the data)."), "item": [
+    "final. Until the driver answers, the owner can withdraw the payment; it then counts nowhere and can no "
+    "longer be acknowledged. Both sides are pushed (type pickdrop_fee or pickdrop_driver_payment in the data)."), "item": [
     req("Set Monthly Fees", "PUT", "/api/v1/pickdrop/fees", "owner_session",
         body={"fromMonth": "{{this_month}}", "fees": [{"passengerId": "{{passenger1_id}}", "amount": 5000},
                                                        {"passengerId": "{{passenger2_id}}", "amount": 4000}]},
@@ -1399,6 +1419,20 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
                   "A note over 200 characters (refused)", "Pay nothing (refused)",
                   "Pay a month written the wrong way (refused)", "Pay a service never joined (refused)",
                   "Pay a service that has closed since (refused)"]),
+
+    req("Withdraw My Payment", "DELETE", "/api/v1/passenger/pickdrop/fee/payment", "passenger_session",
+        query=[q("payment_id", "{{fee_payment_to_withdraw}}")],
+        prerequest=record_first("/api/v1/passenger/pickdrop/fee/payment", "passenger_session",
+                                "{serviceId: pm.environment.get('service_id'), month: pm.environment.get('this_month'), "
+                                "amount: 700, note: 'Wrong amount'}", "fee_payment_to_withdraw"),
+        desc=("Takes back a payment the passenger said they made, while it is still claimed: once the owner "
+              "confirms or disputes it, it stays. It then counts in no list or sum, the owner is pushed, and "
+              "confirming it is refused. A "
+              "parent withdraws a sub account's payment with the X-Sub-Account header. The pre-request script "
+              "first records a payment of 700 to withdraw."),
+        examples=["Passenger withdraws the payment", "Withdraw a disputed payment (refused)",
+                  "Withdraw a payment twice (refused)", "Withdraw a confirmed payment (refused)",
+                  "Withdraw somebody else's payment (refused)", "Withdraw a payment with no id (refused)"]),
 
     req("Parent Pays For A Sub Account", "POST", "/api/v1/passenger/pickdrop/fee/payment", "parent_session",
         body={"serviceId": "{{service_id}}", "month": "{{this_month}}", "amount": 3500,
@@ -1436,7 +1470,8 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
               "to the passenger. A claim can go either way, a disputed payment can still be confirmed, a confirmed "
               "one is final."),
         examples=["Owner confirms one payment and disputes the other", "Dispute a confirmed payment (skipped)",
-                  "Confirm a disputed payment once the money turns up", "Decide another service's payment (skipped)",
+                  "Confirm a disputed payment once the money turns up", "Confirm a withdrawn payment (skipped)",
+                  "Decide another service's payment (skipped)",
                   "An owner whose service has closed decides payments (refused)"]),
 
     req("Record A Passenger's Payment", "POST", "/api/v1/pickdrop/fee/payment", "owner_session",
@@ -1464,6 +1499,20 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
                   "Owner pays a driver who never drove for them (refused)",
                   "A member driver records a driver payment (refused)", "A passenger records a driver payment (refused)"]),
 
+    req("Withdraw A Driver Payment", "DELETE", "/api/v1/pickdrop/driver/payment", "owner_session",
+        query=[q("payment_id", "{{driver_payment_to_withdraw}}")],
+        prerequest=record_first("/api/v1/pickdrop/driver/payment", "owner_session",
+                                "{driverId: pm.environment.get('driver2_id'), amount: 1234, note: 'Wrong driver'}",
+                                "driver_payment_to_withdraw"),
+        desc=("The owner takes back a payment they recorded, while the driver has not answered it (pending): "
+              "once the driver says received or not_received, it stays. It then counts in no list or sum, the "
+              "driver is pushed, and acknowledging it is refused. The pre-request script first records a payment of "
+              "1234 to withdraw."),
+        examples=["Owner withdraws the payment", "Withdraw a driver payment twice (refused)",
+                  "Withdraw a payment the driver received (refused)",
+                  "Withdraw a payment the driver marked not received (refused)",
+                  "Another owner withdraws the payment (refused)", "The driver withdraws the payment (refused)"]),
+
     req("Driver Payments Of The Service", "GET", "/api/v1/pickdrop/driver/payments", "owner_session",
         query=[q("driver_id", "{{driver2_id}}", disabled=True), q("status", "not_received", disabled=True),
                q("start_date", "{{today}}", disabled=True), q("end_date", "{{today}}", disabled=True),
@@ -1476,7 +1525,7 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
     req("My Payments As A Driver", "GET", "/api/v1/pickdrop/payments/mine", "driver2_session",
         query=[q("status", "pending", disabled=True), q("page", "1")],
         desc="Every payment the driver was given, by every owner they drove for, with the service's name.",
-        examples=["Driver's payments"]),
+        examples=["Driver's payments", "Driver's payments after the withdrawals"]),
 
     req("Acknowledge A Payment", "PATCH", "/api/v1/pickdrop/payment/acknowledge", "driver2_session",
         body={"paymentId": "{{driver_payment_id}}", "acknowledgement": "received", "note": "Got it, thanks"},
@@ -1484,7 +1533,8 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
               "still turn into received; received is final, and saying the same thing twice is refused."),
         examples=["Driver says the payment arrived", "Driver says the advance never came",
                   "The advance turns up after all", "Say received twice (refused)", "Say not received twice (refused)",
-                  "Acknowledge somebody else's payment (refused)", "Unknown acknowledgement (refused)"]),
+                  "Acknowledge somebody else's payment (refused)", "Acknowledge a withdrawn payment (refused)",
+                  "Unknown acknowledgement (refused)"]),
 ]}
 
 collection = {

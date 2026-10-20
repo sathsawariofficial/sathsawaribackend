@@ -248,8 +248,10 @@ func main() {
 				pickDropProtected.POST("/fee/payment", pickdrop.RecordOwnerFeePaymentHandler)
 				pickDropProtected.PATCH("/fee/payments", pickdrop.DecideFeePaymentsHandler)
 
-				// what the owner pays drivers, and each driver saying whether it reached them
+				// what the owner pays drivers, and each driver saying whether it reached them.
+				// The owner can take a payment back until the driver answers it.
 				pickDropProtected.POST("/driver/payment", pickdrop.RecordDriverPaymentHandler)
+				pickDropProtected.DELETE("/driver/payment", pickdrop.WithdrawDriverPaymentHandler)
 				pickDropProtected.GET("/driver/payments", pickdrop.GetServiceDriverPaymentsHandler)
 				pickDropProtected.GET("/payments/mine", pickdrop.GetMyDriverPaymentsHandler)
 				pickDropProtected.PATCH("/payment/acknowledge", pickdrop.AcknowledgePaymentHandler)
@@ -310,13 +312,15 @@ func main() {
 			passengerActing.Use(middleware.RequireRole(constants.Role_Passenger), middleware.ActingAs())
 			{
 				// a passenger joins Pick & Drop services, tells each when they travel, and
-				// tells the owner what they paid toward each month's fee
+				// tells the owner what they paid toward each month's fee, which they can take
+				// back until the owner answers it
 				passengerActing.GET("/pickdrop/search", pickdrop.SearchServicesHandler)
 				passengerActing.GET("/pickdrop", pickdrop.GetPassengerMembershipHandler)
 				passengerActing.POST("/pickdrop/request", pickdrop.RequestJoinAsPassengerHandler)
 				passengerActing.DELETE("/pickdrop/leave", pickdrop.LeaveServiceAsPassengerHandler)
 				passengerActing.GET("/pickdrop/fees", pickdrop.GetMyFeesHandler)
 				passengerActing.POST("/pickdrop/fee/payment", pickdrop.RecordFeePaymentHandler)
+				passengerActing.DELETE("/pickdrop/fee/payment", pickdrop.WithdrawFeePaymentHandler)
 				passengerActing.PUT("/availability", passenger.SetAvailabilityHandler)
 				passengerActing.GET("/availability", passenger.GetAvailabilityHandler)
 

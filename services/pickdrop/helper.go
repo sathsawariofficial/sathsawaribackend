@@ -995,8 +995,11 @@ func offerVehicles(orgCtx *gin.Context, sessionId, driverId string, vehicleIds [
 }
 
 // withdrawVehicle takes back a vehicle offer, or an approved vehicle that no active
-// shift depends on.
-func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string) (service postgress.PickDropService, notices []notice, err error) {
+// shift depends on. A request to join with vehicles only that is still waiting means
+// nothing without a vehicle, so taking its last one back withdraws the request with
+// it, and requestWithdrawn says so.
+func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string) (
+	service postgress.PickDropService, requestWithdrawn bool, notices []notice, err error) {
 	logger.LogInfo("Request received in withdrawVehicle", sessionId)
 
 	ctx, cancel := withTimeout(orgCtx)
@@ -1021,9 +1024,11 @@ func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string)
 		}
 
 		// a driver who joined with vehicles only belongs to the service through them, so
-		// they keep at least one and leave the service to take the last one out
+		// a member keeps at least one and leaves the service to take the last one out.
+		// The membership is locked so an owner deciding the request at the same moment
+		// waits for this to finish, and then finds it withdrawn.
 		var membership postgress.PickDropDriver
-		if e = tx.Where("service_id = ?", row.ServiceID).
+		if e = forUpdate(tx).Where("service_id = ?", row.ServiceID).
 			Where("driver_id = ?", driverId).
 			Where("status IN ?", openStatuses).
 			First(&membership).Error; e != nil && !isNotFound(e) {
@@ -1042,7 +1047,11 @@ func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string)
 			}
 
 			if others == 0 {
-				return utils.Refuse(constants.Last_Vehicle_Of_Vehicles_Member)
+				if membership.Status != constants.Membership_Status_Pending {
+					return utils.Refuse(constants.Last_Vehicle_Of_Vehicles_Member)
+				}
+
+				requestWithdrawn = true
 			}
 		}
 
@@ -1071,8 +1080,25 @@ func withdrawVehicle(orgCtx *gin.Context, sessionId, driverId, vehicleId string)
 			return e
 		}
 
+		if requestWithdrawn {
+			if e = tx.Model(&postgress.PickDropDriver{}).
+				Where("id = ?", membership.ID).
+				Updates(map[string]interface{}{
+					"status":   constants.Membership_Status_Withdrawn,
+					"ended_by": driverId,
+					"ended_at": &now,
+				}).Error; e != nil {
+				return e
+			}
+		}
+
 		if e = tx.Where("id = ?", row.ServiceID).First(&service).Error; e != nil {
 			return e
+		}
+
+		if requestWithdrawn {
+			notices = append(notices, driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_UPDATE, constants.NOTIFICATION_TITLE_PICKDROP_UPDATE,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PICKDROP_WITHDRAWN, driver.Name, service.Name)))
 		}
 
 		if status == constants.Membership_Status_Left && service.OwnerDriverID != driverId {
@@ -2583,6 +2609,10 @@ func decideFeePayment(orgCtx *gin.Context, service postgress.PickDropService, ow
 			return e
 		}
 
+		if payment.Status == constants.Fee_Status_Withdrawn {
+			return utils.Refuse(constants.Payment_Withdrawn)
+		}
+
 		status := constants.Fee_Status_Confirmed
 		title := constants.NOTIFICATION_TITLE_FEE_CONFIRMED
 		message := constants.NOTIFICATION_MESSAGE_FEE_CONFIRMED
@@ -2621,6 +2651,61 @@ func decideFeePayment(orgCtx *gin.Context, service postgress.PickDropService, ow
 
 		return nil
 	})
+
+	return
+}
+
+// withdrawFeePayment is a passenger taking back a payment they said they made, while
+// it is still claimed and the owner has not answered it. Once the owner confirms or
+// disputes it, it stays; one the owner wrote down was confirmed from the start. The
+// row stays, withdrawn, and the owner is told.
+func withdrawFeePayment(orgCtx *gin.Context, sessionId, passengerId, paymentId string) (
+	service postgress.PickDropService, notices []notice, err error) {
+	logger.LogInfo("Request received in withdrawFeePayment", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var payment postgress.PickDropFeePayment
+		if e := forUpdate(tx).Where("id = ?", paymentId).Where("passenger_id = ?", passengerId).First(&payment).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Payment_Not_Found)
+			}
+			return e
+		}
+
+		switch payment.Status {
+		case constants.Fee_Status_Withdrawn:
+			return utils.Refuse(constants.Payment_Withdrawn)
+		case constants.Fee_Status_Claimed:
+		default:
+			return utils.Refuse(fmt.Sprintf(constants.Payment_Not_Withdrawable, payment.Status))
+		}
+
+		if e := tx.Model(&postgress.PickDropFeePayment{}).Where("id = ?", payment.ID).
+			Update("status", constants.Fee_Status_Withdrawn).Error; e != nil {
+			return e
+		}
+
+		if e := tx.Where("id = ?", payment.ServiceID).First(&service).Error; e != nil {
+			return e
+		}
+
+		passenger, e := database.GetUserById(tx.Statement.Context, passengerId)
+		if e != nil {
+			return e
+		}
+
+		item := driverNotice(service.OwnerDriverID, constants.NOTIFICATION_TYPE_PICKDROP_FEE, constants.NOTIFICATION_TITLE_FEE_WITHDRAWN,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_FEE_WITHDRAWN, passenger.Name, rupees(payment.Amount), monthLabel(payment.Month)))
+		item.Data = map[string]string{constants.NOTIFICATION_KEY_MONTH: payment.Month, constants.NOTIFICATION_KEY_PAYMENT_ID: payment.ID}
+		notices = append(notices, item)
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from withdrawFeePayment", sessionId)
 
 	return
 }
@@ -2696,7 +2781,8 @@ func setFees(orgCtx *gin.Context, sessionId string, service postgress.PickDropSe
 // feeRosterSelect is one month of a service as one query: everybody who belonged to
 // it at any point of the month and anybody who paid toward the month, each with the
 // fee in force that month and what they paid, split by where each payment stands. A
-// passenger deleted since keeps their archived name. status follows feeStatus.
+// passenger deleted since keeps their archived name. status follows feeStatus. A
+// withdrawn payment counts nowhere, as if it had never been made.
 const feeRosterSelect = `
 	WITH roster AS (
 		SELECT passenger_id FROM pick_drop_passengers
@@ -2707,7 +2793,7 @@ const feeRosterSelect = `
 		  AND (ended_at IS NULL OR ended_at >= @start)
 		UNION
 		SELECT passenger_id FROM pick_drop_fee_payments
-		WHERE service_id = @service AND month = @month
+		WHERE service_id = @service AND month = @month AND status <> @withdrawn
 	),
 	fees AS (
 		SELECT DISTINCT ON (passenger_id) passenger_id, amount
@@ -2723,7 +2809,7 @@ const feeRosterSelect = `
 			COUNT(*) FILTER (WHERE status = @claimed) AS awaiting_count,
 			MAX(paid_at) FILTER (WHERE status <> @disputed) AS last_paid_at
 		FROM pick_drop_fee_payments
-		WHERE service_id = @service AND month = @month
+		WHERE service_id = @service AND month = @month AND status <> @withdrawn
 		GROUP BY passenger_id
 	),
 	amounts AS (
@@ -2765,6 +2851,7 @@ func feeRosterParams(serviceId string, filter FeeRosterFilter) map[string]interf
 		"confirmed": constants.Fee_Status_Confirmed,
 		"claimed":   constants.Fee_Status_Claimed,
 		"disputed":  constants.Fee_Status_Disputed,
+		"withdrawn": constants.Fee_Status_Withdrawn,
 		"paid":      constants.Fee_Month_Paid,
 		"partial":   constants.Fee_Month_Partial,
 		"pending":   constants.Fee_Month_Pending,
@@ -2839,7 +2926,7 @@ func getFeeRoster(orgCtx *gin.Context, serviceId string, filter FeeRosterFilter,
 }
 
 // getFeePayments reads the payments of some passengers toward some months, oldest
-// first, each with the name of whoever wrote it down.
+// first, each with the name of whoever wrote it down. Withdrawn ones are left out.
 func getFeePayments(db *gorm.DB, serviceId string, passengerIds, months []string) (payments []postgress.FeePaymentDetails, err error) {
 	if len(passengerIds) == 0 || len(months) == 0 {
 		return
@@ -2866,6 +2953,7 @@ func getFeePayments(db *gorm.DB, serviceId string, passengerIds, months []string
 		Where("pick_drop_fee_payments.service_id = ?", serviceId).
 		Where("pick_drop_fee_payments.passenger_id IN ?", passengerIds).
 		Where("pick_drop_fee_payments.month IN ?", months).
+		Where("pick_drop_fee_payments.status <> ?", constants.Fee_Status_Withdrawn).
 		Order("pick_drop_fee_payments.paid_at, pick_drop_fee_payments.created_at").
 		Find(&payments).Error
 
@@ -2950,13 +3038,14 @@ func getPassengerFees(orgCtx *gin.Context, service postgress.PickDropService, pa
 			COALESCE(SUM(amount) FILTER (WHERE status = @claimed), 0) AS claimed,
 			COALESCE(SUM(amount) FILTER (WHERE status = @disputed), 0) AS disputed
 		FROM pick_drop_fee_payments
-		WHERE service_id = @service AND passenger_id = @passenger
+		WHERE service_id = @service AND passenger_id = @passenger AND status <> @withdrawn
 		GROUP BY month`, map[string]interface{}{
 		"service":   service.ID,
 		"passenger": passengerId,
 		"confirmed": constants.Fee_Status_Confirmed,
 		"claimed":   constants.Fee_Status_Claimed,
 		"disputed":  constants.Fee_Status_Disputed,
+		"withdrawn": constants.Fee_Status_Withdrawn,
 	}).Scan(&paidMonths).Error; err != nil {
 		return
 	}
@@ -3110,7 +3199,7 @@ func recordDriverPayment(orgCtx *gin.Context, sessionId string, service postgres
 
 // getDriverPayments reads one page of driver payments, of one service for its owner or
 // of one driver across every service they were paid by, and the totals of everything
-// the filter leaves.
+// the filter leaves. Withdrawn ones are left out.
 func getDriverPayments(orgCtx *gin.Context, serviceId, driverId string, filter DriverPaymentFilter, page int) (
 	rows []postgress.DriverPaymentDetails, totals driverPaymentTotalsRow, err error) {
 	limit, offset := pageBounds(page)
@@ -3121,7 +3210,8 @@ func getDriverPayments(orgCtx *gin.Context, serviceId, driverId string, filter D
 	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("pick_drop_driver_payments").
 		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = pick_drop_driver_payments.service_id").
 		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_driver_payments.driver_id").
-		Joins("LEFT JOIN del_users AS del_drivers ON del_drivers.id = pick_drop_driver_payments.driver_id")
+		Joins("LEFT JOIN del_users AS del_drivers ON del_drivers.id = pick_drop_driver_payments.driver_id").
+		Where("pick_drop_driver_payments.acknowledgement <> ?", constants.Payment_Ack_Withdrawn)
 
 	if serviceId != "" {
 		query = query.Where("pick_drop_driver_payments.service_id = ?", serviceId)
@@ -3198,6 +3288,8 @@ func acknowledgePayment(orgCtx *gin.Context, sessionId, driverId string, request
 		}
 
 		switch payment.Acknowledgement {
+		case constants.Payment_Ack_Withdrawn:
+			return utils.Refuse(constants.Payment_Withdrawn)
 		case constants.Payment_Ack_Received:
 			return utils.Refuse(constants.Payment_Already_Received)
 		case constants.Payment_Ack_Not_Received:
@@ -3244,6 +3336,56 @@ func acknowledgePayment(orgCtx *gin.Context, sessionId, driverId string, request
 	})
 
 	logger.LogInfo("Response returned from acknowledgePayment", sessionId)
+
+	return
+}
+
+// withdrawDriverPayment is the owner taking back a payment they recorded to a driver,
+// while the driver has not answered it. Once the driver says received or not received,
+// it stays. The row stays, withdrawn, and the driver is told.
+func withdrawDriverPayment(orgCtx *gin.Context, sessionId, ownerId, paymentId string) (
+	service postgress.PickDropService, notices []notice, err error) {
+	logger.LogInfo("Request received in withdrawDriverPayment", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var payment postgress.PickDropDriverPayment
+		if e := forUpdate(tx).Where("id = ?", paymentId).Where("recorded_by = ?", ownerId).First(&payment).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Payment_Not_Found)
+			}
+			return e
+		}
+
+		switch payment.Acknowledgement {
+		case constants.Payment_Ack_Withdrawn:
+			return utils.Refuse(constants.Payment_Withdrawn)
+		case constants.Payment_Ack_Received:
+			return utils.Refuse(fmt.Sprintf(constants.Payment_Not_Withdrawable, "received"))
+		case constants.Payment_Ack_Not_Received:
+			return utils.Refuse(fmt.Sprintf(constants.Payment_Not_Withdrawable, "marked not received"))
+		}
+
+		if e := tx.Model(&postgress.PickDropDriverPayment{}).Where("id = ?", payment.ID).
+			Update("acknowledgement", constants.Payment_Ack_Withdrawn).Error; e != nil {
+			return e
+		}
+
+		if e := tx.Where("id = ?", payment.ServiceID).First(&service).Error; e != nil {
+			return e
+		}
+
+		item := driverNotice(payment.DriverID, constants.NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT, constants.NOTIFICATION_TITLE_PAYMENT_WITHDRAWN,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_PAYMENT_WITHDRAWN, service.Name, rupees(payment.Amount), paidOnLabel(payment.PaidAt)))
+		item.Data = map[string]string{constants.NOTIFICATION_KEY_PAYMENT_ID: payment.ID}
+		notices = append(notices, item)
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from withdrawDriverPayment", sessionId)
 
 	return
 }
