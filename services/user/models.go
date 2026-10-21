@@ -90,6 +90,9 @@ type AddRoleRequest struct {
 
 type RolesResponse struct {
 	Roles []RoleInfo `json:"roles"`
+	// a fresh session after the roles changed, sent the way login sends it. The one
+	// the app is holding lists the roles as they were when it was issued.
+	Token string `json:"sessionId,omitempty"`
 }
 
 // RoleStatusRequest switches one of your own roles on or off without giving it up.

@@ -2393,11 +2393,14 @@ func paidOnLabel(at time.Time) string {
 	return at.In(constants.Business_Location).Format("2 Jan 2006")
 }
 
-// feeStatus is where a month stands: nothing paid is pending, less than a fee that is
-// set is partial, anything else is paid. Disputed payments are never counted in paid.
-// feeRosterSelect says the same in SQL, the two have to agree.
+// feeStatus is where a month stands: no fee set and nothing paid is no fee, nothing paid
+// is pending, less than a fee that is set is partial, anything else is paid. Pending and
+// partial are exactly the months with something outstanding. Disputed payments are
+// never counted in paid. feeRosterSelect says the same in SQL, the two have to agree.
 func feeStatus(fee, paid int64) string {
 	switch {
+	case fee == 0 && paid == 0:
+		return constants.Fee_Month_No_Fee
 	case paid == 0:
 		return constants.Fee_Month_Pending
 	case fee > 0 && paid < fee:
@@ -2823,6 +2826,7 @@ const feeRosterSelect = `
 	)
 	SELECT amounts.*,
 		CASE
+			WHEN fee = 0 AND confirmed_amount + claimed_amount = 0 THEN @noFee
 			WHEN confirmed_amount + claimed_amount = 0 THEN @pending
 			WHEN fee > 0 AND confirmed_amount + claimed_amount < fee THEN @partial
 			ELSE @paid
@@ -2845,6 +2849,7 @@ func feeRosterParams(serviceId string, filter FeeRosterFilter) map[string]interf
 		"paid":      constants.Fee_Month_Paid,
 		"partial":   constants.Fee_Month_Partial,
 		"pending":   constants.Fee_Month_Pending,
+		"noFee":     constants.Fee_Month_No_Fee,
 		"status":    filter.Status,
 		"search":    utils.LikeTerm(filter.Search),
 	}
@@ -2857,7 +2862,7 @@ func feeRosterMatch(filter FeeRosterFilter) string {
 	switch filter.Status {
 	case constants.Fee_Month_Unconfirmed:
 		match = "awaiting_count > 0"
-	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending:
+	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending, constants.Fee_Month_No_Fee:
 		match = "status = @status"
 	}
 
@@ -2914,6 +2919,7 @@ func getFeeRosterTotals(db *gorm.DB, params map[string]interface{}, match string
 			COUNT(*) FILTER (WHERE status = @paid) AS paid,
 			COUNT(*) FILTER (WHERE status = @partial) AS partial,
 			COUNT(*) FILTER (WHERE status = @pending) AS pending,
+			COUNT(*) FILTER (WHERE status = @noFee) AS no_fee,
 			COUNT(*) FILTER (WHERE awaiting_count > 0) AS unconfirmed,
 			COALESCE(SUM(fee), 0) AS expected,
 			COALESCE(SUM(confirmed_amount), 0) AS confirmed,

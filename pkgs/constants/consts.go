@@ -65,6 +65,9 @@ const (
 	Ride_Not_Bookable         = "This ride cannot be booked, it is full, no longer available or the code is wrong"
 	Ride_Not_Bookable_Driver  = "This ride cannot be booked, it is full or no longer available"
 
+	// the place search engine could not be reached or refused the search
+	Place_Search_Unavailable = "Place search is not available right now, please try again shortly"
+
 	// sub account errors
 	Not_Parent_Account     = "Only a parent account can have sub accounts, turn the parent account type on first"
 	Account_Type_Invalid   = "Unknown account type"
@@ -627,9 +630,11 @@ const (
 
 	// where one passenger's month stands. Unconfirmed is only a filter: the months
 	// with a claim still waiting on the owner, whatever else they are.
-	Fee_Month_Paid        = "paid"
-	Fee_Month_Partial     = "partial"
-	Fee_Month_Pending     = "pending"
+	Fee_Month_Paid    = "paid"
+	Fee_Month_Partial = "partial"
+	Fee_Month_Pending = "pending"
+	// no fee is set for the month and nothing was paid toward it, so nothing is owed
+	Fee_Month_No_Fee      = "no_fee"
 	Fee_Month_Unconfirmed = "unconfirmed"
 	Fee_Month_All         = "all"
 

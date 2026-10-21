@@ -232,6 +232,28 @@ func issueToken(sessionId, userId string, roles []string, activeRole string) (to
 	return
 }
 
+// reissueToken hands back a session for the roles an account holds now. The token the
+// app is holding lists the roles as they stood when it was issued, so a role picked up
+// or switched back on is out of its reach until it is replaced. The new one covers
+// every active role, as a login naming none does, because the point of picking a role
+// up is to go and use it. The change itself has already been made, so failing here
+// only leaves the app to sign in again, and is not reported as the change failing.
+func reissueToken(orgCtx *gin.Context, sessionId, userId string) (roles []postgress.UserRole, token string) {
+	roles, err := database.GetUserRoles(orgCtx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	token, err = issueToken(sessionId, userId, activeRoleNames(roles), "")
+	if err != nil {
+		logger.LogError(sessionId, err)
+		token = ""
+	}
+
+	return
+}
+
 // readProfile gathers everything an api says about a person: the account, every role
 // they hold and, where they drive, the driving side of them.
 func readProfile(orgCtx *gin.Context, sessionId, userId string) (info UserInfo, err error) {

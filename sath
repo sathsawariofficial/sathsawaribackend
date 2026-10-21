@@ -87,6 +87,9 @@ DELETION — the owner is explicit about this:
   but its riders unbooking: cancelling it, retiring its vehicle and deleting its
   driver (self or admin) are all refused (database.RefuseBookedRides, which locks the
   rides). The cancel reads the ride FOR UPDATE so a booking cannot race it.
+- A ride's code is what a passenger has to get from the driver to book, so it only
+  ever reaches the ride's own driver (rideCode in services/ride/vo.go): GET /ride
+  shows it to the driver's own session, /driver/rides carries it, nothing else does.
 - A driver whose role or account is not active keeps their rides, but nobody sees or
   books them (database.DriveableRide in search, GET /ride and booking); riders with an
   account who already hold seats are pushed "Ride On Hold" (utils.NotifyRidesOnHold).
@@ -121,7 +124,11 @@ IDENTITY — one account per person, however many things they do here:
 - There is one signed in token, constants.USER_TOKEN, carrying the roles its holder
   has and optionally the one role it was narrowed to at login. Routes are guarded
   with middleware.RequireRole(constants.Role_X), middleware.Authenticated() for what
-  every signed in person shares, middleware.Public() for the open token.
+  every signed in person shares, middleware.Public() for the open token, and
+  middleware.PublicOrSignedIn() for a public route that says more to a signed in
+  caller. Anything that changes which roles are active (POST /user/role, PATCH
+  /user/role/status) hands back a fresh sessionId (reissueToken): the app has no
+  refresh endpoint and the old token lists the old roles.
 - /api/v1/user is the account: register/:role, login, logout, info, roles, role,
   role/status, password/reset, password/forgot, notifications. /api/v1/driver,
   /api/v1/passenger and /api/v1/admin hold only what is true of that role alone.
@@ -208,8 +215,10 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   ahead while a member, and never edits a payment: installments are rows. Claimed
   -> confirmed or disputed by the owner, disputed -> confirmed allowed, confirmed is
   final; an owner-recorded payment is confirmed from the start. A month is paid
-  when payments not disputed reach the fee, partial below, pending at zero — the
-  rule lives in feeStatus AND in feeRosterSelect's SQL, keep them in step. Driver
+  when payments not disputed reach the fee, partial below, pending at zero, and
+  no_fee when no fee is set and nothing is paid (never pending: nothing is owed;
+  only pending and partial ever have something outstanding) — the rule lives in
+  feeStatus AND in feeRosterSelect's SQL, keep them in step. Driver
   payments belong to no month; the driver says received or not_received, not
   received may become received, received is final. Payment rows are history and
   outlive the people on them (names fall back to del_users).

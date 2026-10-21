@@ -612,6 +612,7 @@ func feeRosterPage(serviceId, month string, rows []postgress.FeeRosterDetails, p
 			Paid:        totals.Paid,
 			Partial:     totals.Partial,
 			Pending:     totals.Pending,
+			NoFee:       totals.NoFee,
 			Unconfirmed: totals.Unconfirmed,
 			Expected:    totals.Expected,
 			Collected:   totals.Confirmed,
@@ -632,7 +633,7 @@ func passengerFeesPage(data passengerFeesData) PassengerFeesResponse {
 		summary.Months++
 		summary.Paid += amounts.Paid
 		summary.Outstanding += amounts.Outstanding
-		if amounts.Status != constants.Fee_Month_Paid {
+		if amounts.Outstanding > 0 {
 			summary.PendingMonths++
 		}
 	}
@@ -772,6 +773,7 @@ func ownerDashboardResp(data ownerDashboardData) utils.APIResponse {
 			PassengersPaid:       fees.Paid,
 			PassengersPartial:    fees.Partial,
 			PassengersPending:    fees.Pending,
+			PassengersNoFee:      fees.NoFee,
 			PassengersOwing:      fees.Owing,
 			PassengersWithClaims: fees.Unconfirmed,
 		},

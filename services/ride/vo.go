@@ -23,6 +23,17 @@ func createRideResp(rideId, openURL string) utils.APIResponse {
 	return rideResp
 }
 
+// rideCode is the booking code as a response may show it. The code is what a passenger
+// has to get from the driver to book, so only the ride's own driver is ever shown it.
+// Anybody else, signed in or not, gets nothing and the field is left out.
+func rideCode(viewerId string, ride postgress.RideDetails) string {
+	if viewerId == "" || viewerId != ride.DriverID {
+		return ""
+	}
+
+	return ride.Code
+}
+
 func getDriverRidesResp(rides []postgress.RideDetails, totalPages int, driverId string) utils.APIResponse {
 	var ridesDetils []RideDetails
 	for _, ride := range rides {
@@ -44,7 +55,7 @@ func getDriverRidesResp(rides []postgress.RideDetails, totalPages int, driverId 
 			StartLocation:        ride.StartLocation,
 			EndLocation:          ride.EndLocation,
 			RoutePoints:          ride.RoutePoints,
-			Code:                 ride.Code,
+			Code:                 rideCode(driverId, ride),
 			Fare:                 ride.Fare,
 			RouteDetails:         ride.RouteDetails,
 			ParentRideId:         ride.ParentRideId,
@@ -66,7 +77,7 @@ func getDriverRidesResp(rides []postgress.RideDetails, totalPages int, driverId 
 	return driverRideResp
 }
 
-func filteredRidesResp(rides []postgress.RideDetails, totalRows int64) utils.APIResponse {
+func filteredRidesResp(viewerId string, rides []postgress.RideDetails, totalRows int64) utils.APIResponse {
 	var ridesDetils []RideDetails
 	for _, ride := range rides {
 		openURL := utils.CreateOpenRideLink(constants.LIKE_TYPE_RIDE_URL, utils.GenerateShortCode(ride.ID))
@@ -90,7 +101,7 @@ func filteredRidesResp(rides []postgress.RideDetails, totalRows int64) utils.API
 			RouteDetails:         ride.RouteDetails,
 			ParentRideId:         ride.ParentRideId,
 			IsActive:             ride.IsActive,
-			Code:                 ride.Code,
+			Code:                 rideCode(viewerId, ride),
 			OpenURL:              openURL,
 		})
 	}
@@ -135,7 +146,7 @@ func getBookedSeatsResp(bookedSeats []postgress.RidePassenger) utils.APIResponse
 	return rideResp
 }
 
-func getRideResp(sessionId string, ride postgress.RideDetails, childRides []postgress.RideDetails) utils.APIResponse {
+func getRideResp(sessionId, viewerId string, ride postgress.RideDetails, childRides []postgress.RideDetails) utils.APIResponse {
 	var response RideDetailsWithChildrenResponse
 
 	openUrl := utils.CreateOpenRideLink(constants.LIKE_TYPE_RIDE_URL, utils.GenerateShortCode(ride.ID))
@@ -159,7 +170,7 @@ func getRideResp(sessionId string, ride postgress.RideDetails, childRides []post
 		EndLocation:          ride.EndLocation,
 		RoutePoints:          ride.RoutePoints,
 		Fare:                 ride.Fare,
-		Code:                 ride.Code,
+		Code:                 rideCode(viewerId, ride),
 		OpenURL:              openUrl,
 	}
 
@@ -185,7 +196,7 @@ func getRideResp(sessionId string, ride postgress.RideDetails, childRides []post
 			EndLocation:          ride.EndLocation,
 			RoutePoints:          ride.RoutePoints,
 			Fare:                 ride.Fare,
-			Code:                 ride.Code,
+			Code:                 rideCode(viewerId, ride),
 			OpenURL:              openUrl,
 		})
 	}

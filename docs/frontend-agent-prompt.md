@@ -1,8 +1,8 @@
-# Backend changes: trip tracking, shift announcements, passenger fees and driver payments, withdrawing requests, dashboards
+# Backend changes: trip tracking, shift announcements, passenger fees and driver payments, withdrawing requests, dashboards, app-reported fixes
 
 You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
 
-This prompt covers five changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone.
+This prompt covers five changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone. **Part F**, sections 37–42 (21 Oct): answers to four issues the app reported (ride code exposure, 403 after adding a role, place search, fee status with no fee). If Parts A–E are built, start at section 37.
 
 The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
 
@@ -376,7 +376,7 @@ There is no live socket for trips. Use pushes as the trigger, plus light polling
 | `unconfirmed` | The part of `paid` still `claimed` |
 | `disputed` | Disputed payments, not counted in `paid` |
 | `outstanding` | `fee - paid` when above zero, else `0` |
-| `status` | `paid` when `paid >= fee` (with no fee set, any payment counts as paid), `partial` when `0 < paid < fee`, `pending` when nothing is paid |
+| `status` | `no_fee` when no fee is set (`fee` 0) and nothing is paid. `pending` when a fee is set and nothing is paid. `partial` when `0 < paid < fee`. `paid` when `paid >= fee` (with no fee set, any payment counts as paid). Only `pending` and `partial` ever have `outstanding > 0`. |
 
 **Which months are listed:** every month the passenger belonged to the service at any point (worked out in PKT), up to the current month, plus any month with a payment. A current member may pay **one month ahead**. Someone who left can still pay the months they belonged to the service.
 
@@ -433,7 +433,7 @@ There is no live socket for trips. Use pushes as the trigger, plus light polling
 | Call | Body or query | Returns |
 |---|---|---|
 | `PUT /api/v1/pickdrop/fees` | `{ "fromMonth": "2026-10", "fees": [{ "passengerId": "…", "amount": 5000 }] }` (up to 100 passengers; `fromMonth` defaults to this month; all or none) | `{ "fromMonth", "updated" }` |
-| `GET /api/v1/pickdrop/fees` | `month` (default this month), `status` = `paid`/`partial`/`pending`/`unconfirmed`/`all`, `search` (name), `service_id` (an older service), `page` | the month, below |
+| `GET /api/v1/pickdrop/fees` | `month` (default this month), `status` = `paid`/`partial`/`pending`/`no_fee`/`unconfirmed`/`all`, `search` (name), `service_id` (an older service), `page` | the month, below |
 | `GET /api/v1/pickdrop/fees/passenger` | `passenger_id`, `service_id`, `page` | the same shape as 13.1 "My fees" |
 | `POST /api/v1/pickdrop/fee/payment` | `{ "passengerId", "month", "amount", "paidAt"?, "note"? }`: cash handed to the owner | `{ "paymentId" }`, already `confirmed` |
 | `PATCH /api/v1/pickdrop/fee/payments` | `{ "decisions": [{ "paymentId", "action": "confirm" \| "dispute", "note"? }] }` (up to 100) | `{ "applied": [...], "skipped": [{ "paymentId", "action", "applied": false, "reason" }] }` |
@@ -442,7 +442,7 @@ There is no live socket for trips. Use pushes as the trigger, plus light polling
 The month (`GET /pickdrop/fees`):
 ```json
 { "totalPages": 1, "serviceId": "7384…", "month": "2026-10",
-  "summary": { "passengers": 5, "paid": 2, "partial": 0, "pending": 3, "unconfirmed": 2,
+  "summary": { "passengers": 5, "paid": 2, "partial": 0, "pending": 3, "noFee": 0, "unconfirmed": 2,
                "expectedAmount": 9000, "confirmedAmount": 0, "unconfirmedAmount": 8500, "outstandingAmount": 4000 },
   "passengers": [
     { "passengerId": "5665…", "passengerName": "Bilal", "passengerMobile": "+92340…", "isDeleted": false,
@@ -505,7 +505,7 @@ Suggested tap actions:
 
 1. **Fees**, opened per service from the memberships list (former services too):
    - A summary header: paid amount, amount outstanding, months pending.
-   - A month list with a status chip (paid / partial / pending), and fee, paid and outstanding amounts.
+   - A month list with a status chip (paid / partial / pending / no fee set), and fee, paid and outstanding amounts.
    - Each month expands to show its payments, each with a status chip (claimed / confirmed / disputed). Show `decisionNote` on a disputed payment.
 2. **"I've paid" form**:
    - Month (any listed month, plus next month while a member), amount, paid at (defaults to now) and note (with a 200-character counter).
@@ -518,7 +518,7 @@ Suggested tap actions:
 
 1. **The month** using `GET /pickdrop/fees`:
    - A month picker (default this month) and a summary header with counts and amounts.
-   - Filter chips (All / Paid / Partial / Pending / Waiting for me = `unconfirmed`) and a name search.
+   - Filter chips (All / Paid / Partial / Pending / No fee set = `no_fee` / Waiting for me = `unconfirmed`) and a name search.
    - Each row shows the name and mobile (with a call button), a status chip, the fee, paid and outstanding amounts, and a "waiting" badge when `awaitingConfirmation > 0`.
 2. **Confirm or dispute**: select one or many `claimed` payments. Dispute asks for an optional note. A disputed payment can be confirmed later. Use one PATCH call for the whole selection, then show any `skipped` reasons.
 3. **Record cash** for a passenger and month, which is confirmed at once.
@@ -566,7 +566,7 @@ Refetch the open fees or payments screen when a `pickdrop_fee` or `pickdrop_driv
 | Pay someone who never drove for you | `This driver has never been a driver of your Pick & Drop service` |
 | Acknowledge twice | `You have already said you received this payment`, `You have already said this payment did not reach you` |
 | Acknowledge someone else's payment | `Payment not found` |
-| Bad filters | `status, use paid, partial, pending, unconfirmed or all is invalid`, `end date, it cannot be before the start date is invalid` |
+| Bad filters | `status, use paid, partial, pending, no_fee, unconfirmed or all is invalid`, `end date, it cannot be before the start date is invalid` |
 
 ---
 
@@ -931,7 +931,7 @@ Driver token of the owner of an active service, no parameters. A driver who owns
                 "date": "2026-10-22", "startTime": "06:55", "endTime": "07:55", "actions": [ "…Open trip, Tell passengers…" ] },
   "lastDays": { "days": 7, "completed": 2, "autoCompleted": 0, "missed": 0, "completionRate": 100 },
   "fees": { "expectedAmount": 9000, "confirmedAmount": 6500, "unconfirmedAmount": 3500, "outstandingAmount": 2500,
-            "passengersPaid": 2, "passengersPartial": 1, "passengersPending": 2, "passengersOwing": 1, "passengersWithClaims": 1 },
+            "passengersPaid": 2, "passengersPartial": 1, "passengersPending": 2, "passengersNoFee": 0, "passengersOwing": 1, "passengersWithClaims": 1 },
   "driverPayments": { "payments": 3, "paidAmount": 32000, "receivedAmount": 30000, "notReceivedAmount": 2000,
                       "pendingAmount": 0, "openNotReceived": 1 },
   "rating": { "days": 30, "average": 0, "count": 0 },
@@ -1058,3 +1058,91 @@ The environment needs `base-url` and `open_token`. The dashboards read what fold
 - [ ] The next ride and next trip cards show their actions. **Start trip** appears only when the server sends it.
 - [ ] Owner fee and payout figures equal the Fees and Driver payments screens.
 - [ ] After any action, and on focus, refresh or relevant pushes, the dashboard refetches.
+
+---
+
+## 37. Part F: four issues the app reported, in one minute
+
+- **Ride code.** The ride code (`code`) now reaches only the ride's own driver. Before this, only `GET /api/v1/ride` (ride details) returned it to everyone. The search (`GET /api/v1/ride/filtered`) never selected it, and bookings, pushes and sockets never carried it. Your UI fix stays, and the data is gone too.
+- **403 after adding a role.** `POST /api/v1/user/role` now returns a new `sessionId`. Replace the stored session with it, and the new role works at once without signing in again. `PATCH /api/v1/user/role/status` returns one too.
+- **Place search.** Every search that sent `lat`/`long` failed on our side because the server built an invalid geo sort. That is fixed. No results is now `200` with `data: []`. A real failure is `503` with a readable message.
+- **Fee month with no fee.** There is a new month status, `no_fee`. It is never `pending` when nothing is owed.
+
+---
+
+## 38. Ride code
+
+| Call | Who sees `code` |
+|---|---|
+| `GET /api/v1/ride?ride_id=` | Only the ride's driver, signed in with their own `sessionId` as the Bearer token. Otherwise the field is left out. |
+| `GET /api/v1/ride/filtered` | Nobody |
+| `GET /api/v1/driver/rides` | The driver, for their own rides (as before) |
+
+- Both public ride calls now accept **either** the open token **or** a signed in `sessionId`. To show the driver their own code on the ride detail screen, send the driver's `sessionId` on `GET /ride`. Passengers and signed out users can keep sending the open token.
+- When `code` is not for the caller, the key is **left out**, never `null` or `""`. Treat a missing key as "not shown".
+- Booking is unchanged. `POST /api/v1/passenger/seat/book` still needs the `code`, which the passenger gets from the driver.
+
+---
+
+## 39. A new session after a role change
+
+`POST /api/v1/user/role` with `{ "role": "passenger" }`:
+```json
+{ "code": 200, "message": "the passenger role added successfully",
+  "data": { "roles": [ { "role": "driver", "status": "active" }, { "role": "passenger", "status": "active" } ],
+            "sessionId": "eyJ…" } }
+```
+- **Save `data.sessionId` in place of the stored session and use it for every call after this.** It lists every active role, the new one included, and is not narrowed to one role.
+- The old session keeps working for the roles it already listed. On the new role's routes it is refused with `403 "Operation is not permitted"`. That was the 403 you saw.
+- `PATCH /api/v1/user/role/status` now returns the same shape: `{ "roles": [...], "sessionId": "…" }`, instead of a message only. Replace the session after it as well, so a role switched back on works straight away.
+- If `sessionId` is ever missing from the response, the role change still happened. Fall back to signing in again.
+
+---
+
+## 40. Place search over the socket
+
+The contract you sent is right. All field names and types match:
+```json
+{ "type": "PLACE_SEARCH", "place": "<query>", "device_id": "<id>", "token": "<socketToken>", "lat": 31.52, "long": 74.35 }
+```
+- `lat` and `long` are optional. Send `null` or leave them out when unknown. With both set, results come nearest first.
+- Responses:
+
+| Case | Response |
+|---|---|
+| Results | `{ "code": 200, "message": "Success", "data": [ { "id", "name", "district", "lat", "lng", "category" } ] }` (up to 10). Note: results use `lng`, not `long`. |
+| No results | `{ "code": 200, "message": "Success", "data": [] }` |
+| Search engine down or failing | `{ "code": 503, "message": "Place search is not available right now, please try again shortly" }` |
+| Bad or expired token | `{ "code": 401, "message": "Operation is not permitted" }` |
+| Not JSON, or unknown `type` | `400` |
+
+- **Why every search failed:** with `lat`/`long` set, the server asked the search engine to sort by `_geoDistance(...)`. The engine rejects that keyword (the correct one is `_geoPoint`), so every such search ended in `400 "Failed to get location"`. With `lat`/`long` left out the sort is skipped. So if searches still failed while you were not sending them, the search engine on the production server was down or had no data. We are checking that on the server.
+- **`socketToken`:** a bad or expired token gives `401`, never `400`. So the token was not the cause of the 400s. We cannot see Firebase Remote Config from the backend. Please check that `socketToken` is published for production, and tell us if searches now come back `401`.
+
+---
+
+## 41. Fee month status `no_fee`
+
+Month status values, everywhere a month appears (`status` on `GET /api/v1/pickdrop/fees` rows and on `months[]` from `GET /api/v1/passenger/pickdrop/fees` and `GET /api/v1/pickdrop/fees/passenger`):
+
+| `status` | When | `outstanding` |
+|---|---|---|
+| `no_fee` | No fee is set for the month and nothing is paid | always 0 |
+| `pending` | A fee is set and nothing is paid | the fee |
+| `partial` | Something is paid, less than the fee | above 0 |
+| `paid` | Paid reaches the fee, or something is paid with no fee set | 0 |
+
+- Show "Owing" only for `pending` and `partial`. Map `no_fee` to something like "No fee set".
+- New counters: `summary.noFee` on `GET /pickdrop/fees`, and `fees.passengersNoFee` on `GET /pickdrop/dashboard`. `summary.pendingMonths` on a passenger's fees no longer counts `no_fee` months.
+- The owner's month list takes `status=no_fee` as a filter. Reminders (`POST /pickdrop/fees/remind`) skip `no_fee` passengers, since they owe nothing.
+
+---
+
+## 42. Postman and done when (Part F)
+
+Use the collection **SathSawari API**: **Get One Ride** (the driver's own read with `code`, an anonymous read, another driver and a passenger without it), **Add A Role To My Account** (the new `sessionId`, the old session refused with 403, the new one accepted), **Switch A Role Off Or Back On**, **Fees Of A Month** and **My Fees** (examples before any fee is set). Postman cannot save WebSocket requests in a collection, so place search is documented only in section 40.
+
+- [ ] The driver's ride detail sends the driver's `sessionId` and shows `code`. No other screen expects it.
+- [ ] After `POST /user/role` and `PATCH /user/role/status`, the stored session is replaced with `data.sessionId`.
+- [ ] Place search sends `lat`/`long` when known, shows an empty state on `data: []`, and shows the server message on `503`.
+- [ ] Fee chips and filters handle `no_fee`. "Owing" appears only for `pending` and `partial`.

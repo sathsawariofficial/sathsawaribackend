@@ -50,9 +50,12 @@ func SearchLocations(query string, userLat float64, userLng float64) ([]Location
 	// Only apply Geo-sorting if coordinates are NOT zero
 	// Note: Lat 0, Lng 0 is a valid coordinate, but for Pakistan rideshare,
 	// it's a safe bet that 0.0 means "not provided".
+	// _geoPoint is the sort, _geoDistance is only the name of the distance it adds to
+	// each hit. Meilisearch refuses _geoDistance as a sort, which failed every search
+	// made with a position.
 	if userLat != 0 && userLng != 0 {
 		searchReq.Sort = []string{
-			fmt.Sprintf("_geoDistance(%f, %f):asc", userLat, userLng),
+			fmt.Sprintf("_geoPoint(%f, %f):asc", userLat, userLng),
 		}
 	}
 
@@ -61,7 +64,8 @@ func SearchLocations(query string, userLat float64, userLng float64) ([]Location
 		return nil, err
 	}
 
-	var locations []Location
+	// nothing found is an empty list, not a missing one
+	locations := []Location{}
 	for _, hit := range res.Hits {
 		var loc Location
 		rawBytes, err := json.Marshal(hit)

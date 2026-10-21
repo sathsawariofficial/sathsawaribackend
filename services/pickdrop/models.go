@@ -528,6 +528,7 @@ type FeeRosterSummary struct {
 	Paid        int64 `json:"paid"`
 	Partial     int64 `json:"partial"`
 	Pending     int64 `json:"pending"`
+	NoFee       int64 `json:"noFee"`
 	Unconfirmed int64 `json:"unconfirmed"`
 	Expected    int64 `json:"expectedAmount"`
 	Collected   int64 `json:"confirmedAmount"`
@@ -677,6 +678,7 @@ type feeRosterTotalsRow struct {
 	Paid        int64
 	Partial     int64
 	Pending     int64
+	NoFee       int64
 	Unconfirmed int64
 	Expected    int64
 	Confirmed   int64
@@ -841,6 +843,7 @@ type DashboardFees struct {
 	PassengersPaid       int64 `json:"passengersPaid"`
 	PassengersPartial    int64 `json:"passengersPartial"`
 	PassengersPending    int64 `json:"passengersPending"`
+	PassengersNoFee      int64 `json:"passengersNoFee"`
 	PassengersOwing      int64 `json:"passengersOwing"`
 	PassengersWithClaims int64 `json:"passengersWithClaims"`
 }

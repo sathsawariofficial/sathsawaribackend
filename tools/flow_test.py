@@ -248,9 +248,16 @@ section("ONE ACCOUNT, TWO ROLES")
 # the point of the whole design: a number that already drives does not become a
 # second person when it starts riding too
 call("Roles the owner holds", "GET", "/api/v1/user/roles", ENV["owner"])
-call("Owner picks up the passenger role", "POST", "/api/v1/user/role", ENV["owner"],
-     {"role": "passenger"},
-     note="no second account and no second number, one more row in user_roles")
+OWNER_DRIVER_ONLY = ENV["owner"]
+r = call("Owner picks up the passenger role", "POST", "/api/v1/user/role", ENV["owner"],
+         {"role": "passenger"},
+         note="no second account and no second number, one more row in user_roles. A new sessionId comes back "
+              "listing the new role, so the app carries on without signing in again")
+check("Picking up a role hands back a new session", bool(data(r, "sessionId")), json.dumps(data(r)))
+call("The session from before the new role cannot reach passenger routes (refused)", "GET", "/api/v1/passenger/pickdrop",
+     OWNER_DRIVER_ONLY, expect=403, note="a token lists the roles held when it was issued")
+call("The new session reaches passenger routes straight away", "GET", "/api/v1/passenger/pickdrop", data(r, "sessionId"))
+ENV["owner"] = data(r, "sessionId") or ENV["owner"]
 call("Picking up a role twice (refused)", "POST", "/api/v1/user/role", ENV["owner"],
      {"role": "passenger"}, expect=400)
 call("Registering as an admin (refused)", "POST", "/api/v1/user/register/admin", OPEN_TOKEN,
@@ -832,6 +839,21 @@ TOMORROW_AT = (pkt_now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
 def roster_row(r, passenger_id):
     return next((x for x in (data(r, "passengers") or []) if x.get("passengerId") == passenger_id), {})
 
+
+r = call("Owner's month before any fee is set", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&page=1", OWNER,
+         note="a month with no fee set and nothing paid is no_fee, never pending: nothing is owed")
+check("A passenger with no fee set is no_fee and owes nothing",
+      roster_row(r, P1_ID).get("status") == "no_fee" and roster_row(r, P1_ID).get("outstanding") == 0,
+      json.dumps(roster_row(r, P1_ID)))
+check("The summary counts the passengers with no fee", (data(r, "summary", "noFee") or 0) >= 2, json.dumps(data(r, "summary")))
+r = call("Owner lists passengers with no fee set", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&status=no_fee&page=1", OWNER)
+check("Both unpriced passengers are listed", bool(roster_row(r, P1_ID)) and bool(roster_row(r, P2_ID)))
+r = call("Owner lists who still owes before any fee", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&status=pending&page=1", OWNER)
+check("Nobody is pending while no fee is set", not roster_row(r, P1_ID) and not roster_row(r, P2_ID))
+r = call("Passenger's fees before any fee is set", "GET", f"/api/v1/passenger/pickdrop/fees?service_id={S}&page=1", P1)
+check("The passenger's month says no_fee and counts as nothing pending",
+      ((data(r, "months") or [{}])[0].get("status") == "no_fee") and data(r, "summary", "pendingMonths") == 0,
+      json.dumps(data(r)))
 
 r = call("Set monthly fees", "PUT", "/api/v1/pickdrop/fees", OWNER,
          {"fromMonth": THIS_MONTH, "fees": [{"passengerId": P1_ID, "amount": 5000}, {"passengerId": P2_ID, "amount": 4000}]},
@@ -1582,7 +1604,16 @@ call("Update ride above the vehicle (refused)", "PATCH", f"/api/v1/driver/ride/u
 call("Update somebody else's ride (refused)", "PATCH", f"/api/v1/driver/ride/update?ride_id={ENV['ride']}", DRV2,
      {"numberOfSeats": 2}, expect=400, note="only the driver of a ride can change it")
 call("Driver rides", "GET", "/api/v1/driver/rides?page=1&status=all", OWNER)
-call("Get one ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OPEN_TOKEN)
+r = call("Get one ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OPEN_TOKEN,
+         note="the booking code is what a rider has to get from the driver, so nobody but the driver is shown it")
+check("Somebody not signed in is not shown the ride's booking code", "code" not in (data(r, "ride") or {"code": 1}))
+r = call("Another driver reads the ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", DRV2)
+check("A signed in driver who does not drive the ride is not shown its code", "code" not in (data(r, "ride") or {"code": 1}))
+r = call("A passenger reads the ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", P1)
+check("A signed in passenger is not shown the ride's code", "code" not in (data(r, "ride") or {"code": 1}))
+r = call("The driver reads their own ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OWNER,
+         note="the ride's own driver may send their session instead of the open token, and is shown the code")
+check("The ride's own driver is shown its booking code", len(str(data(r, "ride", "code") or "")) == 6, data(r, "ride", "code"))
 call("Read a ride that does not exist (refused)", "GET", "/api/v1/ride?ride_id=00000000-0000-4000-8000-000000000000", OPEN_TOKEN,
      expect=400, note="a ride that is gone, closed or whose driver cannot drive is not found")
 r = call("Filtered rides", "GET",
@@ -1590,6 +1621,10 @@ r = call("Filtered rides", "GET",
          f"&estimated_end_time={quote(D_RIDE + ' 23:59:59')}", OPEN_TOKEN,
          note="without dates the search only looks at the next seven days, the ride is further out")
 check("The search finds the carpool ride", ENV["ride"] in ids_of(data(r, "rides"), "id"))
+check("The search shows nobody a booking code", not any("code" in x for x in (data(r, "rides") or [])))
+r = call("The driver's rides", "GET", "/api/v1/driver/rides?page=1&status=all", OWNER)
+check("The driver's own rides carry their booking codes",
+      all(len(str(x.get("code") or "")) == 6 for x in (data(r, "rides") or [])) and bool(data(r, "rides")))
 r = call("Ride templates", "GET", "/api/v1/ride/templates", OWNER)
 templates = data(r) or []
 ENV["ride_template"] = next((t["id"] for t in templates if t.get("rideId") == ENV["ride"]), None)
@@ -1625,7 +1660,8 @@ check("A driver's own notifications are stored, their place alerts never are",
       f"{len(notes)} stored: {[n.get('title') for n in notes]}")
 
 section("LEGACY SEAT BOOKING")
-r = call("Get one ride", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OPEN_TOKEN)
+r = call("The driver reads the code out to a caller", "GET", f"/api/v1/ride?ride_id={ENV['ride']}", OWNER,
+         note="the code only reaches the driver, who reads it out to whoever books")
 ENV["ride_code"] = data(r, "ride", "code")
 call("Book a seat with a negative seat count (refused)", "POST", "/api/v1/driver/seat/book", OWNER, {
     "rideId": ENV["ride"], "name": "Phone Caller", "mobileNumber": "+923001112233",
@@ -1976,7 +2012,7 @@ r = call("Lifecycle driver · Offer a ride", "POST", "/api/v1/ride/create", LC,
           "routeDetails": "Expressway", "vehicleId": LC_V, "makeTemplate": False, "isRecurring": False,
           "frequency": 1, "period": 1, "daysOfWeek": [1]})
 LC_RIDE = data(r, "id")
-r = call("Lifecycle driver's ride", "GET", f"/api/v1/ride?ride_id={LC_RIDE}", OPEN_TOKEN)
+r = call("Lifecycle driver's ride", "GET", f"/api/v1/ride?ride_id={LC_RIDE}", LC)
 LC_CODE = data(r, "ride", "code")
 call("A passenger with an account books the lifecycle driver's ride", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN,
      {"rideId": LC_RIDE, "name": "Ayesha", "mobileNumber": PSG1_M, "seats": 1, "code": LC_CODE})

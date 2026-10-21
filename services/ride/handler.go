@@ -108,7 +108,7 @@ func GetFilteredRidesHandler(ctx *gin.Context) {
 		return
 	}
 
-	rideDetailsResp := filteredRidesResp(rides, totalRows)
+	rideDetailsResp := filteredRidesResp(ctx.GetString(constants.User_KEY), rides, totalRows)
 
 	logger.LogInfo("Response returned from GetFilteredRidesHandler", sessionId)
 	logger.LogDebug2("Response returned from GetFilteredRidesHandler", sessionId, rideDetailsResp)
@@ -369,7 +369,7 @@ func GetRideHandler(ctx *gin.Context) {
 		return
 	}
 
-	rideResp := getRideResp(sessionId, ride, childRides)
+	rideResp := getRideResp(sessionId, ctx.GetString(constants.User_KEY), ride, childRides)
 
 	logger.LogInfo("Response received in GetRideHandler", sessionId)
 	logger.LogDebug2("Response received in GetRideHandler", sessionId, rideResp)

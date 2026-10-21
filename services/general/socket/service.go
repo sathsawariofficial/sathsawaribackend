@@ -36,7 +36,9 @@ func LocationSearch(ctx context.Context, sessionId, requestId string, reqType st
 			logger.LogError(sessionId, locErr)
 		}
 
-		return utils.GeneralSocketResp(sessionId, http.StatusBadRequest, fmt.Sprintf(constants.Failed_To_Do_Job, "get location"))
+		// the search itself failed, which is ours to fix and not the caller's. Finding
+		// nothing is not a failure, it is answered below with an empty list.
+		return utils.GeneralSocketResp(sessionId, http.StatusServiceUnavailable, constants.Place_Search_Unavailable)
 	}
 
 	if len(locations) == 0 {

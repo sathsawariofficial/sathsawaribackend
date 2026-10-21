@@ -373,11 +373,17 @@ accounts = {"name": "1 · Accounts", "item": (
             examples=["Roles the owner holds"]),
         req("Add A Role To My Account", "POST", "/api/v1/user/role", "owner_session",
             body={"role": "passenger"},
+            tests=save("owner_session", "r.data.sessionId"),
             desc=("Picks up another role on the account already signed in. There is one account per mobile "
-                  "number, so a driver who wants to ride does not register again, they add the role here "
-                  "and sign in once more to get a token that lists it. Only driver and passenger can be "
-                  "asked for; an admin is made by another admin."),
-            examples=["Owner picks up the passenger role", "Picking up a role twice (refused)"]),
+                  "number, so a driver who wants to ride does not register again, they add the role here. "
+                  "The response carries a new sessionId listing every active role, the new one included: "
+                  "use it from here on. The session held before still works but lists the old roles, so "
+                  "it is refused (403) on the new role's routes. Only driver and passenger can be asked "
+                  "for; an admin is made by another admin."),
+            examples=["Owner picks up the passenger role",
+                      "The session from before the new role cannot reach passenger routes (refused)",
+                      "The new session reaches passenger routes straight away",
+                      "Picking up a role twice (refused)"]),
         req("Passenger · Logout", "GET", "/api/v1/user/logout", "passenger_session",
             desc=("Ends the session for every role at once, since there is one session per person, and clears "
                   "the device token so nothing is pushed to a phone nobody is signed in on. Followed places and "
@@ -1059,15 +1065,21 @@ rideshare = {"name": "8 · Ride Share", "item": [
 
     req("Driver Rides", "GET", "/api/v1/driver/rides", "owner_session",
         query=[q("page", "1"), q("status", "all")], examples=["Driver rides"]),
-    req("Get One Ride", "GET", "/api/v1/ride", "open_token", query=[q("ride_id", "{{ride_id}}")],
+    req("Get One Ride", "GET", "/api/v1/ride", "owner_session", query=[q("ride_id", "{{ride_id}}")],
         tests=save("ride_code", "r.data.ride.code"),
-        desc="A ride that is gone, closed, or whose driver cannot drive right now (suspended or switched driving off) is not found.",
-        examples=["Get one ride", "Get a ride series", "The ride is still active",
+        desc=("Takes the open token or a signed in session. code, the booking code a passenger needs to book, is "
+              "only in the response when the caller is the ride's own driver signed in with their session; for "
+              "anybody else, the open token included, the field is left out. A ride that is gone, closed, or "
+              "whose driver cannot drive right now (suspended or switched driving off) is not found."),
+        examples=["The driver reads their own ride", "Get one ride", "Another driver reads the ride",
+                  "The driver reads the code out to a caller",
+                  "A passenger reads the ride", "Get a ride series", "The ride is still active",
                   "Read a ride that does not exist (refused)", "A ride whose driver stopped driving is not found"]),
     req("Filtered Rides", "GET", "/api/v1/ride/filtered", "open_token",
         query=[q("page", "1"), q("search", "LocationA1"),
                q("start_time", "{{ride_date}} 00:00:00"), q("estimated_end_time", "{{ride_date}} 23:59:59")],
-        desc="Without start_time and estimated_end_time the search covers the next seven days only.",
+        desc=("Without start_time and estimated_end_time the search covers the next seven days only. Takes the open "
+              "token or a signed in session, and never carries a ride's booking code."),
         examples=["Filtered rides"]),
     req("Ride Templates", "GET", "/api/v1/ride/templates", "owner_session",
         tests=save_from_list("ride_template_id", "r.data", "rideId", "ride_id", "id"),
@@ -1200,7 +1212,10 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
 
     req("Switch A Role Off Or Back On", "PATCH", "/api/v1/user/role/status", "lifecycle_driver_session",
         body={"role": "driver", "status": "inactive"},
+        tests=save("lifecycle_driver_session", "r.data.sessionId"),
         desc=("Self-service, distinct from an admin suspension — send status active to switch back on. "
+              "Returns the account's roles and a new sessionId listing the roles active now, so a role "
+              "switched back on is usable straight away. "
               "One role at a time: somebody who drives and rides can stop driving and go on riding, and "
               "their account, their vehicles and their history stay where they are.\n\n"
               "The last thing an account can still do cannot be switched off. Signing in only hands back "
@@ -1213,10 +1228,12 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
                   "Driver · Switch off the only role there is (refused)",
                   "Owner switches driving off while running the service (refused)"]),
 
-    req("Add A Role, Then Sign In Again", "POST", "/api/v1/user/role", "lifecycle_driver_session",
+    req("Add A Role, Keep Going On The New Session", "POST", "/api/v1/user/role", "lifecycle_driver_session",
         body={"role": "passenger"},
-        desc=("The token you are holding lists the roles you had when it was minted, so after taking one "
-              "up you sign in again to get one that carries it."),
+        tests=save("lifecycle_driver_session", "r.data.sessionId"),
+        desc=("The token you are holding lists the roles you had when it was minted, so the response hands back "
+              "a new sessionId that carries the new role. Use it in place of the old one; signing in again "
+              "is not needed."),
         examples=["Lifecycle driver · Also take up riding"]),
 
     req("Lifecycle Passenger · Register", "POST", "/api/v1/user/register/passenger", "open_token",
@@ -1454,18 +1471,22 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
               "month included), newest first, each with the fee in force, paid / confirmed / unconfirmed / "
               "disputed / outstanding, its status and its payments. The summary adds up every month. Readable for a "
               "service the passenger has left or that has closed."),
-        examples=["Passenger's fees", "Passenger's fees after the change", "Waqar's fees",
+        examples=["Passenger's fees", "Passenger's fees before any fee is set", "Passenger's fees after the change", "Waqar's fees",
                   "The parent's own fees do not include Waqar's", "Fees of a service never joined (refused)"]),
 
     req("Fees Of A Month", "GET", "/api/v1/pickdrop/fees", "owner_session",
         query=[q("month", "{{this_month}}"), q("status", "pending", disabled=True), q("search", "ayes", disabled=True),
                q("service_id", "{{service_id}}", disabled=True), q("page", "1")],
         desc=("The owner's list of a month (this month when left out): everybody who belonged to the service at any "
-              "point of it and anybody who paid toward it, by name, each with their payments. status is paid, "
-              "partial, pending, unconfirmed (claims still waiting on the owner) or all; search matches the name. "
+              "point of it and anybody who paid toward it, by name, each with their payments. Each row's status is "
+              "paid, partial (part of a set fee paid), pending (a fee is set and nothing is paid yet) or no_fee (no "
+              "fee is set for the month and nothing was paid, so nothing is owed). Only partial and pending ever have "
+              "something outstanding. The status filter takes those four, unconfirmed (claims still waiting on the "
+              "owner) or all; search matches the name. "
               "The summary counts the whole month whatever the filter. A passenger deleted since keeps their name "
               "with isDeleted true. service_id reads a service the owner ran before."),
-        examples=["Owner's list of the month", "Owner lists who still owes", "Owner lists claims waiting on them",
+        examples=["Owner's list of the month", "Owner's month before any fee is set", "Owner lists passengers with no fee set",
+                  "Owner lists who still owes", "Owner lists claims waiting on them",
                   "Owner looks a passenger up by name", "Owner's list after the dispute", "Third owner's list of the month",
                   "Unknown standing (refused)", "A member driver reads the owner's fees (refused)"]),
 

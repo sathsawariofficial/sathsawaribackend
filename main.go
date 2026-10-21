@@ -98,8 +98,6 @@ func main() {
 
 			ridePublic := public.Group("/ride")
 			{
-				ridePublic.GET("/filtered", ride.GetFilteredRidesHandler)
-				ridePublic.GET("", ride.GetRideHandler)
 				ridePublic.GET("/request", passenger.GetRideRequestHandler)
 			}
 
@@ -119,6 +117,15 @@ func main() {
 			{
 				pickDropPublic.GET("/advertisements/search", pickdrop.SearchAdvertisementsHandler)
 			}
+		}
+
+		// Rides anybody may look at. A ride's booking code is only ever shown to its own
+		// driver, so these also take a signed in session to know who is looking.
+		rideOpen := v1.Group("/ride")
+		rideOpen.Use(middleware.PublicOrSignedIn())
+		{
+			rideOpen.GET("/filtered", ride.GetFilteredRidesHandler)
+			rideOpen.GET("", ride.GetRideHandler)
 		}
 
 		protected := v1.Group("")

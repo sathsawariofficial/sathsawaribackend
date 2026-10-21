@@ -524,10 +524,10 @@ func ParseFeeRosterFilter(month, status, search string) (filter FeeRosterFilter,
 	switch status {
 	case "", constants.Fee_Month_All:
 		filter.Status = constants.Fee_Month_All
-	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending, constants.Fee_Month_Unconfirmed:
+	case constants.Fee_Month_Paid, constants.Fee_Month_Partial, constants.Fee_Month_Pending, constants.Fee_Month_No_Fee, constants.Fee_Month_Unconfirmed:
 		filter.Status = status
 	default:
-		return filter, fmt.Errorf(constants.Invalid_Data, "status, use paid, partial, pending, unconfirmed or all")
+		return filter, fmt.Errorf(constants.Invalid_Data, "status, use paid, partial, pending, no_fee, unconfirmed or all")
 	}
 
 	filter.Search = strings.TrimSpace(search)

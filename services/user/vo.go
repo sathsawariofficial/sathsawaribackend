@@ -58,8 +58,8 @@ func profileResponse(msg string, info UserInfo) utils.APIResponse {
 	}
 }
 
-func rolesResponse(msg string, roles []postgress.UserRole) utils.APIResponse {
-	response := RolesResponse{}
+func rolesResponse(msg string, roles []postgress.UserRole, token string) utils.APIResponse {
+	response := RolesResponse{Token: token}
 	for _, role := range roles {
 		response.Roles = append(response.Roles, RoleInfo{Role: role.Role, Status: role.Status})
 	}

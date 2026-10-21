@@ -182,12 +182,12 @@ func GetRolesHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from GetRolesHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, rolesResponse(constants.Success, roles))
+	ctx.JSON(http.StatusOK, rolesResponse(constants.Success, roles, ""))
 }
 
 // AddRoleHandler lets somebody already signed in pick up another role. They keep
-// their account, their number and their history, and the app has to sign in again
-// to get a token that lists the new role.
+// their account, their number and their history, and are handed a new session that
+// lists the new role, so the app goes on without signing in again.
 func AddRoleHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in AddRoleHandler", sessionId)
@@ -211,7 +211,7 @@ func AddRoleHandler(ctx *gin.Context) {
 		return
 	}
 
-	roles, err := AddRole(ctx, sessionId, ctx.GetString(constants.User_KEY), request.Role)
+	roles, token, err := AddRole(ctx, sessionId, ctx.GetString(constants.User_KEY), request.Role)
 	if err != nil {
 		logger.LogError(sessionId, "add role error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -223,7 +223,7 @@ func AddRoleHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from AddRoleHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, rolesResponse(fmt.Sprintf(constants.Added_Successfully, "the "+request.Role+" role"), roles))
+	ctx.JSON(http.StatusOK, rolesResponse(fmt.Sprintf(constants.Added_Successfully, "the "+request.Role+" role"), roles, token))
 }
 
 func UpdateRoleStatusHandler(ctx *gin.Context) {
@@ -249,7 +249,8 @@ func UpdateRoleStatusHandler(ctx *gin.Context) {
 		return
 	}
 
-	if err := SetRoleStatus(ctx, sessionId, ctx.GetString(constants.User_KEY), request.Role, request.Status); err != nil {
+	roles, token, err := SetRoleStatus(ctx, sessionId, ctx.GetString(constants.User_KEY), request.Role, request.Status)
+	if err != nil {
 		logger.LogError(sessionId, "role status error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -260,7 +261,7 @@ func UpdateRoleStatusHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from UpdateRoleStatusHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, messageResponse(fmt.Sprintf(constants.Updated_Successfully, "the "+request.Role+" role")))
+	ctx.JSON(http.StatusOK, rolesResponse(fmt.Sprintf(constants.Updated_Successfully, "the "+request.Role+" role"), roles, token))
 }
 
 func ChangePasswordHandler(ctx *gin.Context) {

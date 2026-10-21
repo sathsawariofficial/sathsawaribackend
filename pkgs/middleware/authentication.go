@@ -22,6 +22,14 @@ func Public() gin.HandlerFunc {
 	return authenticate(constants.OPEN_TOKEN, "")
 }
 
+// PublicOrSignedIn guards a public endpoint that tells a signed in caller more than it
+// tells anybody else, the ride's own driver its booking code among them. The open token
+// is enough to get in. A signed in session is accepted too, and then the user is put on
+// the context as Authenticated would put them.
+func PublicOrSignedIn() gin.HandlerFunc {
+	return authenticate(constants.NO_TOKEN_TYPE, "")
+}
+
 // Authenticated guards what every signed in person may reach whatever they are,
 // their own profile and their own password among them. The role they hold does not
 // come into it, only that the account is theirs and is active.

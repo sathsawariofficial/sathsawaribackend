@@ -275,7 +275,7 @@ func Roles(ctx *gin.Context, sessionId, userId string) (roles []postgress.UserRo
 // proved, they are already holding a token for this account, so the role starts
 // active straight away. Only roles somebody may give themselves are allowed: an
 // admin is made by another admin, never by asking.
-func AddRole(ctx *gin.Context, sessionId, userId, role string) (roles []postgress.UserRole, err error) {
+func AddRole(ctx *gin.Context, sessionId, userId, role string) (roles []postgress.UserRole, token string, err error) {
 	logger.LogInfo("Request received in AddRole", sessionId)
 
 	existing, err := database.GetUserRoles(ctx, userId)
@@ -312,13 +312,7 @@ func AddRole(ctx *gin.Context, sessionId, userId, role string) (roles []postgres
 		return
 	}
 
-	// the token they are holding lists the roles they had a moment ago, so it has to
-	// be replaced before the new role is reachable
-	roles, err = database.GetUserRoles(ctx, userId)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		err = nil
-	}
+	roles, token = reissueToken(ctx, sessionId, userId)
 
 	logger.LogInfo("Response returned from AddRole", sessionId)
 
@@ -334,11 +328,10 @@ func AddRole(ctx *gin.Context, sessionId, userId, role string) (roles []postgres
 // that is a locked door with the key on the inside. Somebody who really means to go
 // deletes the account instead, and an admin suspending the same role is a different
 // thing, deliberately recoverable by the admin who did it.
-func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (err error) {
+func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (roles []postgress.UserRole, token string, err error) {
 	logger.LogInfo("Request received in SetRoleStatus", sessionId)
 
 	if status != constants.Status_Active {
-		var roles []postgress.UserRole
 		if roles, err = database.GetUserRoles(ctx, userId); err != nil {
 			logger.LogError(sessionId, err)
 			err = fmt.Errorf(constants.Failed_To_Do_Job, "update the role")
@@ -373,6 +366,8 @@ func SetRoleStatus(ctx *gin.Context, sessionId, userId, role, status string) (er
 
 	utils.SendOwnerNotices(ctx, sessionId, notices)
 	utils.NotifyRidesOnHold(ctx, sessionId, onHold)
+
+	roles, token = reissueToken(ctx, sessionId, userId)
 
 	logger.LogInfo("Response returned from SetRoleStatus", sessionId)
 
