@@ -2,6 +2,7 @@ package pickdrop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"rideshare/pkgs/configuration"
@@ -12,7 +13,6 @@ import (
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -2386,17 +2386,7 @@ func monthLabel(month string) string {
 
 // rupees is an amount as a notification says it, Rs 12,500.
 func rupees(amount int64) string {
-	digits := strconv.FormatInt(amount, 10)
-
-	grouped := make([]byte, 0, len(digits)+len(digits)/3)
-	for i := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			grouped = append(grouped, ',')
-		}
-		grouped = append(grouped, digits[i])
-	}
-
-	return "Rs " + string(grouped)
+	return utils.Rupees(amount)
 }
 
 func paidOnLabel(at time.Time) string {
@@ -2894,19 +2884,7 @@ func getFeeRoster(orgCtx *gin.Context, serviceId string, filter FeeRosterFilter,
 	params["offset"] = offset
 	match := feeRosterMatch(filter)
 
-	if err = db.Raw(`
-		SELECT
-			COUNT(*) AS passengers,
-			COUNT(*) FILTER (WHERE `+match+`) AS matching,
-			COUNT(*) FILTER (WHERE status = @paid) AS paid,
-			COUNT(*) FILTER (WHERE status = @partial) AS partial,
-			COUNT(*) FILTER (WHERE status = @pending) AS pending,
-			COUNT(*) FILTER (WHERE awaiting_count > 0) AS unconfirmed,
-			COALESCE(SUM(fee), 0) AS expected,
-			COALESCE(SUM(confirmed_amount), 0) AS confirmed,
-			COALESCE(SUM(claimed_amount), 0) AS claimed,
-			COALESCE(SUM(GREATEST(fee - confirmed_amount - claimed_amount, 0)), 0) AS outstanding
-		FROM (`+feeRosterSelect+`) AS months`, params).Scan(&totals).Error; err != nil {
+	if totals, err = getFeeRosterTotals(db, params, match); err != nil {
 		return
 	}
 
@@ -2921,6 +2899,28 @@ func getFeeRoster(orgCtx *gin.Context, serviceId string, filter FeeRosterFilter,
 	}
 
 	payments, err = getFeePayments(db, serviceId, passengerIds, []string{filter.Month})
+
+	return
+}
+
+// getFeeRosterTotals adds up a whole month of a service, how many passengers stand
+// where and what was expected, paid and is still owed. matching counts the rows the
+// filter's condition leaves, TRUE when there is no filter.
+func getFeeRosterTotals(db *gorm.DB, params map[string]interface{}, match string) (totals feeRosterTotalsRow, err error) {
+	err = db.Raw(`
+		SELECT
+			COUNT(*) AS passengers,
+			COUNT(*) FILTER (WHERE `+match+`) AS matching,
+			COUNT(*) FILTER (WHERE status = @paid) AS paid,
+			COUNT(*) FILTER (WHERE status = @partial) AS partial,
+			COUNT(*) FILTER (WHERE status = @pending) AS pending,
+			COUNT(*) FILTER (WHERE awaiting_count > 0) AS unconfirmed,
+			COALESCE(SUM(fee), 0) AS expected,
+			COALESCE(SUM(confirmed_amount), 0) AS confirmed,
+			COALESCE(SUM(claimed_amount), 0) AS claimed,
+			COALESCE(SUM(GREATEST(fee - confirmed_amount - claimed_amount, 0)), 0) AS outstanding,
+			COUNT(*) FILTER (WHERE fee - confirmed_amount - claimed_amount > 0) AS owing
+		FROM (`+feeRosterSelect+`) AS months`, params).Scan(&totals).Error
 
 	return
 }
@@ -2967,7 +2967,7 @@ func getFeePayments(db *gorm.DB, serviceId string, passengerIds, months []string
 func remindFees(orgCtx *gin.Context, sessionId string, service postgress.PickDropService, month string) (notices []notice, err error) {
 	logger.LogInfo("Request received in remindFees", sessionId)
 
-	key := fmt.Sprintf("pickdrop:fee_reminder:%s:%s", service.ID, month)
+	key := feeReminderKey(service.ID, month)
 	count, err := redis.IncrementWithTTL(database.DatabaseConn.RedisConn, key, constants.Fee_Reminder_Cooldown_Hours*time.Hour)
 	if err != nil {
 		return
@@ -3388,4 +3388,159 @@ func withdrawDriverPayment(orgCtx *gin.Context, sessionId, ownerId, paymentId st
 	logger.LogInfo("Response returned from withdrawDriverPayment", sessionId)
 
 	return
+}
+
+// getOwnerDashboard reads everything the owner's dashboard shows: the members, then
+// every other count in one query, this month's fees through the same roster the Fees
+// screen adds up, the trips under way and the next one to start.
+func getOwnerDashboard(orgCtx *gin.Context, service postgress.PickDropService) (data ownerDashboardData, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	now := database.BusinessNow()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, constants.Business_Location)
+
+	data.Service = service
+	data.Today = now.Format(constants.Date_Layout)
+	data.Month = now.Format(constants.Month_Layout)
+	nowMinute := now.Format(constants.Minute_Datetime_Layout)
+
+	if data.Members, err = getServiceCounts(db, service.ID); err != nil {
+		return
+	}
+
+	if err = db.Raw(`
+		SELECT
+			(SELECT COUNT(*) FROM pick_drop_drivers WHERE service_id = @service AND status = @pending) AS pending_drivers,
+			(SELECT COUNT(*) FROM pick_drop_vehicles WHERE service_id = @service AND status = @pending) AS pending_vehicles,
+			(SELECT COUNT(*) FROM pick_drop_passengers WHERE service_id = @service AND status = @pending) AS pending_passengers,
+			(SELECT COALESCE(SUM(seat_capacity), 0) FROM shifts WHERE service_id = @service AND status = @active) AS seat_capacity,
+			(SELECT COALESCE(SUM(occupied_seats), 0) FROM shifts WHERE service_id = @service AND status = @active) AS occupied_seats,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today) AS trips_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today
+				AND status = @scheduled) AS scheduled_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today
+				AND status = @scheduled AND starts_at <= @now) AS not_started_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today
+				AND status = @inTransit) AS in_transit_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today
+				AND status = @completed) AS completed_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND occurrence_date = @today
+				AND status = @missed) AS missed_today,
+			(SELECT COUNT(DISTINCT shift_attendances.passenger_id) FROM shift_attendances JOIN shift_occurrences ON shift_occurrences.id = shift_attendances.occurrence_id
+				WHERE shift_occurrences.service_id = @service AND shift_occurrences.occurrence_date = @today
+				AND shift_attendances.status = @present) AS passengers_travelling,
+			(SELECT COUNT(DISTINCT shift_attendances.passenger_id) FROM shift_attendances JOIN shift_occurrences ON shift_occurrences.id = shift_attendances.occurrence_id
+				WHERE shift_occurrences.service_id = @service AND shift_occurrences.occurrence_date = @today
+				AND shift_attendances.status = @absent) AS passengers_absent,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND status = @completed
+				AND occurrence_date >= @trendStart AND occurrence_date <= @today) AS completed_recent,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND status = @completed AND auto_completed
+				AND occurrence_date >= @trendStart AND occurrence_date <= @today) AS auto_completed_recent,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE service_id = @service AND status = @missed
+				AND occurrence_date >= @trendStart AND occurrence_date <= @today) AS missed_recent,
+			(SELECT COUNT(*) FROM pick_drop_driver_payments WHERE service_id = @service AND acknowledgement <> @withdrawn
+				AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS payouts,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE service_id = @service
+				AND acknowledgement <> @withdrawn AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS paid_out,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE service_id = @service
+				AND acknowledgement = @ackReceived AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS payout_received,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE service_id = @service
+				AND acknowledgement = @ackNotReceived AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS payout_not_received,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE service_id = @service
+				AND acknowledgement = @ackPending AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS payout_pending,
+			(SELECT COUNT(*) FROM pick_drop_driver_payments WHERE service_id = @service
+				AND acknowledgement = @ackNotReceived) AS open_not_received,
+			(SELECT COALESCE(ROUND(AVG(driver_ratings.rating)::numeric, 1), 0) FROM driver_ratings
+				JOIN shift_occurrences ON shift_occurrences.id = driver_ratings.trip_id
+				WHERE driver_ratings.source = @shiftSource AND shift_occurrences.service_id = @service
+				AND driver_ratings.created_at >= @since) AS rating_average,
+			(SELECT COUNT(*) FROM driver_ratings
+				JOIN shift_occurrences ON shift_occurrences.id = driver_ratings.trip_id
+				WHERE driver_ratings.source = @shiftSource AND shift_occurrences.service_id = @service
+				AND driver_ratings.created_at >= @since) AS rating_count
+	`, map[string]interface{}{
+		"service":        service.ID,
+		"pending":        constants.Membership_Status_Pending,
+		"active":         constants.Shift_Status_Active,
+		"today":          data.Today,
+		"now":            nowMinute,
+		"scheduled":      constants.Occurrence_Status_Scheduled,
+		"inTransit":      constants.Occurrence_Status_In_Transit,
+		"completed":      constants.Occurrence_Status_Completed,
+		"missed":         constants.Occurrence_Status_Missed,
+		"present":        constants.Attendance_Present,
+		"absent":         constants.Attendance_Absent,
+		"trendStart":     database.AddDays(data.Today, 1-constants.Dashboard_Trend_Days),
+		"monthTime":      monthStart,
+		"nextMonthTime":  monthStart.AddDate(0, 1, 0),
+		"withdrawn":      constants.Payment_Ack_Withdrawn,
+		"ackReceived":    constants.Payment_Ack_Received,
+		"ackNotReceived": constants.Payment_Ack_Not_Received,
+		"ackPending":     constants.Payment_Ack_Pending,
+		"shiftSource":    constants.Rating_Source_Shift,
+		"since":          now.AddDate(0, 0, -constants.Dashboard_Rating_Days),
+	}).Scan(&data.Counts).Error; err != nil {
+		return
+	}
+
+	if data.Fees, err = getFeeRosterTotals(db, feeRosterParams(service.ID, FeeRosterFilter{Month: data.Month}), "TRUE"); err != nil {
+		return
+	}
+
+	if err = db.Where("service_id = ?", service.ID).
+		Where("status = ?", constants.Occurrence_Status_In_Transit).
+		Order("started_at, id").
+		Limit(constants.Dashboard_On_The_Road).
+		Find(&data.OnTheRoad).Error; err != nil {
+		return
+	}
+
+	if err = db.Where("service_id = ?", service.ID).
+		Where("occurrence_date = ?", data.Today).
+		Where("status = ?", constants.Occurrence_Status_Scheduled).
+		Where("starts_at <= ?", nowMinute).
+		Order("starts_at, id").
+		Limit(constants.Dashboard_On_The_Road).
+		Find(&data.LateTrips).Error; err != nil {
+		return
+	}
+
+	if _, e := redis.GetRedisValue(database.DatabaseConn.RedisConn, feeReminderKey(service.ID, data.Month)); e == nil {
+		data.RemindedRecently = true
+	}
+
+	var next []postgress.ShiftOccurrence
+	if err = db.Where("service_id = ?", service.ID).
+		Where("status = ?", constants.Occurrence_Status_Scheduled).
+		Where("starts_at > ?", nowMinute).
+		Order("starts_at, id").
+		Limit(1).
+		Find(&next).Error; err != nil {
+		return
+	}
+	if len(next) > 0 {
+		data.NextTrip = &next[0]
+	}
+
+	return
+}
+
+// feeReminderKey holds the cooldown of a month's reminder for one service.
+func feeReminderKey(serviceId, month string) string {
+	return fmt.Sprintf("pickdrop:fee_reminder:%s:%s", serviceId, month)
+}
+
+// routeStopCount is how many stops a trip's frozen route has.
+func routeStopCount(route string) int {
+	var stops []struct {
+		Sequence int `json:"sequence"`
+	}
+	if err := json.Unmarshal([]byte(route), &stops); err != nil {
+		return 0
+	}
+
+	return len(stops)
 }

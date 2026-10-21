@@ -3,6 +3,7 @@ package pickdrop
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
@@ -718,4 +719,212 @@ func dataResp(data any) utils.APIResponse {
 		Message: constants.Success,
 		Data:    data,
 	}
+}
+
+func ownerDashboardResp(data ownerDashboardData) utils.APIResponse {
+	counts, members, fees := data.Counts, data.Members, data.Fees
+
+	resp := OwnerDashboardResponse{
+		Date:        data.Today,
+		Month:       data.Month,
+		ServiceId:   data.Service.ID,
+		ServiceName: data.Service.Name,
+		Members: DashboardMembers{
+			Drivers:       members.ApprovedDrivers,
+			VehicleOwners: members.ApprovedVehicleOwners,
+			Vehicles:      members.ApprovedVehicles,
+			Passengers:    members.ApprovedPassengers,
+			ActiveShifts:  members.ActiveShifts,
+			SeatCapacity:  counts.SeatCapacity,
+			OccupiedSeats: counts.OccupiedSeats,
+			FreeSeats:     max(counts.SeatCapacity-counts.OccupiedSeats, 0),
+		},
+		Requests: DashboardRequests{
+			Drivers:    counts.PendingDrivers,
+			Vehicles:   counts.PendingVehicles,
+			Passengers: counts.PendingPassengers,
+			Total:      counts.PendingDrivers + counts.PendingVehicles + counts.PendingPassengers,
+		},
+		Today: DashboardToday{
+			Trips: DashboardTripCounts{
+				Total:      counts.TripsToday,
+				Scheduled:  counts.ScheduledToday,
+				NotStarted: counts.NotStartedToday,
+				InTransit:  counts.InTransitToday,
+				Completed:  counts.CompletedToday,
+				Missed:     counts.MissedToday,
+			},
+			PassengersTravelling: counts.PassengersTravelling,
+			PassengersAbsent:     counts.PassengersAbsent,
+			OnTheRoad:            []DashboardRoadTrip{},
+		},
+		LastDays: DashboardTrend{
+			Days:          constants.Dashboard_Trend_Days,
+			Completed:     counts.CompletedRecent,
+			AutoCompleted: counts.AutoCompletedRecent,
+			Missed:        counts.MissedRecent,
+		},
+		Fees: DashboardFees{
+			Expected:             fees.Expected,
+			Confirmed:            fees.Confirmed,
+			Unconfirmed:          fees.Claimed,
+			Outstanding:          fees.Outstanding,
+			PassengersPaid:       fees.Paid,
+			PassengersPartial:    fees.Partial,
+			PassengersPending:    fees.Pending,
+			PassengersOwing:      fees.Owing,
+			PassengersWithClaims: fees.Unconfirmed,
+		},
+		DriverPayments: DashboardDriverPayout{
+			Payments:          counts.Payouts,
+			PaidAmount:        counts.PaidOut,
+			ReceivedAmount:    counts.PayoutReceived,
+			NotReceivedAmount: counts.PayoutNotReceived,
+			PendingAmount:     counts.PayoutPending,
+			OpenNotReceived:   counts.OpenNotReceived,
+		},
+		Rating: DashboardRating{
+			Days:    constants.Dashboard_Rating_Days,
+			Average: counts.RatingAverage,
+			Count:   counts.RatingCount,
+		},
+		Attention: []AttentionItem{},
+	}
+
+	if ended := counts.CompletedRecent + counts.MissedRecent; ended > 0 {
+		resp.LastDays.CompletionRate = counts.CompletedRecent * 100 / ended
+	}
+
+	for _, trip := range data.OnTheRoad {
+		resp.Today.OnTheRoad = append(resp.Today.OnTheRoad, DashboardRoadTrip{
+			ShiftId:         trip.ShiftID,
+			ShiftName:       trip.ShiftName,
+			DriverName:      trip.DriverName,
+			DriverMobile:    trip.DriverMobile,
+			VehicleNumber:   trip.VehicleNumber,
+			StartedAt:       trip.StartedAt,
+			ReachedSequence: trip.ReachedSequence,
+			StopCount:       routeStopCount(trip.Route),
+			Date:            trip.OccurrenceDate,
+			Actions:         []DashboardAction{openTripAction(trip.ShiftID, trip.OccurrenceDate)},
+		})
+	}
+
+	resp.Today.LateTrips = []DashboardLateTrip{}
+	for _, trip := range data.LateTrips {
+		resp.Today.LateTrips = append(resp.Today.LateTrips, DashboardLateTrip{
+			ShiftId:       trip.ShiftID,
+			ShiftName:     trip.ShiftName,
+			DriverName:    trip.DriverName,
+			DriverMobile:  trip.DriverMobile,
+			VehicleNumber: trip.VehicleNumber,
+			Date:          trip.OccurrenceDate,
+			StartTime:     trip.StartTime,
+			Actions:       []DashboardAction{openTripAction(trip.ShiftID, trip.OccurrenceDate), announceAction(trip.ShiftID)},
+		})
+	}
+
+	if trip := data.NextTrip; trip != nil {
+		resp.NextTrip = &DashboardTripBrief{
+			ShiftId:       trip.ShiftID,
+			ShiftName:     trip.ShiftName,
+			DriverName:    trip.DriverName,
+			VehicleNumber: trip.VehicleNumber,
+			Date:          trip.OccurrenceDate,
+			StartTime:     trip.StartTime,
+			EndTime:       trip.EndTime,
+			Actions:       []DashboardAction{openTripAction(trip.ShiftID, trip.OccurrenceDate), announceAction(trip.ShiftID)},
+		}
+	}
+
+	attention := func(kind string, count, amount int64, message string, actions ...DashboardAction) {
+		resp.Attention = append(resp.Attention, AttentionItem{Type: kind, Count: count, Amount: amount, Message: message, Actions: actions})
+	}
+	list := func(label, path string, query ...string) DashboardAction {
+		return DashboardAction{Kind: constants.Action_Kind_List, Label: label, Method: http.MethodGet, Path: apiPath(path, query...)}
+	}
+	month := data.Month
+
+	// most urgent first: a trip that is late now, then people waiting on a decision,
+	// then money, then what already went wrong
+	if n := counts.NotStartedToday; n > 0 {
+		attention(constants.Attention_Trips_Not_Started, n, 0, fmt.Sprintf(constants.Attention_Message_Trips_Not_Started, n),
+			list(constants.Action_Label_Late_Trips, "/shift/service/trips",
+				constants.Date_Key, data.Today, constants.Status_Key, constants.Occurrence_Status_Scheduled, constants.Page_Key, "1"))
+	}
+	if n := resp.Requests.Total; n > 0 {
+		actions := []DashboardAction{}
+		for _, kind := range []struct {
+			count       int64
+			label, kind string
+		}{
+			{counts.PendingDrivers, constants.Action_Label_Review_Drivers, constants.Request_Type_Driver},
+			{counts.PendingVehicles, constants.Action_Label_Review_Vehicles, constants.Request_Type_Vehicle},
+			{counts.PendingPassengers, constants.Action_Label_Review_Passengers, constants.Request_Type_Passenger},
+		} {
+			if kind.count > 0 {
+				actions = append(actions, list(kind.label, "/pickdrop/requests", constants.Type_Key, kind.kind, constants.Page_Key, "1"))
+			}
+		}
+		attention(constants.Attention_Join_Requests, n, 0, fmt.Sprintf(constants.Attention_Message_Join_Requests, n), actions...)
+	}
+	if n := fees.Unconfirmed; n > 0 {
+		attention(constants.Attention_Fee_Claims, n, fees.Claimed,
+			fmt.Sprintf(constants.Attention_Message_Fee_Claims, n, monthLabel(month)),
+			list(constants.Action_Label_Review_Claims, "/pickdrop/fees",
+				constants.Month_Key, month, constants.Status_Key, constants.Fee_Month_Unconfirmed, constants.Page_Key, "1"))
+	}
+	if n := fees.Owing; n > 0 {
+		actions := []DashboardAction{}
+		if !data.RemindedRecently {
+			actions = append(actions, DashboardAction{Kind: constants.Action_Kind_Request, Label: constants.Action_Label_Remind_All,
+				Method: http.MethodPost, Path: apiPath("/pickdrop/fees/remind"), Body: map[string]interface{}{"month": month}})
+		}
+		actions = append(actions, list(constants.Action_Label_See_Owing, "/pickdrop/fees",
+			constants.Month_Key, month, constants.Status_Key, constants.Fee_Month_All, constants.Page_Key, "1"))
+		attention(constants.Attention_Fees_Outstanding, n, fees.Outstanding,
+			fmt.Sprintf(constants.Attention_Message_Fees_Outstanding, rupees(fees.Outstanding), monthLabel(month), n), actions...)
+	}
+	if n := counts.OpenNotReceived; n > 0 {
+		attention(constants.Attention_Payments_Not_Received, n, 0, fmt.Sprintf(constants.Attention_Message_Payments_Not_Received, n),
+			list(constants.Action_Label_Review_Payments, "/pickdrop/driver/payments",
+				constants.Status_Key, constants.Payment_Ack_Not_Received, constants.Page_Key, "1"))
+	}
+	if n := counts.MissedRecent; n > 0 {
+		attention(constants.Attention_Missed_Trips, n, 0, fmt.Sprintf(constants.Attention_Message_Missed_Trips, n),
+			list(constants.Action_Label_Missed_Trips, "/shift/service/trips",
+				constants.Status_Key, constants.Occurrence_Status_Missed, constants.Page_Key, "1"))
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data:    resp,
+	}
+}
+
+// openTripAction opens one day of a shift, the trip screen.
+func openTripAction(shiftId, date string) DashboardAction {
+	return DashboardAction{Kind: constants.Action_Kind_List, Label: constants.Action_Label_Open_Trip, Method: http.MethodGet,
+		Path: apiPath("/shift/trip", constants.Shift_Key, shiftId, constants.Date_Key, date)}
+}
+
+// announceAction is a message to everybody on a shift, the form fills in the message.
+func announceAction(shiftId string) DashboardAction {
+	return DashboardAction{Kind: constants.Action_Kind_Form, Label: constants.Action_Label_Announce, Method: http.MethodPost,
+		Path: apiPath("/shift/announcement"), Body: map[string]interface{}{"shiftId": shiftId}}
+}
+
+// apiPath is an endpoint of this API with its query, given as key, value pairs.
+func apiPath(path string, query ...string) string {
+	values := url.Values{}
+	for i := 0; i+1 < len(query); i += 2 {
+		values.Add(query[i], query[i+1])
+	}
+
+	if len(values) == 0 {
+		return constants.Api_Prefix + path
+	}
+
+	return constants.Api_Prefix + path + "?" + values.Encode()
 }

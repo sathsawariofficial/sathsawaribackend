@@ -647,6 +647,78 @@ const (
 	Payment_Ack_Withdrawn = "withdrawn"
 )
 
+// What a dashboard asks its reader to look at. Each item is a type the app can route on,
+// a count, an amount when money is involved, and a sentence to show as it is. Only the
+// ones with something in them are sent.
+const (
+	// a driver's dashboard
+	Attention_No_Vehicle              = "no_vehicle"
+	Attention_Bookings_To_Confirm     = "bookings_to_confirm"
+	Attention_Trip_To_Start           = "trip_to_start"
+	Attention_Payments_To_Acknowledge = "payments_to_acknowledge"
+
+	// a Pick & Drop owner's dashboard
+	Attention_Join_Requests         = "join_requests"
+	Attention_Trips_Not_Started     = "trips_not_started"
+	Attention_Fee_Claims            = "fee_claims"
+	Attention_Fees_Outstanding      = "fees_outstanding"
+	Attention_Missed_Trips          = "missed_trips"
+	Attention_Payments_Not_Received = "payments_not_received"
+
+	Attention_Message_No_Vehicle              = "Register a vehicle to start offering rides"
+	Attention_Message_Bookings_To_Confirm     = "%d booking(s) on your rides are waiting for you to reserve the seats"
+	Attention_Message_Trip_To_Start           = "Your trip on the shift %s can be started now, it is due at %s"
+	Attention_Message_Payments_To_Acknowledge = "%d payment(s) from owners, %s in all, are waiting for you to say whether they reached you"
+	Attention_Message_Join_Requests           = "%d join request(s) are waiting for your decision"
+	Attention_Message_Trips_Not_Started       = "%d of today's trips should have started by now and have not"
+	Attention_Message_Fee_Claims              = "%d passenger(s) say they paid toward %s, confirm or dispute what they sent"
+	Attention_Message_Fees_Outstanding        = "%s of the fees for %s is still owed by %d passenger(s)"
+	Attention_Message_Missed_Trips            = "%d trip(s) were missed in the last 7 days"
+	Attention_Message_Payments_Not_Received   = "%d payment(s) you recorded to drivers were marked not received"
+
+	// What the reader can do about an item, each one a ready request the app sends as
+	// it is given. request: send it after the reader confirms. list: GET it and show
+	// what comes back, each item acted on with the call its own screen already uses.
+	// form: open a form that sends to it, body holds what is already known.
+	// every route lives under this, and an action's path starts with it
+	Api_Prefix = "/api/v1"
+
+	Action_Kind_Request = "request"
+	Action_Kind_List    = "list"
+	Action_Kind_Form    = "form"
+
+	Action_Label_Register_Vehicle  = "Register a vehicle"
+	Action_Label_Start_Trip        = "Start trip"
+	Action_Label_Open_Trip         = "Open trip"
+	Action_Label_Announce          = "Tell passengers"
+	Action_Label_Reserve_All       = "Reserve all"
+	Action_Label_Review_Bookings   = "Review bookings"
+	Action_Label_Ride_Bookings     = "See bookings"
+	Action_Label_Change_Seats      = "Change seats"
+	Action_Label_Cancel_Ride       = "Cancel ride"
+	Action_Label_Review_Payments   = "Review payments"
+	Action_Label_Late_Trips        = "See today's trips"
+	Action_Label_Review_Drivers    = "Review driver requests"
+	Action_Label_Review_Vehicles   = "Review vehicle offers"
+	Action_Label_Review_Passengers = "Review passenger requests"
+	Action_Label_Review_Claims     = "Confirm or dispute"
+	Action_Label_Remind_All        = "Remind everyone owing"
+	Action_Label_See_Owing         = "See who owes"
+	Action_Label_Missed_Trips      = "See missed trips"
+
+	// bookings a driver reserves from the dashboard
+	Booking_Not_Found        = "Booking not found"
+	Booking_Already_Reserved = "This booking is already reserved"
+
+	// how far back a dashboard's recent figures reach
+	Dashboard_Rating_Days = 30
+	Dashboard_Trend_Days  = 7
+	// how many latest reviews a driver's dashboard shows
+	Dashboard_Recent_Reviews = 3
+	// how many trips under way an owner's dashboard lists
+	Dashboard_On_The_Road = 20
+)
+
 // OTP Operations
 // NOTE: if u add anything here then also add in VerifyOTPOperations function in utils
 const (

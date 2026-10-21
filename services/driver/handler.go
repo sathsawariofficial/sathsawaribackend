@@ -634,3 +634,98 @@ func GetDriverRatingsHandler(ctx *gin.Context) {
 		Data:    resp,
 	})
 }
+
+// everything a driver's dashboard tab shows, in one call
+func GetDashboardHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetDashboardHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	resp, err := GetDashboard(ctx, sessionId, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "get dashboard error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetDashboardHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+// the bookings on the driver's active rides still waiting to be reserved
+func GetPendingBookingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetPendingBookingsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetPendingBookings(ctx, sessionId, driverId, page)
+	if err != nil {
+		logger.LogError(sessionId, "get pending bookings error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetPendingBookingsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+// the driver reserves several bookings at once, what the dashboard's reserve all sends
+func ReserveBookingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in ReserveBookingsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request ReserveBookingsRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "reserve the bookings"),
+		})
+		return
+	}
+
+	if err := ValidateReserveBookings(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := ReserveBookings(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "reserve bookings error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from ReserveBookingsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}

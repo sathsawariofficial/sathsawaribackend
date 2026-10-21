@@ -1089,3 +1089,18 @@ func ErrorStatus(err error, fallback int) int {
 
 	return fallback
 }
+
+// Rupees writes a whole rupee amount the way the app shows money, Rs 12,500.
+func Rupees(amount int64) string {
+	digits := strconv.FormatInt(amount, 10)
+
+	grouped := make([]byte, 0, len(digits)+len(digits)/3)
+	for i := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped = append(grouped, ',')
+		}
+		grouped = append(grouped, digits[i])
+	}
+
+	return "Rs " + string(grouped)
+}

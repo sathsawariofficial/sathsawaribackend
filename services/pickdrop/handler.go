@@ -1493,3 +1493,25 @@ func AcknowledgePaymentHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Payment acknowledged")))
 }
+
+// everything the owner's dashboard tab shows for their active service, in one call
+func GetOwnerDashboardHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetOwnerDashboardHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	resp, err := GetOwnerDashboard(ctx, sessionId, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "get dashboard error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetOwnerDashboardHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}

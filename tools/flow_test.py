@@ -1658,6 +1658,178 @@ call("Rate the driver", "POST", "/api/v1/driver/rate", OPEN_TOKEN,
      {"driverId": OWNER_ID, "rideId": ENV["ride"], "mobileNumber": "+923001112244", "rating": 5},
      note="left after a ride, public because the rider may not hold a driver session")
 
+section("DASHBOARDS")
+# one call per dashboard tab: a driver's (rides, the shift trips they drive, what owners
+# paid them, their rating) and a Pick & Drop owner's (members, today's trips, the week,
+# this month's money). Each figure is checked against the list endpoint it summarises.
+def attention_of(r):
+    return {a["type"]: a for a in (data(r, "attention") or [])}
+
+
+def action_of(item, label):
+    return next((a for a in ((item or {}).get("actions") or []) if a.get("label") == label), None)
+
+
+def act(label, token, action, body=None, expect=200, note=""):
+    """Sends a dashboard action exactly as the server described it, which is what the
+    app does: its method, its path with the query, and its body (or the form's)."""
+    return call(label, action["method"], action["path"], token,
+                body if body is not None else action.get("body"), expect=expect, note=note)
+
+
+def sweep_list_actions(token, r):
+    """Every list action anywhere on a dashboard has to answer 200, or the app would
+    open a screen onto an error. Not recorded: it is a check, not an example."""
+    found = []
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("kind") == "list" and node.get("path"):
+                found.append(node["path"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(data(r))
+    failed = []
+    for path in found:
+        req = urllib.request.Request(BASE + path)
+        req.add_header("Authorization", "Bearer " + token)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                status = resp.status
+        except urllib.error.HTTPError as e:
+            status = e.code
+        if status != 200:
+            failed.append(f"{status} {path}")
+    return found, failed
+
+
+r = call("Driver dashboard (ride share)", "GET", "/api/v1/driver/dashboard", OWNER,
+         note="rides offered, bookings waiting, this month, rating and what needs doing")
+rides = data(r, "rides") or {}
+check("The dashboard is for today, in Pakistan time", data(r, "date") == TODAY_S, json.dumps(data(r, "date")))
+check("Upcoming rides and the next one are there", rides.get("upcoming", 0) >= 1 and (rides.get("nextRide") or {}).get("rideId"),
+      json.dumps(rides)[:200])
+check("The next ride is the earliest still to come", (rides.get("nextRide") or {}).get("rideId") == ENV["ride"],
+      json.dumps(rides.get("nextRide")))
+check("The booking a rider made is waiting to be reserved",
+      rides.get("bookingsToConfirm", 0) >= 1 and "bookings_to_confirm" in attention_of(r), json.dumps(data(r, "attention")))
+check("Open ride requests are counted", rides.get("openRideRequests", 0) >= 1)
+paths, failed = sweep_list_actions(OWNER, r)
+check("Every list action on the driver's dashboard opens", paths and not failed, json.dumps(failed))
+check("The next ride offers its bookings and a change of seats",
+      action_of(rides.get("nextRide"), "See bookings") and action_of(rides.get("nextRide"), "Change seats"),
+      json.dumps((rides.get("nextRide") or {}).get("actions")))
+bookings_item = attention_of(r).get("bookings_to_confirm")
+reserve_all = action_of(bookings_item, "Reserve all")
+check("Waiting bookings can be reserved in one tap",
+      reserve_all and reserve_all["kind"] == "request" and len(reserve_all["body"]["bookingIds"]) == bookings_item["count"],
+      json.dumps(bookings_item))
+r = call("Pending bookings", "GET", "/api/v1/driver/bookings/pending?page=1", OWNER,
+         note="every booking on the driver's active rides still waiting to be reserved, soonest ride first")
+pending = data(r, "bookings") or []
+check("The rider who booked directly is waiting, with the ride they booked",
+      any(b.get("name") == "Direct Rider" and b.get("rideId") == ENV["ride"] for b in pending), json.dumps(pending)[:240])
+call("Reserve no bookings (refused)", "PATCH", "/api/v1/driver/bookings/reserve", OWNER, {"bookingIds": []}, expect=400)
+call("Reserve the same booking twice in one call (refused)", "PATCH", "/api/v1/driver/bookings/reserve", OWNER,
+     {"bookingIds": [pending[0]["bookingId"], pending[0]["bookingId"]]} if pending else {"bookingIds": ["x", "x"]}, expect=400)
+r = call("Another driver reserves the bookings (skipped)", "PATCH", "/api/v1/driver/bookings/reserve", DRV2,
+         {"bookingIds": [b["bookingId"] for b in pending]}, note="only bookings on the driver's own active rides")
+check("Another driver's attempt is skipped as not found",
+      not data(r, "applied") and all(x.get("reason") == "Booking not found" for x in data(r, "skipped") or []), json.dumps(data(r)))
+r = act("Reserve all from the dashboard", OWNER, reserve_all,
+        note="the dashboard's action sent as it is: every waiting booking reserved in one call")
+check("Every waiting booking was reserved", len(data(r, "applied") or []) == len(reserve_all["body"]["bookingIds"]), json.dumps(data(r)))
+r = call("Reserve bookings again (skipped)", "PATCH", "/api/v1/driver/bookings/reserve", OWNER,
+         {"bookingIds": reserve_all["body"]["bookingIds"][:1] + ["SS-unknown"]})
+check("Reserved and unknown bookings come back skipped with why",
+      sorted(x.get("reason") for x in data(r, "skipped") or []) == ["Booking not found", "This booking is already reserved"],
+      json.dumps(data(r, "skipped")))
+r = call("Driver dashboard after reserving", "GET", "/api/v1/driver/dashboard", OWNER)
+check("Nothing is left to reserve", data(r, "rides", "bookingsToConfirm") == 0 and "bookings_to_confirm" not in attention_of(r),
+      json.dumps(data(r, "attention")))
+check("A driver with vehicles is not told to register one",
+      data(r, "activeVehicles") >= 1 and "no_vehicle" not in attention_of(r))
+
+r = call("Driver dashboard (shift driver)", "GET", "/api/v1/driver/dashboard", DRV2,
+         note="the Pick & Drop trips they drive and the payments owners made to them")
+shifts, payments = data(r, "shifts") or {}, data(r, "payments") or {}
+check("Today's two trips are counted and completed",
+      shifts.get("tripsToday", 0) >= 2 and shifts.get("completedToday", 0) >= 2, json.dumps(shifts))
+check("The next trip to drive is named", (shifts.get("nextTrip") or {}).get("shiftId"), json.dumps(shifts.get("nextTrip")))
+paths, failed = sweep_list_actions(DRV2, r)
+check("Every list action on the shift driver's dashboard opens", paths and not failed, json.dumps(failed))
+announce = action_of(shifts.get("nextTrip"), "Tell passengers")
+check("The next trip offers a message to its passengers", announce and announce["kind"] == "form", json.dumps(shifts.get("nextTrip")))
+act("Tell passengers from the dashboard", DRV2, announce, dict(announce["body"], message="Running five minutes late tomorrow"),
+    note="the form's body is the known part, the driver adds the message")
+r2 = call("Driver's payments for the dashboard check", "GET", f"/api/v1/pickdrop/payments/mine?status=received&start_date={TODAY}&page=1", DRV2)
+check("What reached them this month matches their payments list",
+      payments.get("receivedThisMonth") == data(r2, "summary", "receivedAmount") and payments.get("toAcknowledge") == 0,
+      json.dumps(payments))
+check("The latest reviews come with the rating",
+      isinstance(data(r, "rating", "latestReviews"), list) and len(data(r, "rating", "latestReviews")) <= 3)
+
+r = call("Driver dashboard (no vehicle)", "GET", "/api/v1/driver/dashboard", OWNER3,
+         note="a driver with nothing registered yet is told to register a vehicle")
+check("A driver with no vehicle is told to register one",
+      data(r, "activeVehicles") == 0 and "no_vehicle" in attention_of(r) and data(r, "rides", "nextRide") is None,
+      json.dumps(data(r, "attention")))
+register = action_of(attention_of(r).get("no_vehicle"), "Register a vehicle")
+check("It comes with the form to register one",
+      register and register["method"] == "POST" and register["path"] == "/api/v1/vehicle/register", json.dumps(register))
+call("Driver dashboard as a passenger (refused)", "GET", "/api/v1/driver/dashboard", P1, expect=403)
+
+r = call("Owner dashboard", "GET", "/api/v1/pickdrop/dashboard", OWNER,
+         note="members, waiting requests, today's trips, the week, this month's fees and payouts, and the rating")
+today, fees, payout = data(r, "today") or {}, data(r, "fees") or {}, data(r, "driverPayments") or {}
+check("It is the owner's active service", data(r, "serviceId") == S and data(r, "month") == THIS_MONTH)
+check("Members and seats are counted",
+      data(r, "members", "passengers") >= 2 and data(r, "members", "drivers") >= 1
+      and data(r, "members", "freeSeats") == data(r, "members", "seatCapacity") - data(r, "members", "occupiedSeats"),
+      json.dumps(data(r, "members")))
+check("Today's completed trips and who travelled on them, each passenger counted once",
+      today.get("trips", {}).get("completed", 0) >= 2
+      and 1 <= today.get("passengersTravelling", 0) <= data(r, "members", "passengers"), json.dumps(today)[:220])
+check("The next trip of the service is named", (data(r, "nextTrip") or {}).get("shiftId"), json.dumps(data(r, "nextTrip")))
+check("The week's trips ended well",
+      data(r, "lastDays", "completed") >= 2
+      and (data(r, "lastDays", "missed") > 0 or data(r, "lastDays", "completionRate") == 100), json.dumps(data(r, "lastDays")))
+r2 = call("Owner's fees for the dashboard check", "GET", f"/api/v1/pickdrop/fees?month={THIS_MONTH}&page=1", OWNER)
+check("This month's fees match the Fees screen",
+      fees.get("expectedAmount") == data(r2, "summary", "expectedAmount")
+      and fees.get("outstandingAmount") == data(r2, "summary", "outstandingAmount")
+      and fees.get("confirmedAmount") == data(r2, "summary", "confirmedAmount"), json.dumps(fees))
+check("Payouts count what stands: the withdrawn one is left out, the bonus is not received",
+      payout.get("paidAmount") == 32000 and payout.get("receivedAmount") == 30000
+      and payout.get("notReceivedAmount") == 2000 and payout.get("openNotReceived") == 1, json.dumps(payout))
+check("The payment marked not received asks for attention",
+      attention_of(r).get("payments_not_received", {}).get("count") == 1, json.dumps(data(r, "attention")))
+paths, failed = sweep_list_actions(OWNER, r)
+check("Every list action on the owner's dashboard opens", len(paths) >= 3 and not failed, json.dumps(failed))
+check("Reminding is not offered again within the day it was sent",
+      not action_of(attention_of(r).get("fees_outstanding"), "Remind everyone owing")
+      and action_of(attention_of(r).get("fees_outstanding"), "See who owes"), json.dumps(attention_of(r).get("fees_outstanding")))
+act("Owner opens the payments not received from the dashboard", OWNER,
+    action_of(attention_of(r).get("payments_not_received"), "Review payments"))
+check("Owed fees ask for attention when anything is owed",
+      ("fees_outstanding" in attention_of(r)) == (fees.get("passengersOwing", 0) > 0), json.dumps(fees))
+
+r = call("Owner dashboard (claims waiting)", "GET", "/api/v1/pickdrop/dashboard", OWNER3,
+         note="the third service: Ayesha said she paid Rs 2,500 and nobody has confirmed it")
+claims = attention_of(r).get("fee_claims", {})
+check("The claim waiting on the owner is counted with its amount",
+      claims.get("count") == 1 and claims.get("amount") == 2500 and data(r, "fees", "unconfirmedAmount") == 2500,
+      json.dumps(data(r, "attention")))
+check("No fee is set, so nothing is owed", "fees_outstanding" not in attention_of(r), json.dumps(data(r, "fees")))
+r = act("Owner opens the claims from the dashboard", OWNER3, action_of(claims, "Confirm or dispute"),
+        note="the list the claim is confirmed or disputed from")
+check("The claim waiting is in the list it opens", roster_row(r, P1_ID).get("awaitingConfirmation") == 1,
+      json.dumps(roster_row(r, P1_ID))[:200])
+call("Owner dashboard for a driver who owns no service (refused)", "GET", "/api/v1/pickdrop/dashboard", DRV2,
+     expect=400, note="only the owner of an active service")
+
 section("ADMIN OVERSIGHT")
 r = call("Admin overview (populated)", "GET", "/api/v1/admin/overview", adm,
          note="now counts Pick & Drop services, shifts, advertisements and open demand too")

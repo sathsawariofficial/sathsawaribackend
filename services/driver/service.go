@@ -429,3 +429,60 @@ func GetDriverRatings(ctx *gin.Context, sessionId, driverId string, page int) (r
 
 	return
 }
+
+// GetDashboard is the driver's dashboard tab: their rides, the Pick & Drop trips they
+// drive, what owners paid them, their rating, and what is waiting on them.
+func GetDashboard(ctx *gin.Context, sessionId, driverId string) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in GetDashboard", sessionId)
+
+	data, err := getDashboard(ctx, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to read the dashboard error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the dashboard")
+		return
+	}
+
+	resp = dashboardResp(data)
+
+	logger.LogInfo("Response returned from GetDashboard", sessionId)
+
+	return
+}
+
+// GetPendingBookings lists the bookings on the driver's active rides still waiting to
+// be reserved.
+func GetPendingBookings(ctx *gin.Context, sessionId, driverId string, page int) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in GetPendingBookings", sessionId)
+
+	rows, totalRows, err := getPendingBookings(ctx, driverId, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the pending bookings error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the bookings")
+		return
+	}
+
+	resp = pendingBookingsResp(rows, totalRows)
+
+	logger.LogInfo("Response returned from GetPendingBookings", sessionId)
+
+	return
+}
+
+// ReserveBookings reserves several bookings at once. One that cannot be reserved comes
+// back skipped with the reason, and the rest are still reserved.
+func ReserveBookings(ctx *gin.Context, sessionId, driverId string, request ReserveBookingsRequest) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in ReserveBookings", sessionId)
+
+	applied, skipped, err := reserveBookings(ctx, driverId, request.BookingIds)
+	if err != nil {
+		logger.LogError(sessionId, "failed to reserve the bookings error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "reserve the bookings")
+		return
+	}
+
+	resp = reserveBookingsResp(applied, skipped)
+
+	logger.LogInfo("Response returned from ReserveBookings", sessionId)
+
+	return
+}

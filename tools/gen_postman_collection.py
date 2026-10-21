@@ -71,10 +71,14 @@ def example(label):
                        [kv.split("=", 1) for kv in rec["path"].split("?", 1)[1].split("&")]
                        if "?" in rec["path"] else [])]),
     }
-    if rec.get("request") is not None:
+    request = rec.get("request")
+    if isinstance(request, dict) and rec["path"].startswith("/api/v1/admin/login"):
+        # an admin's credentials never travel with the collection, not even a test one
+        request = dict(request, username="{{admin_username}}", password="{{admin_password}}")
+    if request is not None:
         original["body"] = {
             "mode": "raw",
-            "raw": json.dumps(rec["request"], indent=4),
+            "raw": json.dumps(request, indent=4),
             "options": {"raw": {"language": "json"}},
         }
 
@@ -86,7 +90,8 @@ def example(label):
         "_postman_previewlanguage": "json",
         "header": [{"key": "Content-Type", "value": "application/json; charset=utf-8"}],
         "cookie": [],
-        "body": json.dumps(rec["response"], indent=4),
+        # a session token is a credential, so examples show its shape, never a real one
+        "body": re.sub(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", "eyJhbGciOi...(session token)", json.dumps(rec["response"], indent=4)),
     }
 
 
@@ -200,7 +205,8 @@ def passenger_account(prefix, name, gender, mobile, device, session_var, id_var,
 # ---------------------------------------------------------------- 0 admin ----
 admin = {"name": "0 · Admin Console", "item": [
     req("Admin Login", "POST", "/api/v1/admin/login", "open_token",
-        body={"username": "twssawari", "password": "vR7!xK2@pQ9#Lm4$Zw8^Ty1&Nc5*Hs3%Df6!Ba"},
+        body={"username": "{{admin_username}}", "password": "{{admin_password}}"},
+        desc="Set admin_username and admin_password in your environment; the collection never carries them.",
         tests=save("admin_session", "r.data.sessionId"), examples=["Admin login"]),
 
     req("Platform Overview", "GET", "/api/v1/admin/overview", "admin_session",
@@ -1537,6 +1543,72 @@ fees = {"name": "11 · Fees & Driver Payments", "description": (
                   "Unknown acknowledgement (refused)"]),
 ]}
 
+dashboards = {"name": "12 · Dashboards", "description": (
+    "One call per dashboard tab, everything worked out in Pakistan time. Each figure is the same one the matching "
+    "list endpoint adds up, so the tab can link through to it.\n\n"
+    "DRIVER. Any driver: the rides they offer (the one under way or the next, upcoming seats, bookings waiting to "
+    "be reserved, this month's completed and cancelled rides, seats sold and estimated fares, which are fare times "
+    "seats booked since fares are paid outside the app), the Pick & Drop trips they drive (today, the trip under "
+    "way or the next, whether it can be started now), payments owners made to them, and their rating with the "
+    "latest reviews.\n\n"
+    "OWNER. The owner of an active Pick & Drop service: members and free seats, waiting requests by kind, today's "
+    "trips (who is on the road now, trips late to start, passengers travelling and absent), the next trip, the "
+    "last 7 days, this month's fees as the Fees screen adds them up, this month's payments to drivers, and the "
+    "30 day rating of the service's trips.\n\n"
+    "Both carry attention: only the things waiting on the reader, each with a type to route on, a count, an "
+    "amount when money is involved, a message to show as it is, and actions. The next ride, the next trip, each "
+    "trip on the road and each late trip carry actions too.\n\n"
+    "ACTIONS. Each is a ready request {kind, label, method, path, body}: send method and path (the query is "
+    "already in it) with body as JSON, exactly as given. kind request: confirm with the reader, then send. kind "
+    "list: GET it and show the list, acting on each item with that list's own calls. kind form: open a form "
+    "that sends to it, body holds what is already known (add the rest, like an announcement's message). The "
+    "requests with 'from the dashboard' in their example names were sent exactly this way."), "item": [
+    req("Driver Dashboard", "GET", "/api/v1/driver/dashboard", "owner_session",
+        desc=("The driver's tab. attention types: no_vehicle, trip_to_start, bookings_to_confirm, "
+              "payments_to_acknowledge. rides.nextRide is the ride under way (inProgress true) or the next one; "
+              "shifts.nextTrip the trip under way or the next one, canStart from an hour before it is due. "
+              "rating.average is empty until the first rating."),
+        examples=["Driver dashboard (ride share)", "Driver dashboard (shift driver)", "Driver dashboard (no vehicle)",
+                  "Driver dashboard after reserving", "Driver dashboard as a passenger (refused)"]),
+
+    req("Pending Bookings", "GET", "/api/v1/driver/bookings/pending", "owner_session",
+        query=[q("page", "1")],
+        tests=save("pending_booking_id", "r.data.bookings.length ? r.data.bookings[0].bookingId : undefined"),
+        desc=("Every booking on the driver's active rides not reserved yet, the ride that starts soonest first, "
+              "with the ride it is on. What the dashboard's Review bookings opens."),
+        examples=["Pending bookings"]),
+
+    req("Reserve Bookings", "PATCH", "/api/v1/driver/bookings/reserve", "owner_session",
+        body={"bookingIds": ["{{pending_booking_id}}"]},
+        desc=("Reserves 1 to 100 bookings at once by bookingId, what the dashboard's Reserve all sends. A booking "
+              "already reserved, or not on one of the driver's active rides, comes back in skipped with the reason "
+              "and the rest are still reserved."),
+        examples=["Reserve all from the dashboard", "Reserve bookings again (skipped)",
+                  "Another driver reserves the bookings (skipped)", "Reserve no bookings (refused)",
+                  "Reserve the same booking twice in one call (refused)"]),
+
+    req("Tell Passengers From The Dashboard", "POST", "/api/v1/shift/announcement", "driver2_session",
+        body={"shiftId": "{{shift_id}}", "message": "Running five minutes late tomorrow"},
+        desc=("A form action as the app sends it: the dashboard gives {shiftId}, the driver adds message. Any "
+              "action is sent the same way, method, path and body as given."),
+        examples=["Tell passengers from the dashboard"]),
+
+    req("Owner Dashboard", "GET", "/api/v1/pickdrop/dashboard", "owner_session",
+        desc=("The owner's tab for their active service. attention types, most urgent first: trips_not_started, "
+              "join_requests, fee_claims, fees_outstanding, payments_not_received, missed_trips. today.onTheRoad "
+              "lists the trips under way with how far each has got; nextTrip is the next trip still to start, "
+              "today or later. lastDays.completionRate is the share of the last 7 days' trips completed."),
+        examples=["Owner dashboard", "Owner dashboard (claims waiting)",
+                  "Owner dashboard for a driver who owns no service (refused)"]),
+
+    req("Open A List From The Dashboard", "GET", "/api/v1/pickdrop/fees", "owner_session",
+        query=[q("month", "{{this_month}}"), q("status", "unconfirmed"), q("page", "1")],
+        desc=("A list action as the app sends it, here the owner's Confirm or dispute: GET the path as given and "
+              "show the list, then act on each item with that screen's own calls (PATCH /pickdrop/fee/payments "
+              "here)."),
+        examples=["Owner opens the claims from the dashboard", "Owner opens the payments not received from the dashboard"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -1573,7 +1645,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees],
+             lifecycle, sub_accounts, fees, dashboards],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

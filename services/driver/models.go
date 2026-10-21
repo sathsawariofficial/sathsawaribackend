@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"rideshare/pkgs/database/postgress"
+	"time"
+)
 
 // VehicleRegistrationRequest carries the seating details a fleet needs. They stay
 // optional so a carpool only vehicle can still be registered without them, but a
@@ -139,4 +142,228 @@ type DriverRatingsResponse struct {
 	Votes      int          `json:"votes"`
 	TotalPages int          `json:"totalPages"`
 	Ratings    []RatingItem `json:"ratings"`
+}
+
+// DashboardResponse is everything a driver opens their dashboard tab for, in one call:
+// the rides they offer, the Pick & Drop trips they drive, what owners paid them, how
+// they are rated, and the few things waiting on them. Every figure is worked out in
+// Pakistan time.
+type DashboardResponse struct {
+	Date           string            `json:"date"`
+	Month          string            `json:"month"`
+	ActiveVehicles int64             `json:"activeVehicles"`
+	Rides          DashboardRides    `json:"rides"`
+	Shifts         DashboardShifts   `json:"shifts"`
+	Payments       DashboardPayments `json:"payments"`
+	Rating         DashboardRating   `json:"rating"`
+	Attention      []AttentionItem   `json:"attention"`
+}
+
+// DashboardRides is the ride share side. Upcoming rides are the active ones still to
+// start, inProgress the ones between their start and their end. A ride closed after its
+// end counts as completed in the month it started; a cancelled one as cancelled.
+type DashboardRides struct {
+	InProgress        int64              `json:"inProgress"`
+	Upcoming          int64              `json:"upcoming"`
+	Today             int64              `json:"today"`
+	SeatsOffered      int64              `json:"seatsOffered"`
+	SeatsBooked       int64              `json:"seatsBooked"`
+	BookingsToConfirm int64              `json:"bookingsToConfirm"`
+	OpenRideRequests  int64              `json:"openRideRequests"`
+	NextRide          *DashboardRide     `json:"nextRide"`
+	ThisMonth         DashboardRideMonth `json:"thisMonth"`
+}
+
+// DashboardRide is the ride under way, or else the next one to start.
+type DashboardRide struct {
+	RideId               string  `json:"rideId"`
+	InProgress           bool    `json:"inProgress"`
+	StartDatetime        string  `json:"startDatetime"`
+	EstimatedEndDatetime string  `json:"estimatedEndDatetime"`
+	StartLocation        string  `json:"startLocation"`
+	EndLocation          string  `json:"endLocation"`
+	NumberOfSeats        int     `json:"numberOfSeats"`
+	SeatsTaken           int     `json:"seatsTaken"`
+	Fare                 float64 `json:"fare"`
+	VehicleNumber        string  `json:"vehicleNumber"`
+	// what the driver can do with the ride from the dashboard
+	Actions []DashboardAction `json:"actions"`
+}
+
+// DashboardRideMonth adds up the rides that started this month. estimatedFares is the
+// fare times the seats booked, what the riders owe if everybody paid, since fares are
+// paid outside the app.
+type DashboardRideMonth struct {
+	Completed      int64   `json:"completed"`
+	Cancelled      int64   `json:"cancelled"`
+	SeatsSold      int64   `json:"seatsSold"`
+	EstimatedFares float64 `json:"estimatedFares"`
+}
+
+// DashboardShifts is the Pick & Drop trips the driver drives. All zero, with no next
+// trip, for somebody who drives no shift.
+type DashboardShifts struct {
+	ActiveShifts       int64          `json:"activeShifts"`
+	TripsToday         int64          `json:"tripsToday"`
+	CompletedToday     int64          `json:"completedToday"`
+	InTransit          int64          `json:"inTransit"`
+	CompletedThisMonth int64          `json:"completedThisMonth"`
+	MissedThisMonth    int64          `json:"missedThisMonth"`
+	NextTrip           *DashboardTrip `json:"nextTrip"`
+}
+
+// DashboardTrip is the trip under way, or else the next one to drive. canStart says it
+// can be started now, from an hour before it is due.
+type DashboardTrip struct {
+	ShiftId       string `json:"shiftId"`
+	ShiftName     string `json:"shiftName"`
+	ServiceName   string `json:"serviceName"`
+	Date          string `json:"date"`
+	StartTime     string `json:"startTime"`
+	EndTime       string `json:"endTime"`
+	Status        string `json:"status"`
+	VehicleNumber string `json:"vehicleNumber"`
+	CanStart      bool   `json:"canStart"`
+	// what the driver can do with the trip from the dashboard
+	Actions []DashboardAction `json:"actions"`
+}
+
+// DashboardPayments is what Pick & Drop owners paid the driver: the payments still
+// waiting for them to say whether they arrived, and what reached them this month.
+type DashboardPayments struct {
+	ToAcknowledge       int64 `json:"toAcknowledge"`
+	ToAcknowledgeAmount int64 `json:"toAcknowledgeAmount"`
+	ReceivedThisMonth   int64 `json:"receivedThisMonth"`
+}
+
+// DashboardRating is the driver's rating overall, the last 30 days of it, and the
+// latest reviews.
+type DashboardRating struct {
+	Average       string       `json:"average"`
+	Votes         int          `json:"votes"`
+	RecentAverage float64      `json:"recentAverage"`
+	RecentCount   int64        `json:"recentCount"`
+	LatestReviews []RatingItem `json:"latestReviews"`
+}
+
+// AttentionItem is one thing waiting on the driver, see constants.Attention_*, with
+// what they can do about it.
+type AttentionItem struct {
+	Type    string            `json:"type"`
+	Count   int64             `json:"count"`
+	Amount  int64             `json:"amount,omitempty"`
+	Message string            `json:"message"`
+	Actions []DashboardAction `json:"actions"`
+}
+
+// DashboardAction is one thing the reader can do from the dashboard, a request the app
+// sends exactly as given: kind is constants.Action_Kind_*, path carries its query, body
+// is sent as JSON when present (for a form, the part already known).
+type DashboardAction struct {
+	Kind   string      `json:"kind"`
+	Label  string      `json:"label"`
+	Method string      `json:"method"`
+	Path   string      `json:"path"`
+	Body   interface{} `json:"body,omitempty"`
+}
+
+// PendingBooking is a booking on one of the driver's active rides they have not
+// reserved yet, with the ride it is on. bookingId is what reserving takes.
+type PendingBooking struct {
+	BookingId     string `json:"bookingId"`
+	Name          string `json:"name"`
+	MobileNumber  string `json:"mobileNumber"`
+	Seats         int    `json:"seats"`
+	RideId        string `json:"rideId"`
+	StartDatetime string `json:"startDatetime"`
+	StartLocation string `json:"startLocation"`
+	EndLocation   string `json:"endLocation"`
+	VehicleNumber string `json:"vehicleNumber"`
+}
+
+type PendingBookingsResponse struct {
+	TotalPages int              `json:"totalPages"`
+	Bookings   []PendingBooking `json:"bookings"`
+}
+
+// ReserveBookingsRequest reserves several bookings at once, up to 100.
+type ReserveBookingsRequest struct {
+	BookingIds []string `json:"bookingIds"`
+}
+
+// ReserveBookingResult is one booking of a reserve call: applied, or skipped with why.
+type ReserveBookingResult struct {
+	BookingId string `json:"bookingId"`
+	Applied   bool   `json:"applied"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+type ReserveBookingsResponse struct {
+	Applied []ReserveBookingResult `json:"applied"`
+	Skipped []ReserveBookingResult `json:"skipped"`
+}
+
+type pendingBookingRow struct {
+	BookingID     string
+	Name          string
+	MobileNumber  string
+	Seats         int
+	RideID        string
+	StartDatetime string
+	StartLocation string
+	EndLocation   string
+	VehicleNumber string
+}
+
+// dashboardCountsRow is every count of the dashboard, read in one query.
+type dashboardCountsRow struct {
+	InProgress          int64
+	Upcoming            int64
+	Today               int64
+	SeatsOffered        int64
+	SeatsBooked         int64
+	BookingsToConfirm   int64
+	OpenRideRequests    int64
+	CompletedRides      int64
+	CancelledRides      int64
+	SeatsSold           int64
+	EstimatedFares      float64
+	ActiveVehicles      int64
+	ActiveShifts        int64
+	TripsToday          int64
+	CompletedToday      int64
+	InTransit           int64
+	CompletedTrips      int64
+	MissedTrips         int64
+	ToAcknowledge       int64
+	ToAcknowledgeAmount int64
+	ReceivedThisMonth   int64
+	RecentAverage       float64
+	RecentCount         int64
+}
+
+type dashboardRideRow struct {
+	ID                   string
+	StartDatetime        string
+	EstimatedEndDatetime string
+	StartLocation        string
+	EndLocation          string
+	NumberOfSeats        int
+	SeatsTaken           int
+	Fare                 float64
+	VehicleNumber        string
+}
+
+type dashboardData struct {
+	Today    string
+	Month    string
+	Now      string
+	Counts   dashboardCountsRow
+	NextRide *dashboardRideRow
+	NextTrip *postgress.ShiftOccurrence
+	Driver   postgress.UserAccount
+	Reviews  []postgress.DriverRatingDetails
+	// the bookings waiting to be reserved, at most a bulk call's worth, which is what
+	// the dashboard's reserve all sends
+	PendingBookingIds []string
 }

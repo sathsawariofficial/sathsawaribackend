@@ -223,6 +223,18 @@ PICK & DROP AND SHIFTS — two different things, never name one after the other:
   received) it can no longer be withdrawn (user, 2026-10-20). A withdrawn payment keeps its row
   (status / acknowledgement 'withdrawn') but every list, sum and roster query
   must leave it out, and deciding or acknowledging it is refused.
+- Dashboards (GET /driver/dashboard, GET /pickdrop/dashboard) are one call each,
+  a few aggregate queries, no N+1. A figure that a list endpoint also adds up must
+  come from the same SQL (fees go through getFeeRosterTotals / feeRosterSelect), so
+  the tab and the screen it links to never disagree. attention carries only what
+  is waiting on the reader: a type to route on, a count, an amount for money, and
+  a message shown as is (constants.Attention_*), and actions: ready requests
+  {kind request|list|form, label, method, path with its query, body} the app
+  sends exactly as given, built with apiPath on constants.Api_Prefix. Every list
+  action must answer 200 (flow_test sweeps them), a request action must be one
+  the server would accept right now (no remind during its cooldown, no cancel
+  of a booked ride). A new feature that leaves something waiting on an owner or
+  driver adds its attention item AND the action that resolves it.
 
 INPUT:
 - Names of people go through utils.CleanName, plates through

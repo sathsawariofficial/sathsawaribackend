@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func mapVehicleData(request VehicleRegistrationRequest, driverId string) postgress.Vehicle {
@@ -804,4 +805,237 @@ func refuseTakenPlate(ctx *gin.Context, sessionId, number, exceptId string) erro
 	}
 
 	return nil
+}
+
+// getDashboard reads everything the dashboard shows: every count in one query, then the
+// ride and the trip next in line, the driver's rating and their latest reviews. Ride
+// times are PKT text, YYYY-MM-DD HH:MM:SS, so they compare as text.
+func getDashboard(orgCtx *gin.Context, driverId string) (data dashboardData, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	now := database.BusinessNow()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, constants.Business_Location)
+	nextMonth := monthStart.AddDate(0, 1, 0)
+
+	data.Today = now.Format(constants.Date_Layout)
+	data.Month = now.Format(constants.Month_Layout)
+	data.Now = now.Format(constants.DateTimeLayout)
+	nowText := data.Now
+
+	if err = db.Raw(`
+		SELECT
+			(SELECT COUNT(*) FROM rides WHERE driver_id = @driver AND is_active
+				AND start_datetime <= @now AND estimated_end_datetime > @now) AS in_progress,
+			(SELECT COUNT(*) FROM rides WHERE driver_id = @driver AND is_active AND start_datetime > @now) AS upcoming,
+			(SELECT COUNT(*) FROM rides WHERE driver_id = @driver
+				AND start_datetime >= @todayStart AND start_datetime < @tomorrowStart) AS today,
+			(SELECT COALESCE(SUM(number_of_seats), 0) FROM rides WHERE driver_id = @driver AND is_active
+				AND start_datetime > @now) AS seats_offered,
+			(SELECT COALESCE(SUM(seats_taken), 0) FROM rides WHERE driver_id = @driver AND is_active
+				AND start_datetime > @now) AS seats_booked,
+			(SELECT COUNT(*) FROM ride_bookings JOIN rides ON rides.id = ride_bookings.ride_id
+				WHERE rides.driver_id = @driver AND rides.is_active AND NOT ride_bookings.reserved) AS bookings_to_confirm,
+			(SELECT COUNT(*) FROM ride_requests WHERE is_active AND start_datetime > @now) AS open_ride_requests,
+			(SELECT COUNT(*) FROM rides WHERE driver_id = @driver AND NOT is_active
+				AND start_datetime >= @monthStart AND start_datetime <= @now) AS completed_rides,
+			(SELECT COUNT(*) FROM del_rides WHERE driver_id = @driver
+				AND start_datetime >= @monthStart AND start_datetime < @nextMonth) AS cancelled_rides,
+			(SELECT COALESCE(SUM(seats_taken), 0) FROM rides WHERE driver_id = @driver
+				AND start_datetime >= @monthStart AND start_datetime <= @now) AS seats_sold,
+			(SELECT COALESCE(SUM(seats_taken * fare), 0) FROM rides WHERE driver_id = @driver
+				AND start_datetime >= @monthStart AND start_datetime <= @now) AS estimated_fares,
+			(SELECT COUNT(*) FROM vehicles WHERE driver_id = @driver AND status = @active) AS active_vehicles,
+			(SELECT COUNT(*) FROM shifts WHERE driver_id = @driver AND status = @active) AS active_shifts,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE driver_id = @driver AND occurrence_date = @today) AS trips_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE driver_id = @driver AND occurrence_date = @today
+				AND status = @completed) AS completed_today,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE driver_id = @driver AND status = @inTransit) AS in_transit,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE driver_id = @driver AND status = @completed
+				AND occurrence_date >= @monthDate AND occurrence_date < @nextMonthDate) AS completed_trips,
+			(SELECT COUNT(*) FROM shift_occurrences WHERE driver_id = @driver AND status = @missed
+				AND occurrence_date >= @monthDate AND occurrence_date < @nextMonthDate) AS missed_trips,
+			(SELECT COUNT(*) FROM pick_drop_driver_payments WHERE driver_id = @driver
+				AND acknowledgement = @ackPending) AS to_acknowledge,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE driver_id = @driver
+				AND acknowledgement = @ackPending) AS to_acknowledge_amount,
+			(SELECT COALESCE(SUM(amount), 0) FROM pick_drop_driver_payments WHERE driver_id = @driver
+				AND acknowledgement = @ackReceived AND paid_at >= @monthTime AND paid_at < @nextMonthTime) AS received_this_month,
+			(SELECT COALESCE(ROUND(AVG(rating)::numeric, 1), 0) FROM driver_ratings WHERE driver_id = @driver
+				AND created_at >= @since) AS recent_average,
+			(SELECT COUNT(*) FROM driver_ratings WHERE driver_id = @driver AND created_at >= @since) AS recent_count
+	`, map[string]interface{}{
+		"driver":        driverId,
+		"now":           nowText,
+		"todayStart":    data.Today + " 00:00:00",
+		"tomorrowStart": database.AddDays(data.Today, 1) + " 00:00:00",
+		"monthStart":    monthStart.Format(constants.DateTimeLayout),
+		"nextMonth":     nextMonth.Format(constants.DateTimeLayout),
+		"monthDate":     monthStart.Format(constants.Date_Layout),
+		"nextMonthDate": nextMonth.Format(constants.Date_Layout),
+		"monthTime":     monthStart,
+		"nextMonthTime": nextMonth,
+		"today":         data.Today,
+		"active":        constants.Status_Active,
+		"completed":     constants.Occurrence_Status_Completed,
+		"missed":        constants.Occurrence_Status_Missed,
+		"inTransit":     constants.Occurrence_Status_In_Transit,
+		"ackPending":    constants.Payment_Ack_Pending,
+		"ackReceived":   constants.Payment_Ack_Received,
+		"since":         now.AddDate(0, 0, -constants.Dashboard_Rating_Days),
+	}).Scan(&data.Counts).Error; err != nil {
+		return
+	}
+
+	// the ride under way, or else the next one, whichever ends first of those not over
+	var rides []dashboardRideRow
+	if err = db.Table("rides").
+		Joins("LEFT JOIN vehicles ON vehicles.id = rides.vehicle_id").
+		Select(`rides.id, rides.start_datetime, rides.estimated_end_datetime, rides.start_location,
+			rides.end_location, rides.number_of_seats, rides.seats_taken, rides.fare,
+			COALESCE(vehicles.vehicle_number, '') AS vehicle_number`).
+		Where("rides.driver_id = ?", driverId).
+		Where("rides.is_active").
+		Where("rides.estimated_end_datetime > ?", nowText).
+		Order("rides.start_datetime, rides.id").
+		Limit(1).
+		Find(&rides).Error; err != nil {
+		return
+	}
+	if len(rides) > 0 {
+		data.NextRide = &rides[0]
+	}
+
+	// the trip under way comes first, then the next one still to be driven
+	var trips []postgress.ShiftOccurrence
+	if err = db.Where("driver_id = ?", driverId).
+		Where("status IN ?", []string{constants.Occurrence_Status_Scheduled, constants.Occurrence_Status_In_Transit}).
+		Order(fmt.Sprintf("CASE WHEN status = '%s' THEN 0 ELSE 1 END, starts_at, id", constants.Occurrence_Status_In_Transit)).
+		Limit(1).
+		Find(&trips).Error; err != nil {
+		return
+	}
+	if len(trips) > 0 {
+		data.NextTrip = &trips[0]
+	}
+
+	if data.Driver, err = database.GetDriverById(orgCtx, driverId); err != nil {
+		return
+	}
+
+	if err = pendingBookingsQuery(db, driverId).
+		Order("rides.start_datetime, ride_bookings.created_at, ride_bookings.id").
+		Limit(constants.Bulk_Request_Max_Len).
+		Pluck("ride_bookings.booking_id", &data.PendingBookingIds).Error; err != nil {
+		return
+	}
+
+	data.Reviews, _, err = getDriverRatings(orgCtx, driverId, 1)
+	if len(data.Reviews) > constants.Dashboard_Recent_Reviews {
+		data.Reviews = data.Reviews[:constants.Dashboard_Recent_Reviews]
+	}
+
+	return
+}
+
+// pendingBookingsQuery is the bookings on the driver's active rides they have not
+// reserved yet, with the ride and its vehicle joined in.
+func pendingBookingsQuery(db *gorm.DB, driverId string) *gorm.DB {
+	return db.Table("ride_bookings").
+		Joins("JOIN rides ON rides.id = ride_bookings.ride_id").
+		Joins("LEFT JOIN vehicles ON vehicles.id = rides.vehicle_id").
+		Where("rides.driver_id = ?", driverId).
+		Where("rides.is_active").
+		Where("NOT ride_bookings.reserved")
+}
+
+// getPendingBookings reads one page of the bookings waiting to be reserved, the ride
+// that starts soonest first.
+func getPendingBookings(orgCtx *gin.Context, driverId string, page int) (rows []pendingBookingRow, totalRows int64, err error) {
+	limit := configuration.ConfigurationData.PageSize
+	offset := (page - 1) * limit
+
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	query := pendingBookingsQuery(database.DatabaseConn.Postgres.WithContext(ctx), driverId)
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Select(`
+			ride_bookings.booking_id,
+			ride_bookings.name,
+			ride_bookings.mobile_number,
+			ride_bookings.seats,
+			rides.id AS ride_id,
+			rides.start_datetime,
+			rides.start_location,
+			rides.end_location,
+			COALESCE(vehicles.vehicle_number, '') AS vehicle_number`).
+		Order("rides.start_datetime, ride_bookings.created_at, ride_bookings.id").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+
+	return
+}
+
+// reserveBookings reserves several bookings of the driver's active rides at once. The
+// bookings are locked first, so a booking reserved by another call at the same moment
+// comes back skipped rather than reserved twice. One that is not on an active ride of
+// this driver is skipped as not found, whoever it belongs to.
+func reserveBookings(orgCtx *gin.Context, driverId string, bookingIds []string) (applied, skipped []ReserveBookingResult, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var found []struct {
+			BookingID string
+			Reserved  bool
+		}
+		if e := tx.Table("ride_bookings").
+			Joins("JOIN rides ON rides.id = ride_bookings.ride_id").
+			Select("ride_bookings.booking_id, ride_bookings.reserved").
+			Where("rides.driver_id = ?", driverId).
+			Where("rides.is_active").
+			Where("ride_bookings.booking_id IN ?", bookingIds).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "ride_bookings"}}).
+			Find(&found).Error; e != nil {
+			return e
+		}
+
+		reserved := map[string]bool{}
+		for _, row := range found {
+			reserved[row.BookingID] = row.Reserved
+		}
+
+		applied, skipped = nil, nil
+		eligible := []string{}
+		for _, id := range bookingIds {
+			already, ok := reserved[id]
+			switch {
+			case !ok:
+				skipped = append(skipped, ReserveBookingResult{BookingId: id, Reason: constants.Booking_Not_Found})
+			case already:
+				skipped = append(skipped, ReserveBookingResult{BookingId: id, Reason: constants.Booking_Already_Reserved})
+			default:
+				eligible = append(eligible, id)
+				applied = append(applied, ReserveBookingResult{BookingId: id, Applied: true})
+			}
+		}
+
+		if len(eligible) == 0 {
+			return nil
+		}
+
+		return tx.Model(&postgress.RideBooking{}).
+			Where("booking_id IN ?", eligible).
+			Updates(map[string]interface{}{"reserved": true, "updated_at": time.Now()}).Error
+	})
+
+	return
 }

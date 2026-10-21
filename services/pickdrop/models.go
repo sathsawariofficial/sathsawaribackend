@@ -682,6 +682,8 @@ type feeRosterTotalsRow struct {
 	Confirmed   int64
 	Claimed     int64
 	Outstanding int64
+	// passengers who still owe part or all of a fee that is set
+	Owing int64
 }
 
 // feeMonthRow is what one passenger paid toward one month, by where it stands.
@@ -718,4 +720,209 @@ type feeMonth struct {
 	Confirmed int64
 	Claimed   int64
 	Disputed  int64
+}
+
+// OwnerDashboardResponse is everything the owner of a Pick & Drop service opens their
+// dashboard tab for, in one call: who belongs and who is waiting, how today's trips are
+// going, the last week, this month's money, how passengers rate the drivers, and the
+// few things waiting on the owner. Every figure is worked out in Pakistan time.
+type OwnerDashboardResponse struct {
+	Date           string                `json:"date"`
+	Month          string                `json:"month"`
+	ServiceId      string                `json:"serviceId"`
+	ServiceName    string                `json:"serviceName"`
+	Members        DashboardMembers      `json:"members"`
+	Requests       DashboardRequests     `json:"requests"`
+	Today          DashboardToday        `json:"today"`
+	NextTrip       *DashboardTripBrief   `json:"nextTrip"`
+	LastDays       DashboardTrend        `json:"lastDays"`
+	Fees           DashboardFees         `json:"fees"`
+	DriverPayments DashboardDriverPayout `json:"driverPayments"`
+	Rating         DashboardRating       `json:"rating"`
+	Attention      []AttentionItem       `json:"attention"`
+}
+
+// DashboardMembers is who belongs to the service now, and the seats its active shifts
+// carry: freeSeats is what the owner can still fill.
+type DashboardMembers struct {
+	Drivers       int64 `json:"drivers"`
+	VehicleOwners int64 `json:"vehicleOwners"`
+	Vehicles      int64 `json:"vehicles"`
+	Passengers    int64 `json:"passengers"`
+	ActiveShifts  int64 `json:"activeShifts"`
+	SeatCapacity  int64 `json:"seatCapacity"`
+	OccupiedSeats int64 `json:"occupiedSeats"`
+	FreeSeats     int64 `json:"freeSeats"`
+}
+
+// DashboardRequests is the requests to join still waiting on the owner.
+type DashboardRequests struct {
+	Drivers    int64 `json:"drivers"`
+	Vehicles   int64 `json:"vehicles"`
+	Passengers int64 `json:"passengers"`
+	Total      int64 `json:"total"`
+}
+
+// DashboardToday is today's trips. notStarted counts the trips whose time has come
+// that nobody has started yet; onTheRoad lists the ones under way. The passengers are
+// counted once each however many of today's trips they are on.
+type DashboardToday struct {
+	Trips                DashboardTripCounts `json:"trips"`
+	PassengersTravelling int64               `json:"passengersTravelling"`
+	PassengersAbsent     int64               `json:"passengersAbsent"`
+	OnTheRoad            []DashboardRoadTrip `json:"onTheRoad"`
+	// the trips whose start time has passed that nobody started, with who to call
+	LateTrips []DashboardLateTrip `json:"lateTrips"`
+}
+
+// DashboardLateTrip is a trip of today due already that its driver has not started.
+type DashboardLateTrip struct {
+	ShiftId       string            `json:"shiftId"`
+	ShiftName     string            `json:"shiftName"`
+	DriverName    string            `json:"driverName"`
+	DriverMobile  string            `json:"driverMobile"`
+	VehicleNumber string            `json:"vehicleNumber"`
+	Date          string            `json:"date"`
+	StartTime     string            `json:"startTime"`
+	Actions       []DashboardAction `json:"actions"`
+}
+
+type DashboardTripCounts struct {
+	Total      int64 `json:"total"`
+	Scheduled  int64 `json:"scheduled"`
+	NotStarted int64 `json:"notStarted"`
+	InTransit  int64 `json:"inTransit"`
+	Completed  int64 `json:"completed"`
+	Missed     int64 `json:"missed"`
+}
+
+// DashboardRoadTrip is a trip under way: who is driving it and how far it has got.
+type DashboardRoadTrip struct {
+	ShiftId         string            `json:"shiftId"`
+	ShiftName       string            `json:"shiftName"`
+	DriverName      string            `json:"driverName"`
+	DriverMobile    string            `json:"driverMobile"`
+	VehicleNumber   string            `json:"vehicleNumber"`
+	StartedAt       *time.Time        `json:"startedAt"`
+	ReachedSequence int               `json:"reachedSequence"`
+	StopCount       int               `json:"stopCount"`
+	Date            string            `json:"date"`
+	Actions         []DashboardAction `json:"actions"`
+}
+
+// DashboardTripBrief is the next trip of the service still to start, today or later.
+type DashboardTripBrief struct {
+	ShiftId       string            `json:"shiftId"`
+	ShiftName     string            `json:"shiftName"`
+	DriverName    string            `json:"driverName"`
+	VehicleNumber string            `json:"vehicleNumber"`
+	Date          string            `json:"date"`
+	StartTime     string            `json:"startTime"`
+	EndTime       string            `json:"endTime"`
+	Actions       []DashboardAction `json:"actions"`
+}
+
+// DashboardTrend is how the trips of the last days ended, today included.
+// completionRate is the share of them completed, in percent, 0 with no trips.
+type DashboardTrend struct {
+	Days           int   `json:"days"`
+	Completed      int64 `json:"completed"`
+	AutoCompleted  int64 `json:"autoCompleted"`
+	Missed         int64 `json:"missed"`
+	CompletionRate int64 `json:"completionRate"`
+}
+
+// DashboardFees is this month's fees, as the month list on the Fees screen adds them up.
+type DashboardFees struct {
+	Expected             int64 `json:"expectedAmount"`
+	Confirmed            int64 `json:"confirmedAmount"`
+	Unconfirmed          int64 `json:"unconfirmedAmount"`
+	Outstanding          int64 `json:"outstandingAmount"`
+	PassengersPaid       int64 `json:"passengersPaid"`
+	PassengersPartial    int64 `json:"passengersPartial"`
+	PassengersPending    int64 `json:"passengersPending"`
+	PassengersOwing      int64 `json:"passengersOwing"`
+	PassengersWithClaims int64 `json:"passengersWithClaims"`
+}
+
+// DashboardDriverPayout is what the owner paid drivers this month, by what the drivers
+// said, and every payment still marked not received whenever it was paid.
+type DashboardDriverPayout struct {
+	Payments          int64 `json:"payments"`
+	PaidAmount        int64 `json:"paidAmount"`
+	ReceivedAmount    int64 `json:"receivedAmount"`
+	NotReceivedAmount int64 `json:"notReceivedAmount"`
+	PendingAmount     int64 `json:"pendingAmount"`
+	OpenNotReceived   int64 `json:"openNotReceived"`
+}
+
+// DashboardRating is how passengers rated the shift trips of the service lately.
+type DashboardRating struct {
+	Days    int     `json:"days"`
+	Average float64 `json:"average"`
+	Count   int64   `json:"count"`
+}
+
+// AttentionItem is one thing waiting on the owner, see constants.Attention_*, with
+// what they can do about it.
+type AttentionItem struct {
+	Type    string            `json:"type"`
+	Count   int64             `json:"count"`
+	Amount  int64             `json:"amount,omitempty"`
+	Message string            `json:"message"`
+	Actions []DashboardAction `json:"actions"`
+}
+
+// DashboardAction is one thing the reader can do from the dashboard, a request the app
+// sends exactly as given: kind is constants.Action_Kind_*, path carries its query, body
+// is sent as JSON when present (for a form, the part already known).
+type DashboardAction struct {
+	Kind   string      `json:"kind"`
+	Label  string      `json:"label"`
+	Method string      `json:"method"`
+	Path   string      `json:"path"`
+	Body   interface{} `json:"body,omitempty"`
+}
+
+// ownerDashboardRow is every count of the dashboard but the fees, read in one query.
+type ownerDashboardRow struct {
+	PendingDrivers       int64
+	PendingVehicles      int64
+	PendingPassengers    int64
+	SeatCapacity         int64
+	OccupiedSeats        int64
+	TripsToday           int64
+	ScheduledToday       int64
+	NotStartedToday      int64
+	InTransitToday       int64
+	CompletedToday       int64
+	MissedToday          int64
+	PassengersTravelling int64
+	PassengersAbsent     int64
+	CompletedRecent      int64
+	AutoCompletedRecent  int64
+	MissedRecent         int64
+	Payouts              int64
+	PaidOut              int64
+	PayoutReceived       int64
+	PayoutNotReceived    int64
+	PayoutPending        int64
+	OpenNotReceived      int64
+	RatingAverage        float64
+	RatingCount          int64
+}
+
+type ownerDashboardData struct {
+	Today     string
+	Month     string
+	Service   postgress.PickDropService
+	Members   serviceCountsRow
+	Counts    ownerDashboardRow
+	Fees      feeRosterTotalsRow
+	OnTheRoad []postgress.ShiftOccurrence
+	LateTrips []postgress.ShiftOccurrence
+	NextTrip  *postgress.ShiftOccurrence
+	// this month's reminder was sent within its cooldown, so reminding again would be
+	// refused and the dashboard does not offer it
+	RemindedRecently bool
 }

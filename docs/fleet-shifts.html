@@ -925,6 +925,7 @@
           <tr><td><span class="verb">PATCH</span></td><td class="mono">/pickdrop</td><td>Owner renames the service</td></tr>
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop</td><td>Disable the service</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/search</td><td>Find services to join</td></tr>
+          <tr><td><span class="verb">GET</span></td><td class="mono">/pickdrop/dashboard</td><td>Owner's dashboard tab: members, waiting requests, today's trips and who is on the road, the week, this month's fees and payouts, the rating, and what needs attention</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/vehicles</td><td>Owner adds own vehicles</td></tr>
           <tr><td><span class="verb">DELETE</span></td><td class="mono">/pickdrop/vehicle</td><td>Owner takes a vehicle out</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/pickdrop/request</td><td>Driver asks to join, as a driver or with vehicles only (joinType)</td></tr>
@@ -984,6 +985,9 @@
           <tr><td><span class="verb">POST</span></td><td class="mono">/shift/trip/reached</td><td>The driver marks a stop of the trip under way reached, the last one completes it</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/shift/trip</td><td>One trip stop by stop with who travels from each and their attendance, for its owner, its driver and the owner of its vehicle</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/shift/trips</td><td>The trips the caller drives, by <code>status</code> and <code>date</code></td></tr>
+          <tr><td><span class="verb">GET</span></td><td class="mono">/driver/dashboard</td><td>Driver's dashboard tab: rides offered, the shift trips they drive, payments from owners, rating, and what needs attention, each item with the actions that resolve it</td></tr>
+          <tr><td><span class="verb">GET</span></td><td class="mono">/driver/bookings/pending</td><td>Every booking on the driver's active rides still waiting to be reserved</td></tr>
+          <tr><td><span class="verb">PATCH</span></td><td class="mono">/driver/bookings/reserve</td><td>Reserve up to 100 bookings at once, skipped ones say why</td></tr>
           <tr><td><span class="verb">POST</span></td><td class="mono">/shift/announcement</td><td>The owner or the shift's driver tells everybody on it something</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/shift/announcements</td><td>What was announced on a shift, newest first</td></tr>
           <tr><td><span class="verb">GET</span></td><td class="mono">/shift/requests</td><td>Owner searches passengers' shift requests by place and time window</td></tr>

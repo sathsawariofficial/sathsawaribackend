@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
+	"strings"
 )
 
 func ValidatePin(pin string) error {
@@ -186,4 +187,30 @@ func ValidateNotificationSettings(driverId string, request *NotificationSettings
 	request.Places, err = utils.NormalizePlaces(request.Places)
 
 	return err
+}
+
+// ValidateReserveBookings takes 1 to 100 distinct booking ids.
+func ValidateReserveBookings(request *ReserveBookingsRequest) error {
+	if len(request.BookingIds) == 0 {
+		return fmt.Errorf(constants.Missing_Data, "bookingIds")
+	}
+
+	if len(request.BookingIds) > constants.Bulk_Request_Max_Len {
+		return fmt.Errorf("no more than %v bookings can be reserved in one call", constants.Bulk_Request_Max_Len)
+	}
+
+	seen := map[string]bool{}
+	for i, id := range request.BookingIds {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf(constants.Missing_Data, "booking id")
+		}
+		if seen[id] {
+			return fmt.Errorf(constants.Invalid_Data, "bookingIds, "+id+" is sent twice")
+		}
+		seen[id] = true
+		request.BookingIds[i] = id
+	}
+
+	return nil
 }

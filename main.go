@@ -60,7 +60,7 @@ func main() {
 	router.GET("/r/:id", ride.GetOpenRideHandler)
 	router.GET("/rq/:id", ride.GetOpenRideHandler)
 
-	v1 := router.Group("/api/v1")
+	v1 := router.Group(constants.Api_Prefix)
 	{
 		public := v1.Group("")
 		public.Use(middleware.Public())
@@ -168,12 +168,19 @@ func main() {
 				// The person themselves is read through /user/info.
 				driverProtected.GET("/info", driver.DriverProfileInfoHandler)
 				driverProtected.GET("/ratings", driver.GetDriverRatingsHandler)
+				// the driver's dashboard tab: rides, shift trips, payments, rating, and
+				// what is waiting on them
+				driverProtected.GET("/dashboard", driver.GetDashboardHandler)
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
 				driverProtected.POST("/pin/reset", driver.ChangePinHandler)
 				driverProtected.POST("/seat/book", driver.BookSeatHandler)
 				driverProtected.GET("/bookings", driver.GetBookSeatHandler)
 				driverProtected.GET("/ride/requests", passenger.GetRideRequestsHandler)
 				driverProtected.GET("/booking/reserve", driver.ReserveSeatHandler)
+				// every booking still waiting across the driver's rides, and reserving many
+				// at once, which the dashboard's reserve all sends
+				driverProtected.GET("/bookings/pending", driver.GetPendingBookingsHandler)
+				driverProtected.PATCH("/bookings/reserve", driver.ReserveBookingsHandler)
 
 				// the places a driver follows to hear about ride requests
 				driverProtected.GET("/notification/settings", driver.GetNotificationSettingsHandler)
@@ -213,6 +220,10 @@ func main() {
 				pickDropProtected.PATCH("", pickdrop.RenameServiceHandler)
 				pickDropProtected.DELETE("", pickdrop.DisableServiceHandler)
 				pickDropProtected.GET("/search", pickdrop.SearchServicesHandler)
+
+				// the owner's dashboard tab: members, today's trips, the week, this
+				// month's money, the rating, and what is waiting on the owner
+				pickDropProtected.GET("/dashboard", pickdrop.GetOwnerDashboardHandler)
 
 				// the owner's own vehicles, and the vehicles a joining driver offers
 				pickDropProtected.POST("/vehicles", pickdrop.AddServiceVehiclesHandler)

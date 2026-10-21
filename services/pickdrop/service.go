@@ -875,3 +875,26 @@ func AcknowledgePayment(ctx *gin.Context, sessionId, driverId string, request Ac
 
 	return
 }
+
+// GetOwnerDashboard is the owner's dashboard tab for their active service.
+func GetOwnerDashboard(ctx *gin.Context, sessionId, driverId string) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in GetOwnerDashboard", sessionId)
+
+	service, err := requireOwnedService(ctx, sessionId, driverId)
+	if err != nil {
+		return
+	}
+
+	data, err := getOwnerDashboard(ctx, service)
+	if err != nil {
+		logger.LogError(sessionId, "failed to read the dashboard error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the dashboard")
+		return
+	}
+
+	resp = ownerDashboardResp(data)
+
+	logger.LogInfo("Response returned from GetOwnerDashboard", sessionId)
+
+	return
+}
