@@ -37,9 +37,10 @@ func getRideRequestFromQuery(orgCtx *gin.Context, sessionId string) GetRideReque
 	return request
 }
 
-func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (string, error) {
-	var bookingId string
-
+// bookRide books the seats when the code is right and the ride can take them.
+// wrongCode says the ride is there and the code given was not its code, which is the
+// one refusal that counts against the ride's code attempts.
+func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (bookingId string, wrongCode bool, err error) {
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
 		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
@@ -65,24 +66,28 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (s
 
 	if result.Error != nil {
 		tx.Rollback()
-		return bookingId, result.Error
+		return bookingId, false, result.Error
 	}
 
 	if result.RowsAffected == 0 {
-		tx.Rollback()
 		// a wrong code, a full ride and one that is gone or whose driver cannot drive all
-		// look the same from here, and the rider is told it cannot be booked rather than
-		// that something failed
-		return bookingId, constants.Refuse(constants.Ride_Not_Bookable)
+		// look the same to the rider, who is told it cannot be booked rather than that
+		// something failed, so the refusal never says whether the code was right. Only
+		// the attempt counting needs to know.
+		if e := tx.Raw(`SELECT code <> ? FROM rides WHERE id = ?`, request.Code, request.RideId).Scan(&wrongCode).Error; e != nil {
+			logger.LogError(sessionId, e)
+		}
+		tx.Rollback()
+		return bookingId, wrongCode, constants.Refuse(constants.Ride_Not_Bookable)
 	}
 
-	if err := database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
+	if err = database.RefuseRepeatBooking(tx, request.RideId, request.MobileNumber); err != nil {
 		tx.Rollback()
-		return bookingId, err
+		return bookingId, false, err
 	}
 
 	bookingId = fmt.Sprintf("SS-%s", database.GenerateUUID())
-	if err := tx.Create(&postgress.RideBooking{
+	if err = tx.Create(&postgress.RideBooking{
 		ID:           database.GenerateUUID(),
 		BookingID:    bookingId,
 		RideID:       request.RideId,
@@ -92,10 +97,10 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (s
 	}).Error; err != nil {
 		logger.LogError(sessionId, err)
 		tx.Rollback()
-		return bookingId, fmt.Errorf(constants.Registeration_Failed, "booking")
+		return bookingId, false, fmt.Errorf(constants.Registeration_Failed, "booking")
 	}
 
-	return bookingId, tx.Commit().Error
+	return bookingId, false, tx.Commit().Error
 }
 
 func mapRideRequest(request RideRequest) postgress.RideRequest {

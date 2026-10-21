@@ -1063,7 +1063,7 @@ The environment needs `base-url` and `open_token`. The dashboards read what fold
 
 ## 37. Part F: four issues the app reported, in one minute
 
-- **Ride code.** The ride code (`code`) now reaches only the ride's own driver. Before this, only `GET /api/v1/ride` (ride details) returned it to everyone. The search (`GET /api/v1/ride/filtered`) never selected it, and bookings, pushes and sockets never carried it. Your UI fix stays, and the data is gone too.
+- **Ride code.** The ride code (`code`) now reaches only the ride's own driver, and guessing it is now limited: a ride takes 10 wrong codes an hour, then booking it with a code returns `429` for the rest of the hour. Before this, only `GET /api/v1/ride` (ride details) returned it to everyone. The search (`GET /api/v1/ride/filtered`) never selected it, and bookings, pushes and sockets never carried it. Your UI fix stays, and the data is gone too.
 - **403 after adding a role.** `POST /api/v1/user/role` now returns a new `sessionId`. Replace the stored session with it, and the new role works at once without signing in again. `PATCH /api/v1/user/role/status` returns one too.
 - **Place search.** Every search that sent `lat`/`long` failed on our side because the server built an invalid geo sort. That is fixed. No results is now `200` with `data: []`. A real failure is `503` with a readable message.
 - **Fee month with no fee.** There is a new month status, `no_fee`. It is never `pending` when nothing is owed.
@@ -1080,7 +1080,16 @@ The environment needs `base-url` and `open_token`. The dashboards read what fold
 
 - Both public ride calls now accept **either** the open token **or** a signed in `sessionId`. To show the driver their own code on the ride detail screen, send the driver's `sessionId` on `GET /ride`. Passengers and signed out users can keep sending the open token.
 - When `code` is not for the caller, the key is **left out**, never `null` or `""`. Treat a missing key as "not shown".
-- Booking is unchanged. `POST /api/v1/passenger/seat/book` still needs the `code`, which the passenger gets from the driver.
+- Booking still needs the `code`, which the passenger gets from the driver, on `POST /api/v1/passenger/seat/book`.
+
+**Guessing the code is limited.** The code is six digits, so each ride takes **10 wrong codes an hour**. They are counted per ride, whoever sends them and whatever number they give.
+- A wrong code gets the usual `400 "This ride cannot be booked, it is full, no longer available or the code is wrong"`. The response never says which part was wrong.
+- After the tenth wrong code, **every** booking with a code on that ride is refused, the right code included, until an hour has passed since the first wrong code:
+```json
+{ "code": 429, "message": "Too many wrong codes were tried on this ride, so booking it with a code is paused for a while. Ask the driver to book your seat, or try again later", "data": null }
+```
+- A right code, a full ride and a repeat booking never count toward the 10.
+- The driver gets one push, `data.type` = `ride_code_locked`, title `Ride Code Paused`, `data.rideId`, body `10 wrong codes were tried on your ride with vehicle LEA-1234, so riders cannot book it with the code for up to 60 minutes. You can still book riders yourself`. It is also in the inbox. The driver can still book riders with `POST /api/v1/driver/seat/book`, which never counts against the code.
 
 ---
 
@@ -1140,9 +1149,10 @@ Month status values, everywhere a month appears (`status` on `GET /api/v1/pickdr
 
 ## 42. Postman and done when (Part F)
 
-Use the collection **SathSawari API**: **Get One Ride** (the driver's own read with `code`, an anonymous read, another driver and a passenger without it), **Add A Role To My Account** (the new `sessionId`, the old session refused with 403, the new one accepted), **Switch A Role Off Or Back On**, **Fees Of A Month** and **My Fees** (examples before any fee is set). Postman cannot save WebSocket requests in a collection, so place search is documented only in section 40.
+Use the collection **SathSawari API**: **Passenger Books A Seat Directly** (a wrong code, a right code after nine wrong ones, and the 429 pause), **Get One Ride** (the driver's own read with `code`, an anonymous read, another driver and a passenger without it), **Add A Role To My Account** (the new `sessionId`, the old session refused with 403, the new one accepted), **Switch A Role Off Or Back On**, **Fees Of A Month** and **My Fees** (examples before any fee is set). Postman cannot save WebSocket requests in a collection, so place search is documented only in section 40.
 
 - [ ] The driver's ride detail sends the driver's `sessionId` and shows `code`. No other screen expects it.
+- [ ] Booking shows the server `message` on `429` (not a generic error) and offers calling the driver. The driver app routes `ride_code_locked` to that ride, with a "Book a rider" action.
 - [ ] After `POST /user/role` and `PATCH /user/role/status`, the stored session is replaced with `data.sessionId`.
 - [ ] Place search sends `lat`/`long` when known, shows an empty state on `data: []`, and shows the server message on `503`.
 - [ ] Fee chips and filters handle `no_fee`. "Owing" appears only for `pending` and `partial`.

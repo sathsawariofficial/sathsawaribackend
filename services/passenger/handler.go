@@ -42,8 +42,9 @@ func BookSeatHandler(ctx *gin.Context) {
 	uuid, err := BookSeat(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "failed to book seat error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		ctx.JSON(status, utils.APIResponse{
+			Code:    status,
 			Message: err.Error(),
 		})
 		return

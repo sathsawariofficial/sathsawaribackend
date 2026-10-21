@@ -991,6 +991,19 @@ func ValidateDriverRating(rating int, comment *string) error {
 // can let it through instead of replacing it with a generic failure.
 var ErrTooManyAttempts = errors.New(constants.Too_Many_Attempts)
 
+// rateLimited is a rate limit refusal in its own words. errors.Is still finds
+// ErrTooManyAttempts in it, so ErrorStatus answers it with a 429 all the same.
+type rateLimited struct{ message string }
+
+func (e rateLimited) Error() string { return e.message }
+
+func (e rateLimited) Is(target error) bool { return target == ErrTooManyAttempts }
+
+// RateLimited is a rate limit refusal that says more than Too_Many_Attempts.
+func RateLimited(message string) error {
+	return rateLimited{message: message}
+}
+
 func otpAttemptsKey(otpKey string) string {
 	return "otp:attempts:" + otpKey
 }
@@ -1078,6 +1091,40 @@ func RecordLoginFailure(sessionId, identity string) {
 // ClearLoginFailures forgets the failures of someone who has just signed in.
 func ClearLoginFailures(identity string) {
 	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, loginFailuresKey(identity))
+}
+
+func rideCodeAttemptsKey(rideId string) string {
+	return "ridecode:attempts:" + rideId
+}
+
+// ReserveRideCodeAttempt takes one of a ride's code attempts before the code is
+// checked, and says whether there was one left. Taking it first is what makes the
+// limit hold under a burst: parallel guesses each take their own slot, so no more of
+// them than the allowance ever reach the check. Whoever turns out to have had the
+// right code, or was stopped by something else, gives the slot back with
+// ReleaseRideCodeAttempt, so only wrong codes stay counted. The window runs from the
+// first attempt and ends on its own. attempt is the slot taken, so the one that uses
+// up the allowance can tell the driver.
+func ReserveRideCodeAttempt(sessionId, rideId string) (attempt int64, allowed bool) {
+	limits := configuration.ConfigurationData.Auth.RideCode
+
+	attempt, err := redis.IncrementWithTTL(database.DatabaseConn.RedisConn, rideCodeAttemptsKey(rideId),
+		time.Duration(limits.LockoutSeconds)*time.Second)
+	if err != nil {
+		// failing to count must not stop everybody booking
+		logger.LogError(sessionId, "ride code attempts write error: "+err.Error())
+		return 0, true
+	}
+
+	return attempt, attempt <= int64(limits.MaxFailedAttempts)
+}
+
+// ReleaseRideCodeAttempt gives back a slot ReserveRideCodeAttempt took for an attempt
+// whose code was not wrong.
+func ReleaseRideCodeAttempt(sessionId, rideId string) {
+	if err := redis.Decrement(database.DatabaseConn.RedisConn, rideCodeAttemptsKey(rideId)); err != nil {
+		logger.LogError(sessionId, "ride code attempts release error: "+err.Error())
+	}
 }
 
 // ErrorStatus picks the http status for a failed request: 429 where a rate limit is

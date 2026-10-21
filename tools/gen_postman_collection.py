@@ -1124,10 +1124,19 @@ rideshare = {"name": "8 · Ride Share", "item": [
               "seats": 1, "code": "{{ride_code}}"},
         desc=("The open-board equivalent: a rider with the ride's code books straight from the app, no phone "
               "call needed. seats must be positive — zero or negative is refused. One booking per number per "
-              "ride: unbook it to change the seats."),
+              "ride: unbook it to change the seats.\n\n"
+              "A ride takes 10 wrong codes an hour, counted per ride whoever sends them. A wrong code is refused "
+              "like a full ride, so the refusal never says whether the code was right. After the tenth, every "
+              "booking with a code is refused with 429 until the hour from the first wrong code is up, the right "
+              "code included, and the driver is pushed ride_code_locked once. The driver can still book riders "
+              "themselves (Driver Books A Seat). A right code, a full ride or a repeat booking never counts. Both "
+              "limits are auth.rideCode.maxFailedAttempts and lockoutSeconds in the configuration."),
         examples=["Passenger books a seat directly", "Passenger books a seat with a negative seat count (refused)",
                   "The same number books the ride again (refused)",
-                  "Book a seat on a ride whose driver stopped driving (refused)"]),
+                  "Book a seat on a ride whose driver stopped driving (refused)",
+                  "A wrong code is refused like any other refusal",
+                  "A rider with the right code still books after nine wrong ones",
+                  "The right code while booking is paused (refused)"]),
     req("Rate The Driver", "POST", "/api/v1/driver/rate", "open_token",
         body={"driverId": "{{owner_id}}", "rideId": "{{ride_id}}", "mobileNumber": "+923001112244", "rating": 5},
         desc="Left after a ride. Public because the rider who is rating may not hold a driver session.",

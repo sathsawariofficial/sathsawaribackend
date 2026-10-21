@@ -49,6 +49,12 @@ func IncrementWithTTL(rdb *redis.Client, key string, ttl time.Duration) (count i
 	return
 }
 
+// Decrement takes one off a counter, giving back something IncrementWithTTL counted
+// that turned out not to count. The expiry is left as it was.
+func Decrement(rdb *redis.Client, key string) (err error) {
+	return rdb.Decr(key).Err()
+}
+
 // GetCounter reads a counter, treating a missing one as zero.
 func GetCounter(rdb *redis.Client, key string) (count int64, err error) {
 	count, err = rdb.Get(key).Int64()

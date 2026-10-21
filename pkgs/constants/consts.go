@@ -64,6 +64,7 @@ const (
 	Ride_Template_Not_Found   = "Ride template not found"
 	Ride_Not_Bookable         = "This ride cannot be booked, it is full, no longer available or the code is wrong"
 	Ride_Not_Bookable_Driver  = "This ride cannot be booked, it is full or no longer available"
+	Ride_Code_Locked          = "Too many wrong codes were tried on this ride, so booking it with a code is paused for a while. Ask the driver to book your seat, or try again later"
 
 	// the place search engine could not be reached or refused the search
 	Place_Search_Unavailable = "Place search is not available right now, please try again shortly"
@@ -224,6 +225,7 @@ const (
 	NOTIFICATION_TITLE_PIN_CREATION   = "Pin Created"
 	NOTIFICATION_TITLE_RIDE_BOOKED    = "Ride Booked"
 	NOTIFICATION_TITLE_RIDE_ON_HOLD   = "Ride On Hold"
+	NOTIFICATION_TITLE_RIDE_CODE_LOCK = "Ride Code Paused"
 	NOTIFICATION_TITLE_SMS_TO_SERVICE = "SathSawari sent an OTP"
 
 	NOTIFICATION_TITLE_PICKDROP_REQUEST  = "New Pick & Drop Request"
@@ -262,6 +264,7 @@ const (
 	NOTIFICATION_MESSAGE_PIN_CREATION       = "Please remember your secure PIN “%s” for future operations in the app"
 	NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER = "%v seat(s) booked for vehicle %s."
 	NOTIFICATION_MESSAGE_RIDE_ON_HOLD       = "Your ride from %s to %s on %s is on hold, its driver cannot drive on SathSawari at the moment"
+	NOTIFICATION_MESSAGE_RIDE_CODE_LOCK     = "%d wrong codes were tried on your ride with vehicle %s, so riders cannot book it with the code for up to %d minutes. You can still book riders yourself"
 	NOTIFICATION_MESSAGE_PIN_UPDATED        = "Your pin has been updated, Please do not share it with anyone"
 	NOTIFICATION_MESSAGE_SMS_TO_SERVICE     = "<#> Sathsawari verification code: %s. Do not share this code with anyone.\n%s"
 

@@ -2125,6 +2125,83 @@ r = call("Trips after disabling the service", "GET", "/api/v1/shift/service/trip
 check("A disabled service's trips are still readable", T in ids_of(data(r, "trips"), "shiftId"))
 call("Another driver reads its trips by id (refused)", "GET", f"/api/v1/shift/service/trips?page=1&service_id={S}", DRV2,
      expect=400, note="only the owner of a service reads its trips")
+section("RIDE CODE GUESSING")
+# a ride's code is six digits, so a ride takes only so many wrong codes an hour before
+# booking it with a code is paused, whoever asks and whatever number they give. Right
+# codes never use the allowance up, and a burst of parallel guesses is held to it too.
+import threading
+
+
+def code_ride(start, end):
+    r = call(f"Offer a ride {start}", "POST", "/api/v1/ride/create", OWNER,
+             {"startDatetime": f"{D_RIDE} {start}:00", "estimatedEndDatetime": f"{D_RIDE} {end}:00", "numberOfSeats": 3,
+              "startLocation": "Saddar", "endLocation": "Blue Area", "routePoints": [], "fare": 200,
+              "routeDetails": "Murree Road", "vehicleId": V1, "makeTemplate": False, "isRecurring": False,
+              "frequency": 1, "period": 1, "daysOfWeek": [1]})
+    ride = data(r, "id")
+    return ride, data(call(f"The driver reads the code of the {start} ride", "GET", f"/api/v1/ride?ride_id={ride}", OWNER),
+                      "ride", "code")
+
+
+def post_status(path, token, body):
+    """One POST that is not recorded, for the guesses the collection does not show."""
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def guess(ride, n, code="000000", label=None):
+    # 000000 is never a code, they are drawn from 100000-999999
+    body = {"rideId": ride, "name": "Guesser", "mobileNumber": f"+92300{SUF}{n % 10}", "seats": 1, "code": code}
+    if label:
+        return call(label, "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN, body, expect=400)
+    return post_status("/api/v1/passenger/seat/book", OPEN_TOKEN, body)
+
+
+CODE_RIDE, CODE = code_ride("18:00", "19:00")
+for n in range(8):
+    guess(CODE_RIDE, n)
+r = guess(CODE_RIDE, 8, label="A wrong code is refused like any other refusal")
+check("A wrong code is not told apart from a full ride", r.get("message") == "This ride cannot be booked, it is full, no longer available or the code is wrong",
+      str(r.get("message")))
+call("A rider with the right code still books after nine wrong ones", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN,
+     {"rideId": CODE_RIDE, "name": "Right Code", "mobileNumber": f"+92301{SUF}1", "seats": 1, "code": CODE},
+     note="a right code gives its attempt back, only wrong codes use up the ride's allowance")
+guess(CODE_RIDE, 9, label="The tenth wrong code pauses booking the ride with a code")
+r = call("The right code while booking is paused (refused)", "POST", "/api/v1/passenger/seat/book", OPEN_TOKEN,
+         {"rideId": CODE_RIDE, "name": "Late Rider", "mobileNumber": f"+92301{SUF}2", "seats": 1, "code": CODE},
+         expect=429, note="the pause holds for every code, the right one too, so guessing on cannot find it")
+check("The pause says what to do", "Ask the driver to book your seat" in str(r.get("message")), str(r.get("message")))
+check("The driver hears that booking with the code is paused",
+      await_notification(OWNER, "Ride Code Paused", None, kind="ride_code_locked"))
+call("The driver still books a rider while the code is paused", "POST", "/api/v1/driver/seat/book", OWNER,
+     {"rideId": CODE_RIDE, "name": "Phone Caller", "mobileNumber": f"+92301{SUF}3", "code": CODE, "seats": 1, "isBook": True},
+     note="booking a rider themselves is the driver's way round a pause, it never counts against the code")
+
+BURST_RIDE, BURST_CODE = code_ride("20:00", "21:00")
+statuses = []
+lock = threading.Lock()
+
+
+def burst_guess(n):
+    status = guess(BURST_RIDE, n)
+    with lock:
+        statuses.append(status)
+
+
+threads = [threading.Thread(target=burst_guess, args=(n,)) for n in range(30)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+check("Thirty wrong codes at once: only ten reach the code, the rest are held back",
+      statuses.count(400) == 10 and statuses.count(429) == 20, f"400: {statuses.count(400)}, 429: {statuses.count(429)}")
+
 call("Admin deletes a passenger", "DELETE", f"/api/v1/admin/passenger?passenger_id={P3_ID}", adm)
 call("Passenger logout", "GET", "/api/v1/user/logout", P1)
 call("Driver logout", "GET", "/api/v1/user/logout", OWNER)

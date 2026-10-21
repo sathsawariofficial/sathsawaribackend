@@ -72,4 +72,10 @@ func applyAuthDefaults(auth *Auth) {
 	if auth.Login.LockoutSeconds <= 0 {
 		auth.Login.LockoutSeconds = DEFAULT_LOGIN_LOCKOUT_SECONDS
 	}
+	if auth.RideCode.MaxFailedAttempts <= 0 {
+		auth.RideCode.MaxFailedAttempts = DEFAULT_RIDE_CODE_MAX_FAILED_ATTEMPTS
+	}
+	if auth.RideCode.LockoutSeconds <= 0 {
+		auth.RideCode.LockoutSeconds = DEFAULT_RIDE_CODE_LOCKOUT_SECONDS
+	}
 }

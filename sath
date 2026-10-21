@@ -90,6 +90,12 @@ DELETION — the owner is explicit about this:
 - A ride's code is what a passenger has to get from the driver to book, so it only
   ever reaches the ride's own driver (rideCode in services/ride/vo.go): GET /ride
   shows it to the driver's own session, /driver/rides carries it, nothing else does.
+  It is six digits, so a ride takes auth.rideCode.maxFailedAttempts (10) wrong codes
+  per lockoutSeconds (1 h), counted per ride whoever sends them, then every code
+  booking is 429 until the window ends. utils.ReserveRideCodeAttempt takes the slot
+  BEFORE the code is checked (so a parallel burst cannot overshoot) and anything but a
+  wrong code gives it back; the driver is pushed ride_code_locked once. The rider's
+  refusal never says whether the code was the wrong part.
 - A driver whose role or account is not active keeps their rides, but nobody sees or
   books them (database.DriveableRide in search, GET /ride and booking); riders with an
   account who already hold seats are pushed "Ride On Hold" (utils.NotifyRidesOnHold).

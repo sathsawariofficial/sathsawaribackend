@@ -63,8 +63,9 @@ type Auth struct {
 	// environment is not production.
 	ReturnOTPInResponse bool `json:"returnOtpInResponse"`
 
-	OTP   OTPLimits   `json:"otp"`
-	Login LoginLimits `json:"login"`
+	OTP      OTPLimits      `json:"otp"`
+	Login    LoginLimits    `json:"login"`
+	RideCode RideCodeLimits `json:"rideCode"`
 }
 
 // OTPLimits bounds how often a one time code can be asked for and how often it can
@@ -73,6 +74,14 @@ type OTPLimits struct {
 	MaxVerifyAttempts int `json:"maxVerifyAttempts"`
 	MaxSendsPerWindow int `json:"maxSendsPerWindow"`
 	SendWindowSeconds int `json:"sendWindowSeconds"`
+}
+
+// RideCodeLimits bounds how many wrong booking codes a ride takes in a window before
+// booking it with a code is paused until the window ends. The code is six digits, so
+// without this it could be found by trying them all.
+type RideCodeLimits struct {
+	MaxFailedAttempts int `json:"maxFailedAttempts"`
+	LockoutSeconds    int `json:"lockoutSeconds"`
 }
 
 // LoginLimits locks a number out for a while after too many wrong passwords.

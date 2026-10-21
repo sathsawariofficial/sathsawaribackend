@@ -3,6 +3,7 @@ package passenger
 import (
 	"errors"
 	"fmt"
+	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
@@ -24,7 +25,28 @@ func BookSeat(ctx *gin.Context, sessionId string, request BookSeatRequest) (uuid
 		return uuid, err
 	}
 
-	if uuid, err = bookRide(ctx, sessionId, request); err != nil {
+	// the code is six digits, so a ride only takes so many wrong ones before booking it
+	// with a code waits out the window, whoever is asking and whatever number they give
+	attempt, allowed := utils.ReserveRideCodeAttempt(sessionId, request.RideId)
+	if !allowed {
+		logger.LogError(sessionId, "ride code attempts used up for ride "+request.RideId)
+		return uuid, utils.RateLimited(constants.Ride_Code_Locked)
+	}
+
+	uuid, wrongCode, err := bookRide(ctx, sessionId, request)
+	if wrongCode {
+		limits := configuration.ConfigurationData.Auth.RideCode
+		if attempt == int64(limits.MaxFailedAttempts) {
+			utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_CODE_LOCKED, driverId, constants.Role_Driver,
+				constants.NOTIFICATION_TITLE_RIDE_CODE_LOCK,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_RIDE_CODE_LOCK, limits.MaxFailedAttempts, vehicleNumber, limits.LockoutSeconds/60),
+				map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: request.RideId})
+		}
+	} else {
+		utils.ReleaseRideCodeAttempt(sessionId, request.RideId)
+	}
+
+	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "book the seat"))
 		return uuid, err
 	}

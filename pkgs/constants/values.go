@@ -47,6 +47,8 @@ const (
 	NOTIFICATION_TYPE_MARKETING             = "marketing"
 	// a rider who booked a seat is told their ride is on hold when its driver stops driving
 	NOTIFICATION_TYPE_RIDE_ON_HOLD = "ride_on_hold"
+	// a driver is told when wrong codes have paused booking their ride with its code
+	NOTIFICATION_TYPE_RIDE_CODE_LOCKED = "ride_code_locked"
 
 	NOTIFICATION_TYPE_PICKDROP_REQUEST  = "pickdrop_request"
 	NOTIFICATION_TYPE_PICKDROP_DECISION = "pickdrop_decision"
@@ -112,6 +114,7 @@ func NewNotificationType(notificationType string) bool {
 func IsUserNotificationType(notificationType string) bool {
 	switch notificationType {
 	case NOTIFICATION_TYPE_RIDE_ON_HOLD,
+		NOTIFICATION_TYPE_RIDE_CODE_LOCKED,
 		NOTIFICATION_TYPE_PICKDROP_REQUEST,
 		NOTIFICATION_TYPE_PICKDROP_DECISION,
 		NOTIFICATION_TYPE_PICKDROP_UPDATE,
