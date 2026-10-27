@@ -74,6 +74,7 @@ type RoleInfo struct {
 type DriverInfo struct {
 	Rating       string `json:"rating"`
 	HasPin       bool   `json:"hasPin"`
+	Verified     bool   `json:"verified"`
 	TotalRides   int64  `json:"totalRides"`
 	TotalVehicle int64  `json:"totalVehicles"`
 }

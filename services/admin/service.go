@@ -380,3 +380,54 @@ func GetAdvertisements(ctx *gin.Context, sessionId, search string, page int) (ad
 
 	return
 }
+
+////////////////////////////// VERIFICATION //////////////////////////////
+
+// GetVerifications lists the verification requests of drivers, the ones still waiting
+// unless the console asks for another status.
+func GetVerifications(ctx *gin.Context, sessionId, status, kind string, page int) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in GetVerifications", sessionId)
+
+	rows, totalRows, err := database.GetVerificationRequests(ctx, constants.Role_Driver, status, kind, page)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the verification requests"))
+		return
+	}
+
+	logger.LogInfo("Response returned from GetVerifications", sessionId)
+
+	return verificationsResp(rows, totalRows), nil
+}
+
+// DecideVerification approves, rejects or revokes a verification request, and tells
+// the driver once it has committed.
+func DecideVerification(ctx *gin.Context, sessionId, adminId, requestId string, request VerificationDecisionRequest) (err error) {
+	logger.LogInfo("Request received in DecideVerification", sessionId)
+
+	decided, err := database.DecideVerificationRequest(ctx, adminId, requestId, request.Action, request.Note)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "verification"))
+		return
+	}
+
+	message := ""
+	switch request.Action {
+	case constants.Verification_Action_Approve:
+		message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_VERIFICATION_APPROVED, decided.Role)
+	case constants.Verification_Action_Reject:
+		message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_VERIFICATION_REJECTED, request.Note)
+	case constants.Verification_Action_Revoke:
+		message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_VERIFICATION_REVOKED, request.Note)
+	}
+
+	utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_VERIFICATION, decided.UserID, decided.Role,
+		constants.NOTIFICATION_TITLE_VERIFICATION, message,
+		map[string]string{
+			constants.NOTIFICATION_KEY_REQUEST_ID: decided.ID,
+			constants.NOTIFICATION_KEY_STATUS:     decided.Status,
+		})
+
+	logger.LogInfo("Response returned from DecideVerification", sessionId)
+
+	return
+}

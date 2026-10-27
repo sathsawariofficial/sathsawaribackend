@@ -83,7 +83,7 @@ def onboard(mobile, role, name):
 
 def driver_with_vehicle(n, name, plate, seats):
     token, user_id = onboard(M(n), "driver", name)
-    call("POST", "/driver/pin?pin=303030", token)
+    call("POST", "/driver/pin", token, {"pin": "303030"})
     st, r = call("POST", "/vehicle/register", token,
                  {"vehicleNumber": plate, "vehicleInfo": "Van", "numberOfSeats": seats,
                   "hasAC": True, "hasHeating": False, "pin": "303030"})

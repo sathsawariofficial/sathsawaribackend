@@ -486,3 +486,63 @@ func ReserveBookings(ctx *gin.Context, sessionId, driverId string, request Reser
 
 	return
 }
+
+////////////////////////////// VERIFICATION //////////////////////////////
+
+// ApplyForVerification opens a request for the verified badge. An admin answers it, and
+// the driver is told when they do.
+func ApplyForVerification(ctx *gin.Context, sessionId, driverId string, request VerificationApplyRequest) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in ApplyForVerification", sessionId)
+
+	if _, err = database.GetActiveDriverById(ctx, driverId); err != nil {
+		logger.LogError(sessionId, "failed to get the driver error: "+err.Error())
+		err = errors.New(constants.Driver_Not_Found)
+		return
+	}
+
+	created, err := database.CreateVerificationRequest(ctx, driverId, constants.Role_Driver, request.Kind, request.Message)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "apply for verification"))
+		return
+	}
+
+	logger.LogInfo("Response returned from ApplyForVerification", sessionId)
+
+	return verificationStatusResp(false, nil, &created, "Verification requested"), nil
+}
+
+// GetVerification says whether the driver is verified and what became of their
+// latest request.
+func GetVerification(ctx *gin.Context, sessionId, driverId string) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in GetVerification", sessionId)
+
+	verified, verifiedAt, latest, err := database.GetVerificationStatus(ctx, driverId, constants.Role_Driver)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the verification"))
+		return
+	}
+
+	logger.LogInfo("Response returned from GetVerification", sessionId)
+
+	return verificationStatusResp(verified, verifiedAt, latest, ""), nil
+}
+
+// WithdrawVerification takes back a request nobody has answered yet.
+func WithdrawVerification(ctx *gin.Context, sessionId, driverId, requestId string) (resp utils.APIResponse, err error) {
+	logger.LogInfo("Request received in WithdrawVerification", sessionId)
+
+	if err = database.WithdrawVerificationRequest(ctx, driverId, constants.Role_Driver, requestId); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "withdraw the verification request"))
+		return
+	}
+
+	verified, verifiedAt, latest, err := database.GetVerificationStatus(ctx, driverId, constants.Role_Driver)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the verification"))
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawVerification", sessionId)
+
+	return verificationStatusResp(verified, verifiedAt, latest, "Verification request withdrawn"), nil
+}

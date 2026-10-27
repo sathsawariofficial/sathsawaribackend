@@ -1,7 +1,9 @@
 package driver
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
@@ -17,9 +19,16 @@ func SetDriverPinHandler(ctx *gin.Context) {
 	logger.LogInfo("Request received in SetDriverPinHandler", sessionId)
 
 	driverId := ctx.GetString(constants.User_KEY)
-	pin := ctx.Query(constants.Pin_Key)
-
-	logger.LogDebug2("Response received in SetDriverPinHandler", sessionId, pin)
+	var request PinRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "read the pin"),
+		})
+		return
+	}
+	pin := request.Pin
 
 	err := ValidateDriverProfileInfo(driverId)
 	if err != nil {
@@ -228,7 +237,16 @@ func DeleteDriverProfileHandler(ctx *gin.Context) {
 	logger.LogInfo("Request received in DeleteDriverProfileHandler", sessionId)
 
 	driverId := ctx.GetString(constants.User_KEY)
-	pin := ctx.Query(constants.Pin_Key)
+	var request PinRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "read the pin"),
+		})
+		return
+	}
+	pin := request.Pin
 
 	err := ValidateDriverProfileInfo(driverId)
 	if err != nil {
@@ -726,6 +744,104 @@ func ReserveBookingsHandler(ctx *gin.Context) {
 	}
 
 	logger.LogInfo("Response returned from ReserveBookingsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+////////////////////////////// VERIFICATION //////////////////////////////
+
+// asks for the verified badge, an admin answers
+func ApplyForVerificationHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in ApplyForVerificationHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	// the body is optional, a bare POST asks for the identity badge
+	var request VerificationApplyRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "read the request"),
+		})
+		return
+	}
+
+	if err := ValidateVerificationApply(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := ApplyForVerification(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "apply for verification error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from ApplyForVerificationHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+// whether the driver is verified, and what became of their latest request
+func GetVerificationHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetVerificationHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	resp, err := GetVerification(ctx, sessionId, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "get verification error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetVerificationHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+// takes back a verification request nobody has answered yet
+func WithdrawVerificationHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in WithdrawVerificationHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+	requestId := ctx.Query(constants.Request_Key)
+
+	if err := utils.ValidateId(requestId); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := WithdrawVerification(ctx, sessionId, driverId, requestId)
+	if err != nil {
+		logger.LogError(sessionId, "withdraw verification error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawVerificationHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, resp)
 }

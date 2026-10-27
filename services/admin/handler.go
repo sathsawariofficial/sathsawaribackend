@@ -800,3 +800,86 @@ func GetAdvertisementsHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, advertisementsResp(ads, totalRows))
 }
+
+////////////////////////////// VERIFICATION //////////////////////////////
+
+// the verification requests of drivers, the ones waiting unless another status is asked for
+func GetVerificationsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetVerificationsHandler", sessionId)
+
+	status, err := ValidateVerificationFilters(ctx.Query(constants.Status_Key), ctx.Query(constants.Kind_Key))
+	if err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get page number error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Invalid_Data, "page"),
+		})
+		return
+	}
+
+	resp, err := GetVerifications(ctx, sessionId, status, ctx.Query(constants.Kind_Key), page)
+	if err != nil {
+		logger.LogError(sessionId, "get verifications error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetVerificationsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, resp)
+}
+
+// approves or rejects a waiting verification request, or revokes an approved one
+func DecideVerificationHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in DecideVerificationHandler", sessionId)
+
+	adminId := ctx.GetString(constants.User_KEY)
+	requestId := ctx.Query(constants.Request_Key)
+
+	var request VerificationDecisionRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Update_Failed, "verification"),
+		})
+		return
+	}
+
+	if err := ValidateVerificationDecision(requestId, &request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	if err := DecideVerification(ctx, sessionId, adminId, requestId, request); err != nil {
+		logger.LogError(sessionId, "decide verification error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from DecideVerificationHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Verification")))
+}

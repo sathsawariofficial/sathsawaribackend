@@ -58,12 +58,17 @@ type UserRole struct {
 // that guards their vehicles, and the rating their passengers have given them. It
 // exists exactly when the user holds the driver role.
 type DriverProfile struct {
-	UserID        string    `json:"user_id" gorm:"primary_key"`
-	Pin           string    `json:"pin"`
-	Rating        string    `json:"rating"`
-	NumberOfVotes string    `json:"number_of_votes"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	UserID        string `json:"user_id" gorm:"primary_key"`
+	Pin           string `json:"pin"`
+	Rating        string `json:"rating"`
+	NumberOfVotes string `json:"number_of_votes"`
+	// Verified is the badge: true while at least one approved verification request
+	// stands for this driver. It is kept here, derived from verification_requests, so
+	// that every list of drivers can show it with the join it already has.
+	Verified   bool       `json:"verified" gorm:"not null;default:false"`
+	VerifiedAt *time.Time `json:"verified_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // PassengerProfile is what is only true of somebody while they are riding. It holds
@@ -118,6 +123,7 @@ type UserAccount struct {
 	Pin           string `json:"pin"`
 	Rating        string `json:"rating"`
 	NumberOfVotes string `json:"number_of_votes"`
+	Verified      bool   `json:"verified"`
 	// the admin profile, left empty when the role read was not admin
 	Username string `json:"username"`
 	// when the account was opened, which the console lists people by
@@ -273,6 +279,7 @@ type RideDetails struct {
 	DriverName           string         `json:"driver_name"`
 	DriverMobile         string         `json:"driver_mobile"`
 	Rating               string         `json:"rating"`
+	DriverVerified       bool           `json:"driver_verified"`
 	VehicleNumber        string         `json:"vehicle_number"`
 	VehicleInfo          string         `json:"vehicle_info"`
 	StartDatetime        string         `json:"start_datetime"`
@@ -311,6 +318,67 @@ type PassengerRating struct {
 	CreatedAt             time.Time `json:"created_at"`
 }
 
+// VerificationRequest is somebody asking to be verified in one of their roles, and
+// what became of it. One person may hold one open request per role and kind, which the
+// partial unique index idx_verification_requests_open enforces, and every answered
+// request is kept as the record of who decided and why.
+//
+// Documents is what the request carries to be checked. It is empty while a person is
+// verified by hand; the day verification becomes kyc it holds the documents sent, and
+// the admin decision stays what it is.
+type VerificationRequest struct {
+	ID         string     `json:"id" gorm:"primary_key"`
+	UserID     string     `json:"user_id" gorm:"index;not null"`
+	Role       string     `json:"role" gorm:"index;not null"`
+	Kind       string     `json:"kind" gorm:"not null"`
+	Status     string     `json:"status" gorm:"index;not null"`
+	Message    string     `json:"message"`
+	Documents  string     `json:"documents" gorm:"type:jsonb;not null;default:'[]'"`
+	ReviewNote string     `json:"review_note"`
+	ReviewedBy string     `json:"reviewed_by"`
+	ReviewedAt *time.Time `json:"reviewed_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// DELVerificationRequest is what a verification request becomes when the role it was
+// made in is given up.
+type DELVerificationRequest struct {
+	ID         string     `json:"id" gorm:"primary_key"`
+	UserID     string     `json:"user_id"`
+	Role       string     `json:"role"`
+	Kind       string     `json:"kind"`
+	Status     string     `json:"status"`
+	Message    string     `json:"message"`
+	Documents  string     `json:"documents" gorm:"type:jsonb;not null;default:'[]'"`
+	ReviewNote string     `json:"review_note"`
+	ReviewedBy string     `json:"reviewed_by"`
+	ReviewedAt *time.Time `json:"reviewed_at"`
+	DeletedBy  string     `json:"deleted_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// VerificationDetails is a request as the console reads it, with the person asking.
+type VerificationDetails struct {
+	ID            string     `json:"id"`
+	UserID        string     `json:"user_id"`
+	UserName      string     `json:"user_name"`
+	UserMobile    string     `json:"user_mobile"`
+	Role          string     `json:"role"`
+	Kind          string     `json:"kind"`
+	Status        string     `json:"status"`
+	Message       string     `json:"message"`
+	Documents     string     `json:"documents"`
+	ReviewNote    string     `json:"review_note"`
+	ReviewedBy    string     `json:"reviewed_by"`
+	ReviewedAt    *time.Time `json:"reviewed_at"`
+	Rating        string     `json:"rating"`
+	NumberOfVotes string     `json:"number_of_votes"`
+	Verified      bool       `json:"verified"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
 // DriverRating is what one passenger said about one driver after one trip. A trip is
 // a ride or one day of a shift (its occurrence), and a passenger rates it once, which
 // the unique index enforces. It is kept beside the average on DriverProfile so that
@@ -346,6 +414,7 @@ type DriverDetails struct {
 	DriverName   string `json:"driverName"`
 	Rating       string `json:"rating"`
 	HasPin       bool   `json:"hasPin"`
+	Verified     bool   `json:"verified"`
 }
 
 type ApprochInfo struct {

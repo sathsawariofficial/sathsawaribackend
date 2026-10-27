@@ -2,7 +2,7 @@
 
 You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
 
-This prompt covers five changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone. **Part F**, sections 37–42 (21 Oct): answers to four issues the app reported (ride code exposure, 403 after adding a role, place search, fee status with no fee). If Parts A–E are built, start at section 37.
+This prompt covers five changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone. **Part F**, sections 37–42 (21 Oct): answers to four issues the app reported (ride code exposure, 403 after adding a role, place search, fee status with no fee). If Parts A–E are built, start at section 37. **Part G**, sections 43–48 (27 Oct): the verified badge for drivers. It only adds endpoints and fields, and it stands on its own: start at section 43, or paste Part G alone.
 
 The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
 
@@ -623,7 +623,7 @@ Show `message` as it is, like every other refusal. Each one below is a recorded 
 | `POST /api/v1/driver/seat/book` (`isBook: true`) | The ride is full or not available | `This ride cannot be booked, it is full or no longer available` |
 | `DELETE /api/v1/ride/template?ride_template_id=` | The template is not yours | `Ride template not found` |
 | `PATCH /api/v1/vehicle/update` with `"status": "inactive"` | A ride of the vehicle still to come has seats booked | `This vehicle has 1 upcoming ride(s) with seats booked, unbook those riders or let the rides finish first` |
-| `DELETE /api/v1/driver/delete?pin=` | A ride still to come has seats booked | `This driver has 1 upcoming ride(s) with seats booked, unbook those riders or let the rides finish first` |
+| `DELETE /api/v1/driver/delete` (pin in body) | A ride still to come has seats booked | `This driver has 1 upcoming ride(s) with seats booked, unbook those riders or let the rides finish first` |
 | `DELETE /api/v1/shift?shift_id=` | One of its trips is `in_transit` | `This shift has a trip under way, it can be deleted once the trip ends` |
 
 `GET /api/v1/driver/ride/requests` keeps its shape, `{ "totalPages": 2, "rides": [ … ] }`. Only `totalPages` is now correct. Page with it.
@@ -1156,3 +1156,171 @@ Use the collection **SathSawari API**: **Passenger Books A Seat Directly** (a wr
 - [ ] After `POST /user/role` and `PATCH /user/role/status`, the stored session is replaced with `data.sessionId`.
 - [ ] Place search sends `lat`/`long` when known, shows an empty state on `data: []`, and shows the server message on `503`.
 - [ ] Fee chips and filters handle `no_fee`. "Owing" appears only for `pending` and `partial`.
+
+---
+
+## 43. Part G: the verified badge, in one minute
+
+This part stands on its own; you can paste it without Parts A–F. You are adding a **Verified** badge to the SathSawari apps. A driver asks to be verified, an admin approves the request, and from then on the driver carries a badge that riders see next to their name. The backend is on the `feature/shift-management` branch.
+
+- **Today** the admin approves by hand. Later the same flow becomes KYC, with documents attached to the request. The endpoints below will not move when that happens, so build the screens around a *request with a status*, not around a one-tap "get verified" button.
+- **Driver app:** a **Get verified** screen (apply, see where the request stands, withdraw it) and the badge on the driver's own profile.
+- **Rider app:** the badge next to the driver's name wherever a ride shows its driver.
+- **Admin console:** a list of requests with approve, reject and revoke.
+- Nothing existing was removed or renamed. Every new field is additive.
+
+---
+
+## 44. Data model
+
+**Request status** (`request.status`):
+
+| `status` | Meaning | What the driver can do |
+|---|---|---|
+| `pending` | Waiting for an admin | Withdraw it. Cannot apply again meanwhile |
+| `approved` | The driver is verified | Nothing. Cannot apply again |
+| `rejected` | The admin said no; `reviewNote` is the reason | Apply again |
+| `withdrawn` | The driver took it back before an answer | Apply again |
+| `revoked` | The badge was taken away after being granted; `reviewNote` is the reason | Apply again |
+
+**`VerificationStatus`**: the body of `GET`, `POST` and `DELETE /api/v1/driver/verification` (in `data`):
+```json
+{
+  "verified": true,
+  "verifiedAt": "2026-10-27T12:17:52.122905+05:00",
+  "canApply": false,
+  "request": {
+    "id": "154daea6-16a7-4ade-a18f-036419baf36e",
+    "kind": "identity",
+    "status": "approved",
+    "message": "",
+    "reviewNote": "",
+    "reviewedAt": "2026-10-27T12:17:52.123148+05:00",
+    "createdAt": "2026-10-27T12:17:52.120102+05:00"
+  }
+}
+```
+- `verified` is the badge. `verifiedAt` is present only while `verified` is true.
+- `canApply` is the single flag that decides whether to show **Apply**. Do not work it out from `status` yourself.
+- `request` is the driver's **latest** request, whatever became of it. It is absent if they never asked. `reviewNote` and `reviewedAt` are present only once an admin has answered.
+- `kind` is `identity` today. Show it as a label if you want, but do not branch on it yet.
+
+**Where the badge appears.** Treat a missing field as `false`:
+
+| Where | Field |
+|---|---|
+| `GET /api/v1/driver/info` | `data.driverDetails.verified` |
+| `GET /api/v1/user/info` | `data.user.driver.verified` (present only while the account holds the driver role) |
+| `GET /api/v1/ride?ride_id=`, `GET /api/v1/ride/filtered`, `GET /api/v1/driver/rides`, and each of a ride's `childRides` | `driverVerified`. **It is left out entirely when the driver is not verified**, so read it as `ride.driverVerified === true` |
+| `GET /api/v1/admin/drivers` | `details[].verified` |
+
+Rides carry only the flag, not the request. A rider never learns when or why somebody was (not) verified.
+
+---
+
+## 45. Endpoints
+
+### 45.1 Driver (driver token)
+
+**Where do I stand.** `GET /api/v1/driver/verification`. Returns `VerificationStatus`. A driver who never asked gets `{ "verified": false, "canApply": true }` with no `request`.
+
+**Apply.** `POST /api/v1/driver/verification`. The body is **optional**:
+```json
+{ "message": "Please verify me" }
+```
+- `message` is optional, at most 300 characters, no `<` or `>`. `kind` is optional and defaults to `identity`; do not send it today.
+- Returns `VerificationStatus` with `message: "Verification requested"`, `request.status: "pending"` and `canApply: false`.
+- Refused while a request is waiting and for somebody already verified (see section 47).
+
+**Withdraw.** `DELETE /api/v1/driver/verification?request_id=<request.id>`. No body.
+- Only a `pending` request can be taken back. Returns `VerificationStatus` with `message: "Verification request withdrawn"`, `request.status: "withdrawn"` and `canApply: true`.
+
+### 45.2 Admin console (admin token)
+
+**List.** `GET /api/v1/admin/verifications?status=pending&kind=identity&page=1`
+- `status`: `pending` (the default), `approved`, `rejected`, `withdrawn`, `revoked` or `all`. `kind` is optional. `page` starts at 1; a bad page falls back to 1, like every list.
+- Newest first. Response:
+```json
+{ "code": 200, "message": "Success", "data": { "totalPages": 1, "verifications": [ {
+    "id": "582880bb-bb86-4917-b31e-48e9666b861c",
+    "userId": "dfe60346-0248-41da-a731-d5cd4f56b1c8",
+    "userName": "Owner Driver", "userMobile": "+923401217441",
+    "role": "driver", "kind": "identity", "status": "pending",
+    "message": "Please verify me",
+    "rating": "5.00", "numberOfVotes": "1",
+    "verified": false,
+    "documents": [],
+    "createdAt": "2026-10-27T12:17:52.075981+05:00"
+} ] } }
+```
+- `reviewNote`, `reviewedBy` (the admin's id) and `reviewedAt` appear once answered. `verified` is whether the driver holds the badge **now**, which can differ from `status` (a driver with an old `approved` request who was later revoked on another request).
+- `documents` is always `[]` today. It is where uploaded KYC documents will be listed; render nothing for an empty list.
+
+**Decide.** `PATCH /api/v1/admin/verification?request_id=<id>` with
+```json
+{ "action": "approve" }
+```
+or `{ "action": "reject", "note": "The photo is not clear, please apply again" }`, or `{ "action": "revoke", "note": "The licence on file has expired" }`.
+- `approve` and `reject` work on a `pending` request; `revoke` works on an `approved` one.
+- `note` is **required** for `reject` and `revoke` (at most 300 characters). The driver is shown it as it is. It is optional for `approve`.
+- Response: `{ "code": 200, "message": "Verification updated successfully", "data": null }`. Refetch the list.
+- An answered request cannot be answered again. A request the driver withdrew in the meantime is refused with `This verification request was not found or has already been answered`.
+
+---
+
+## 46. Push notification
+
+| `data.type` | Title | Sent to | When |
+|---|---|---|---|
+| `verification_decision` | Verification Update | The driver | An admin approves, rejects or revokes |
+
+Bodies: `You are now a verified driver. The verified badge shows next to your name.`, `Your verification request was not approved: <note>`, `Your verified badge was removed: <note>`. `data` carries `requestId` and `status` (`approved`, `rejected` or `revoked`).
+
+Route the push to the **Get verified** screen and refetch `GET /api/v1/driver/verification`. Also refetch `GET /api/v1/driver/info` so the profile badge updates without a restart.
+
+---
+
+## 47. Screens and behaviour
+
+1. **Driver app: Get verified** (a row in the profile or settings; show the badge on the profile header when `verified`). Build it from `GET /api/v1/driver/verification`:
+   - `verified: true`: a "Verified" state with `verifiedAt`. No buttons.
+   - `request.status == "pending"`: "Waiting for review", submitted date, and **Withdraw request** with a confirmation.
+   - `request.status == "rejected"` or `"revoked"`: show `reviewNote` as the reason, and **Apply again** (when `canApply`).
+   - `request.status == "withdrawn"`, or no `request`: **Apply**, with an optional message field.
+   - Show **Apply** only when `canApply` is true. After any call, replace the screen state with the returned `VerificationStatus`; every one of them returns it.
+2. **Rider app.** Show a small verified tick next to the driver's name on ride cards, search results and the ride detail, when `ride.driverVerified === true`. Show nothing when it is absent. Do not show "not verified".
+3. **Admin console: Verifications.** Tabs for `pending` (the default), `approved`, `rejected`, `revoked`, `withdrawn`, each a call to the list with that `status`. A pending row has **Approve** and **Reject**; an approved row has **Revoke**. Reject and Revoke open a required note field. Disable Approve on a row whose `verified` is already true.
+4. **Keeping fresh.** Refetch the status when the screen opens and on the `verification_decision` push. A stale button is safe: it comes back as a refusal with a message, never as a wrong change.
+
+---
+
+## 48. Refusals, Postman and done when (Part G)
+
+Show `message` as it is. HTTP 400 unless noted.
+
+| Call | When | `message` |
+|---|---|---|
+| `POST /driver/verification` | A request is already waiting | `You already have a verification request waiting for an answer` |
+| `POST /driver/verification` | The driver is already verified | `You are already verified` |
+| `POST /driver/verification` | `kind` is not one this driver can ask for | `kind is invalid` |
+| `POST /driver/verification` | `message` over 300 characters, or contains `<` or `>` | a message naming the field |
+| `DELETE /driver/verification` | The request is not theirs, is already answered, or does not exist | `This verification request was not found or has already been answered` |
+| `PATCH /admin/verification` | `reject` or `revoke` without a `note` | `A reason is needed to reject or revoke a verification` |
+| `PATCH /admin/verification` | The request is already answered or withdrawn, or does not exist | `This verification request was not found or has already been answered` |
+| `PATCH /admin/verification` | `revoke` on a request that is not `approved` | `Only an approved verification can be revoked` |
+| `PATCH /admin/verification` | `action` is not `approve`, `reject` or `revoke` | `action is invalid` |
+| `GET /admin/verifications` | `status` or `kind` is unknown | `status is invalid`, `kind is invalid` |
+| Any `/driver/verification` call | The token is not a driver's (`403`) | `Operation is not permitted` |
+| Any `/admin/verification*` call | The token is not an admin's (`403`) | `Operation is not permitted` |
+
+**A driver who gives up driving** loses their requests and their badge. If they take driving up again later they start unverified with no history, so treat "no `request`" as normal after a role change.
+
+**Postman.** The collection **SathSawari API** has a new folder **13 · Verified Badge**: *Driver · Verification Status*, *Driver · Apply For Verification*, *Driver · Withdraw Verification Request*, *Admin · Verification Requests*, *Admin · Decide A Verification Request* and *Where The Badge Shows*. Each carries the recorded success and every refusal in the table above. The apply request saves `verification_request_id`, which the withdraw and decide requests use, so the folder runs top to bottom.
+
+- [ ] The driver's Get verified screen is built from `VerificationStatus` and shows Apply only when `canApply` is true.
+- [ ] Pending requests can be withdrawn; rejected and revoked ones show their `reviewNote`.
+- [ ] The profile shows the badge from `driverDetails.verified` / `user.driver.verified`.
+- [ ] Ride cards, search results and the ride detail show the tick for `driverVerified === true` and nothing otherwise.
+- [ ] `verification_decision` pushes open the Get verified screen and refresh the status and the profile.
+- [ ] The admin console lists requests by status and offers Approve, Reject and Revoke, with a required note for the last two.
+

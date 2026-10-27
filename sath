@@ -260,6 +260,27 @@ INPUT:
   shift has to have at least one date it runs, and when a route changes passengers
   keep their place, not their stop number.
 
+VERIFICATION — the verified badge, built to grow into kyc:
+- A badge is earned through a row in verification_requests (user_id, role, kind,
+  status pending/approved/rejected/withdrawn/revoked, documents jsonb, who decided
+  and why). One open request per user, role and kind (partial unique index). An
+  answered request is never edited again; the sender may withdraw until it is.
+- driver_profiles.verified is derived from the approved requests and is written by
+  database.syncRoleVerified and nothing else, so approving, revoking and giving the
+  role up cannot leave the two disagreeing. A role gaining a badge is one more case
+  in syncRoleVerified.
+- Kinds live in constants.VerificationKinds (kind -> roles that may ask). Checking
+  documents later is one more kind there, the documents sent in the apply body, and
+  a case in database.checkVerificationReady that refuses approval until they are in.
+  The endpoints and the admin decision do not change.
+- Giving the role up archives its requests to del_verification_requests
+  (archiveVerificationRequests, inside dropUserRole). The badge never comes back with
+  a re-added role.
+- Drivers: POST/GET/DELETE /driver/verification. Admin: GET /admin/verifications,
+  PATCH /admin/verification (approve, reject, revoke; reject and revoke need a note).
+  The driver is pushed verification_decision, which must stay in
+  constants.IsUserNotificationType or the push is silently dropped.
+
 PERFORMANCE:
 - No N+1 queries. One joined query or one IN (...) query, never one per item.
 - Bulk endpoints use bulk inserts and grouped updates.
@@ -407,7 +428,7 @@ cmd_identity() {
   local suffix; suffix="$(date +%H%M)"
   local failed=0
 
-  for suite in identity integrity clash alerts trips; do
+  for suite in identity integrity clash alerts trips verification; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \
@@ -482,6 +503,8 @@ cmd_db() {
         UNION ALL SELECT 'pick_drop_fee_payments', count(*) FROM pick_drop_fee_payments
         UNION ALL SELECT 'pick_drop_driver_payments', count(*) FROM pick_drop_driver_payments
         UNION ALL SELECT 'shift_requests', count(*) FROM shift_requests
+        UNION ALL SELECT 'verification requests waiting', count(*) FROM verification_requests WHERE status = 'pending'
+        UNION ALL SELECT 'verified drivers', count(*) FROM driver_profiles WHERE verified
         UNION ALL SELECT 'rides', count(*) FROM rides;" | sed 's/|/: /' | sed 's/^/  /'
       ;;
     archives)
@@ -493,11 +516,19 @@ cmd_db() {
         UNION ALL SELECT 'del_shifts', count(*) FROM del_shifts
         UNION ALL SELECT 'del_pick_drop_advertisements', count(*) FROM del_pick_drop_advertisements
         UNION ALL SELECT 'del_shift_requests', count(*) FROM del_shift_requests
-        UNION ALL SELECT 'del_passenger_availabilities', count(*) FROM del_passenger_availabilities;" | sed 's/|/: /' | sed 's/^/  /'
+        UNION ALL SELECT 'del_passenger_availabilities', count(*) FROM del_passenger_availabilities
+        UNION ALL SELECT 'del_verification_requests', count(*) FROM del_verification_requests;" | sed 's/|/: /' | sed 's/^/  /'
       ;;
     dangling)
       say "references left pointing at something deleted"
       PGPASSWORD="$pw" psql -h "$dsn_host" -U "$dsn_user" -d "$dsn_db" -tAc "
+        SELECT 'verification requests of a role the person no longer holds', count(*) FROM verification_requests vr
+          WHERE NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = vr.user_id AND r.role = vr.role)
+        UNION ALL
+        SELECT 'verified drivers with no approved request', count(*) FROM driver_profiles dp
+          WHERE dp.verified AND NOT EXISTS (
+            SELECT 1 FROM verification_requests vr WHERE vr.user_id = dp.user_id AND vr.role = 'driver' AND vr.status = 'approved')
+        UNION ALL
         SELECT 'active shift passengers who no longer exist', count(*) FROM shift_passengers sp
           JOIN shifts sh ON sh.id = sp.shift_id AND sh.status = 'active'
           WHERE sp.status = 'active' AND NOT EXISTS (

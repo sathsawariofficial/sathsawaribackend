@@ -214,3 +214,22 @@ func ValidateReserveBookings(request *ReserveBookingsRequest) error {
 
 	return nil
 }
+
+// ValidateVerificationApply fills in the kind when it was left out and checks the rest.
+func ValidateVerificationApply(request *VerificationApplyRequest) error {
+	request.Kind = strings.ToLower(strings.TrimSpace(request.Kind))
+	if request.Kind == "" {
+		request.Kind = constants.Verification_Kind_Identity
+	}
+
+	if !constants.VerificationKindAllowed(request.Kind, constants.Role_Driver) {
+		return fmt.Errorf(constants.Invalid_Data, "kind")
+	}
+
+	request.Message = strings.TrimSpace(request.Message)
+	if len(request.Message) > constants.Verification_Note_Max_Len {
+		return fmt.Errorf("length of the message should be at most %v characters", constants.Verification_Note_Max_Len)
+	}
+
+	return utils.RefuseMarkup("message", request.Message)
+}

@@ -79,6 +79,7 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&RideRequest{},
 		&AnnouncementRequests{},
 		&PlaceNotificationSetting{},
+		&VerificationRequest{},
 
 		&PassengerAvailability{},
 		&PassengerAvailabilityLocation{},
@@ -114,6 +115,7 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&DELShiftRequestLocation{},
 		&DELShift{},
 		&DELShiftLocation{},
+		&DELVerificationRequest{},
 	)
 
 	if err != nil {
@@ -284,6 +286,12 @@ func NewPortgress() (db *gorm.DB, err error) {
 		CREATE INDEX IF NOT EXISTS idx_rides_route_points
 		ON rides
 		USING GIN(route_points)
+	`)
+
+	// one open verification request per person, role and kind
+	db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_verification_requests_open
+		ON verification_requests (user_id, role, kind) WHERE status = 'pending'
 	`)
 
 	if err = createPickDropConstraints(db); err != nil {

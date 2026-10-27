@@ -44,6 +44,7 @@ const (
 	NOTIFICATION_TYPE_SMS_TO_SERVICE        = "sms_to_service"
 	NOTIFICATION_TYPE_BACKUP_SMS_TO_SERVICE = "sms_to_backup_service"
 	NOTIFICATION_TYPE_INFORMATION           = "information"
+	NOTIFICATION_TYPE_VERIFICATION          = "verification_decision"
 	NOTIFICATION_TYPE_MARKETING             = "marketing"
 	// a rider who booked a seat is told their ride is on hold when its driver stops driving
 	NOTIFICATION_TYPE_RIDE_ON_HOLD = "ride_on_hold"
@@ -110,7 +111,8 @@ func NewNotificationType(notificationType string) bool {
 
 // IsUserNotificationType reports whether a notification is meant for one user and
 // delivered through their fcm with its type in the data: the pick & drop and shift
-// notifications, and a rider being told their ride is on hold.
+// notifications, and a rider being told their ride is on hold, and a driver
+// told what became of their verification request.
 func IsUserNotificationType(notificationType string) bool {
 	switch notificationType {
 	case NOTIFICATION_TYPE_RIDE_ON_HOLD,
@@ -132,7 +134,8 @@ func IsUserNotificationType(notificationType string) bool {
 		NOTIFICATION_TYPE_SHIFT_TRIP_MISSED,
 		NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT,
 		NOTIFICATION_TYPE_PICKDROP_FEE,
-		NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT:
+		NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT,
+		NOTIFICATION_TYPE_VERIFICATION:
 		return true
 	default:
 		return false

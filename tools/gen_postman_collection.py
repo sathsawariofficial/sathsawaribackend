@@ -183,7 +183,7 @@ def driver_account(prefix, label, name, mobile, device, pin, session_var, id_var
             tests=save(session_var, "r.data.sessionId") + save(id_var, "r.data.user.id"),
             examples=["Login owner driver" if label == "owner driver" else "Login second driver"]),
         req(f"{prefix} · Set Pin", "POST", "/api/v1/driver/pin", session_var,
-            query=[q("pin", pin)], examples=["Set pin" if label == "owner driver" else "Second driver pin"]),
+            body={"pin": pin}, headers={"Content-Type": "application/json"}, examples=["Set pin" if label == "owner driver" else "Second driver pin"]),
     ]
 
 
@@ -349,7 +349,7 @@ accounts = {"name": "1 · Accounts", "item": (
             tests=save("driver3_session", "r.data.sessionId") + save("driver3_id", "r.data.driver.id"),
             examples=["Login vehicle owner"]),
         req("Vehicle Owner · Set Pin", "POST", "/api/v1/driver/pin", "driver3_session",
-            query=[q("pin", "141414")], examples=["Vehicle owner pin"]),
+            body={"pin": "141414"}, headers={"Content-Type": "application/json"}, examples=["Vehicle owner pin"]),
         req("Vehicle Owner · Register A Van", "POST", "/api/v1/vehicle/register", "driver3_session",
             body={"vehicleNumber": "PD-0001E", "vehicleInfo": "Hiace van", "numberOfSeats": 10,
                   "hasAC": True, "hasHeating": False, "pin": "141414"},
@@ -1185,7 +1185,7 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         desc="The same answer as for a registered number, so it cannot be used to find out who is registered. Nothing is sent.",
         examples=["Forgot password for a number nobody has"]),
     req("Lifecycle Driver · Set Pin", "POST", "/api/v1/driver/pin", "lifecycle_driver_session",
-        query=[q("pin", "151515")], examples=["Lifecycle driver · Set pin"]),
+        body={"pin": "151515"}, headers={"Content-Type": "application/json"}, examples=["Lifecycle driver · Set pin"]),
 
     req("Driver · Change Password, Wrong Current One", "POST", "/api/v1/user/password/reset",
         "lifecycle_driver_session",
@@ -1290,7 +1290,7 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
               "when this was the last role it held, so somebody who also drives keeps it."),
         examples=["Passenger · Give up riding"]),
     req("Driver · Give Up Driving", "DELETE", "/api/v1/driver/delete", "lifecycle_driver_session",
-        query=[q("pin", "171717")],
+        body={"pin": "171717"}, headers={"Content-Type": "application/json"},
         desc=("Gives up the driver role with its vehicles, rides and Pick & Drop ties. Like the passenger "
               "one, it leaves the person behind it alone unless this was their last role. Refused while a ride "
               "still to come has seats booked (the riders are unbooked or the ride finishes first)."),
@@ -1639,6 +1639,64 @@ dashboards = {"name": "12 · Dashboards", "description": (
         examples=["Owner opens the claims from the dashboard", "Owner opens the payments not received from the dashboard"]),
 ]}
 
+verification = {"name": "13 · Verified Badge", "description": (
+    "A driver asks to be verified, an admin answers, and the driver carries a badge while at least one approved "
+    "request stands. Today an admin approves by hand; the request already has a kind (identity) and a documents "
+    "list (empty), so checking documents later (kyc) adds a kind and fills the list without moving any endpoint.\n\n"
+    "REQUEST STATUS. pending (waiting for an admin), approved, rejected (with the admin's reason), withdrawn "
+    "(taken back by the driver before an answer), revoked (an approved badge taken away, with a reason).\n\n"
+    "WHERE THE BADGE SHOWS. verified on GET /driver/info, GET /user/info (driver.verified) and the console's "
+    "GET /admin/drivers, and driverVerified on every ride a rider reads (GET /ride, /ride/filtered, "
+    "/driver/rides). driverVerified is left out of a ride when the driver is not verified.\n\n"
+    "The driver is pushed verification_decision when an admin approves, rejects or revokes."), "item": [
+    req("Driver · Verification Status", "GET", "/api/v1/driver/verification", "owner_session",
+        desc=("Whether the driver is verified, when, whether they may apply now (canApply), and the latest request "
+              "they made whatever became of it (request, absent if they never asked)."),
+        examples=["Verification · status before applying", "Verification · status after a rejection",
+                  "Verification · status once verified", "Verification · status after a revoke"]),
+
+    req("Driver · Apply For Verification", "POST", "/api/v1/driver/verification", "owner_session",
+        body={"message": "Please verify me"},
+        tests=save("verification_request_id", "r.data.request.id"),
+        desc=("Asks for the verified badge. The body is optional: kind defaults to identity and message is at most "
+              "300 characters. Refused while a request waits, and for somebody already verified."),
+        examples=["Verification · apply", "Verification · apply again while one waits (refused)",
+                  "Verification · an unknown kind (refused)", "Verification · a passenger cannot ask (refused)",
+                  "Verification · apply while verified (refused)"]),
+
+    req("Driver · Withdraw Verification Request", "DELETE", "/api/v1/driver/verification", "owner_session",
+        query=[q("request_id", "{{verification_request_id}}")],
+        desc=("Takes back a request nobody has answered yet. Answers with where the driver stands now."),
+        examples=["Verification · withdraw", "Verification · withdraw twice (refused)",
+                  "Verification · withdraw somebody else's request (refused)"]),
+
+    req("Admin · Verification Requests", "GET", "/api/v1/admin/verifications", "admin_session",
+        query=[q("status", "pending"), q("kind", "identity", disabled=True), q("page", "1")],
+        desc=("The requests of drivers, newest first. status is pending (the default), approved, rejected, "
+              "withdrawn, revoked or all; kind is optional. Each row carries who is asking, their rating, whether "
+              "they are verified now, and documents (empty until kyc)."),
+        examples=["Verification · admin lists the waiting requests", "Verification · admin lists approved requests",
+                  "Verification · list with an unknown status (refused)",
+                  "Verification · a driver cannot reach the console list (refused)"]),
+
+    req("Admin · Decide A Verification Request", "PATCH", "/api/v1/admin/verification", "admin_session",
+        query=[q("request_id", "{{verification_request_id}}")],
+        body={"action": "approve"},
+        desc=("action is approve or reject on a waiting request, revoke on an approved one. Rejecting and revoking "
+              "need a note (at most 300 characters) which the driver is shown. An answered request cannot be "
+              "answered again. Approving and revoking switch the badge; the driver is pushed either way."),
+        examples=["Verification · approve", "Verification · reject", "Verification · revoke",
+                  "Verification · approve again", "Verification · reject without a reason (refused)",
+                  "Verification · revoke without a reason (refused)", "Verification · an unknown action (refused)",
+                  "Verification · answer a rejected request again (refused)",
+                  "Verification · approve a withdrawn request (refused)", "Verification · revoke twice (refused)"]),
+
+    req("Where The Badge Shows", "GET", "/api/v1/driver/info", "owner_session",
+        desc="verified is true while the driver holds the badge. The same flag is on GET /user/info under driver.",
+        examples=["Verification · the badge on the driver's info", "Verification · the badge on the account",
+                  "Verification · the badge on the console's drivers"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -1675,7 +1733,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards],
+             lifecycle, sub_accounts, fees, dashboards, verification],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

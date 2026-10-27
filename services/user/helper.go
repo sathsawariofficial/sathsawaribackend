@@ -286,6 +286,7 @@ func readProfile(orgCtx *gin.Context, sessionId, userId string) (info UserInfo, 
 	info.Driver = &DriverInfo{
 		Rating:       driver.Rating,
 		HasPin:       driver.HasPin(),
+		Verified:     driver.Verified,
 		TotalRides:   totalRides,
 		TotalVehicle: totalVehicles,
 	}

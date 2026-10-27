@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
@@ -142,4 +143,58 @@ func ParseAdminShiftFilter(status, dayOfWeek, search, startTime, endTime string)
 	}
 
 	return filter, nil
+}
+
+// ValidateVerificationFilters checks the filters of the verification list and fills
+// in the defaults: the requests still waiting, for drivers.
+func ValidateVerificationFilters(status, kind string) (string, error) {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "" {
+		status = constants.Verification_Status_Pending
+	}
+
+	switch status {
+	case constants.Verification_Status_Pending,
+		constants.Verification_Status_Approved,
+		constants.Verification_Status_Rejected,
+		constants.Verification_Status_Withdrawn,
+		constants.Verification_Status_Revoked,
+		constants.Verification_Status_All:
+	default:
+		return "", fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	if kind != "" {
+		if _, known := constants.VerificationKinds[kind]; !known {
+			return "", fmt.Errorf(constants.Invalid_Data, "kind")
+		}
+	}
+
+	return status, nil
+}
+
+func ValidateVerificationDecision(requestId string, request *VerificationDecisionRequest) error {
+	if err := utils.ValidateId(requestId); err != nil {
+		return err
+	}
+
+	request.Action = strings.ToLower(strings.TrimSpace(request.Action))
+	request.Note = strings.TrimSpace(request.Note)
+
+	switch request.Action {
+	case constants.Verification_Action_Approve:
+	case constants.Verification_Action_Reject, constants.Verification_Action_Revoke:
+		// the driver is told why, so it cannot be left blank
+		if request.Note == "" {
+			return errors.New(constants.Verification_Note_Required)
+		}
+	default:
+		return fmt.Errorf(constants.Invalid_Data, "action")
+	}
+
+	if len(request.Note) > constants.Verification_Note_Max_Len {
+		return fmt.Errorf("length of the note should be at most %v characters", constants.Verification_Note_Max_Len)
+	}
+
+	return utils.RefuseMarkup("note", request.Note)
 }

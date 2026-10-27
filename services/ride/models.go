@@ -48,11 +48,13 @@ type CreateRideResponse struct {
 }
 
 type RideDetails struct {
-	ID                   string   `json:"id,omitempty"`
-	DriverID             string   `json:"driverId,omitempty"`
-	DriverName           string   `json:"driverName,omitempty"`
-	DriverMobile         string   `json:"driverMobile,omitempty"`
-	Rating               string   `json:"rating,omitempty"`
+	ID           string `json:"id,omitempty"`
+	DriverID     string `json:"driverId,omitempty"`
+	DriverName   string `json:"driverName,omitempty"`
+	DriverMobile string `json:"driverMobile,omitempty"`
+	Rating       string `json:"rating,omitempty"`
+	// DriverVerified is the verified badge, present only when the driver has it
+	DriverVerified       bool     `json:"driverVerified,omitempty"`
 	VehicleId            string   `json:"vehicleId,omitempty"`
 	VehicleNumber        string   `json:"vehicleNumber,omitempty"`
 	VehicleInfo          string   `json:"vehicleInfo,omitempty"`

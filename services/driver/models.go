@@ -57,6 +57,7 @@ type DriverDetails struct {
 	DriverName   string `json:"driverName"`
 	Rating       string `json:"rating"`
 	HasPin       bool   `json:"hasPin"`
+	Verified     bool   `json:"verified"`
 }
 
 type VehiclesResponse struct {
@@ -72,6 +73,11 @@ type Vehicles struct {
 	HasAC         bool   `json:"hasAC"`
 	HasHeating    bool   `json:"hasHeating"`
 	Status        string `json:"status"`
+}
+
+// carries the pin in the body so it never shows up in a url or access log
+type PinRequest struct {
+	Pin string `json:"pin"`
 }
 
 type ChangePinRequest struct {
@@ -366,4 +372,31 @@ type dashboardData struct {
 	// the bookings waiting to be reserved, at most a bulk call's worth, which is what
 	// the dashboard's reserve all sends
 	PendingBookingIds []string
+}
+
+// VerificationApplyRequest asks for the verified badge. Kind defaults to identity, the
+// only kind there is today; the day documents are checked they travel in this body.
+type VerificationApplyRequest struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+}
+
+// VerificationRequestItem is one verification request as its driver reads it.
+type VerificationRequestItem struct {
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Status     string     `json:"status"`
+	Message    string     `json:"message"`
+	ReviewNote string     `json:"reviewNote,omitempty"`
+	ReviewedAt *time.Time `json:"reviewedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+// VerificationStatusResponse is where a driver stands: verified or not, whether they
+// may ask now, and the latest request they made, whatever became of it.
+type VerificationStatusResponse struct {
+	Verified   bool                     `json:"verified"`
+	VerifiedAt *time.Time               `json:"verifiedAt,omitempty"`
+	CanApply   bool                     `json:"canApply"`
+	Request    *VerificationRequestItem `json:"request,omitempty"`
 }

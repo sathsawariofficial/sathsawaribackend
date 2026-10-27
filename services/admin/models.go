@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"rideshare/pkgs/database/postgress"
 	"time"
 )
@@ -32,6 +33,7 @@ type DriverWithVehicle struct {
 	DriverName    string    `json:"driverName"`
 	Rating        string    `json:"rating"`
 	NumberOfVotes string    `json:"numberOfVotes"`
+	Verified      bool      `json:"verified"`
 	Status        string    `json:"status"`
 	Vehicles      []Vehicle `json:"vehicles"`
 }
@@ -274,4 +276,37 @@ type AdminAdvertisementItem struct {
 type AdminAdvertisementsResponse struct {
 	TotalPages     int                      `json:"totalPages"`
 	Advertisements []AdminAdvertisementItem `json:"advertisements"`
+}
+
+// VerificationDecisionRequest is the admin's answer to a verification request: approve
+// or reject one waiting, revoke one already approved. Rejecting and revoking say why.
+type VerificationDecisionRequest struct {
+	Action string `json:"action"`
+	Note   string `json:"note"`
+}
+
+// AdminVerificationItem is one verification request with the person who made it.
+type AdminVerificationItem struct {
+	ID            string     `json:"id"`
+	UserId        string     `json:"userId"`
+	UserName      string     `json:"userName"`
+	UserMobile    string     `json:"userMobile"`
+	Role          string     `json:"role"`
+	Kind          string     `json:"kind"`
+	Status        string     `json:"status"`
+	Message       string     `json:"message"`
+	ReviewNote    string     `json:"reviewNote,omitempty"`
+	ReviewedBy    string     `json:"reviewedBy,omitempty"`
+	ReviewedAt    *time.Time `json:"reviewedAt,omitempty"`
+	Rating        string     `json:"rating"`
+	NumberOfVotes string     `json:"numberOfVotes"`
+	Verified      bool       `json:"verified"`
+	// what the request carries to be checked, empty until kyc
+	Documents json.RawMessage `json:"documents"`
+	CreatedAt time.Time       `json:"createdAt"`
+}
+
+type VerificationsResponse struct {
+	TotalPages    int                     `json:"totalPages"`
+	Verifications []AdminVerificationItem `json:"verifications"`
 }

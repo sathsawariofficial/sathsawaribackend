@@ -183,7 +183,7 @@ r = call("Login owner driver", "POST", "/api/v1/user/login", OPEN_TOKEN,
 ENV["owner"] = data(r, "sessionId")
 ENV["owner_id"] = data(r, "user", "id")
 call("Driver profile", "GET", "/api/v1/driver/info", ENV["owner"])
-call("Set pin", "POST", "/api/v1/driver/pin?pin=121212", ENV["owner"])
+call("Set pin", "POST", "/api/v1/driver/pin", ENV["owner"], {"pin": "121212"})
 
 r = call("Register vehicle (7 seats)", "POST", "/api/v1/vehicle/register", ENV["owner"],
          {"vehicleNumber": f"PD-{SUF}A", "vehicleInfo": "Hiace van",
@@ -210,7 +210,7 @@ r = call("Login second driver", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow2", "mobile": DRV2_M, "password": "Golang@12122"})
 ENV["drv2"] = data(r, "sessionId")
 ENV["drv2_id"] = data(r, "user", "id")
-call("Second driver pin", "POST", "/api/v1/driver/pin?pin=131313", ENV["drv2"])
+call("Second driver pin", "POST", "/api/v1/driver/pin", ENV["drv2"], {"pin": "131313"})
 r = call("Register second vehicle", "POST", "/api/v1/vehicle/register", ENV["drv2"],
          {"vehicleNumber": f"PD-{SUF}B", "vehicleInfo": "Corolla",
           "numberOfSeats": 4, "hasAC": True, "hasHeating": True, "pin": "131313"})
@@ -592,7 +592,7 @@ call("Verify second owner otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
 r = call("Login second owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow4", "mobile": OWNER2_M, "password": "Golang@12122"})
 OWNER2, OWNER2_ID = data(r, "sessionId"), data(r, "user", "id")
-call("Second owner pin", "POST", "/api/v1/driver/pin?pin=151515", OWNER2)
+call("Second owner pin", "POST", "/api/v1/driver/pin", OWNER2, {"pin": "151515"})
 r = call("Register second service's vehicle", "POST", "/api/v1/vehicle/register", OWNER2,
          {"vehicleNumber": f"PD2-{SUF}A", "vehicleInfo": "Civic", "numberOfSeats": 4,
           "hasAC": True, "hasHeating": False, "pin": "151515"})
@@ -1221,7 +1221,7 @@ r = call("Login vehicle owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
 ENV["drv3"] = data(r, "sessionId")
 ENV["drv3_id"] = data(r, "user", "id")
 DRV3, DRV3_ID = ENV["drv3"], ENV["drv3_id"]
-call("Vehicle owner pin", "POST", "/api/v1/driver/pin?pin=141414", DRV3)
+call("Vehicle owner pin", "POST", "/api/v1/driver/pin", DRV3, {"pin": "141414"})
 r = call("Vehicle owner registers a van", "POST", "/api/v1/vehicle/register", DRV3,
          {"vehicleNumber": f"PD-{SUF}E", "vehicleInfo": "Hiace van", "numberOfSeats": 10,
           "hasAC": True, "hasHeating": False, "pin": "141414"})
@@ -1483,7 +1483,7 @@ call("Verify place alerts driver otp", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
 r = call("Login place alerts driver with an fcm", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow-pa", "mobile": PA_M, "password": "Golang@12122", "fcm": "flow-fcm-driver-" + SUF})
 PA = data(r, "sessionId")
-call("Place alerts driver pin", "POST", "/api/v1/driver/pin?pin=141414", PA)
+call("Place alerts driver pin", "POST", "/api/v1/driver/pin", PA, {"pin": "141414"})
 
 r = call("Driver notification settings before saving", "GET", "/api/v1/driver/notification/settings", PA)
 check("A driver who never saved follows nothing", data(r, "enabled") is False and data(r, "places") == [],
@@ -1957,7 +1957,7 @@ call("Resend once nothing is waiting (refused)", "POST", f"/api/v1/otp/resend?mo
 r = call("Forgot password for a number nobody has", "GET", "/api/v1/user/password/forgot?mobile_number=%2B923499999999", OPEN_TOKEN,
          note="the same answer as for a registered number, and nothing is sent")
 check("No code for an unknown number", not data(r, "tempOTP"))
-call("Lifecycle driver · Set pin", "POST", "/api/v1/driver/pin?pin=151515", LC)
+call("Lifecycle driver · Set pin", "POST", "/api/v1/driver/pin", LC, {"pin": "151515"})
 
 # password and pin, forgotten or just changed, are both two-step: the first call only
 # sends a confirmation OTP, nothing changes until it is verified back
@@ -2033,7 +2033,7 @@ check("The ride and its booked seat are back", data(r, "ride", "seatsTaken") == 
 call("Driver · Retire a vehicle whose ride has a booked seat (refused)", "PATCH", "/api/v1/vehicle/update", LC,
      {"vehicleId": LC_V, "status": "inactive", "pin": "171717"}, expect=400,
      note="retiring it would delete the ride under its riders; unbook them or let the ride finish first")
-call("Driver · Give up driving while a rider holds a seat (refused)", "DELETE", "/api/v1/driver/delete?pin=171717", LC,
+call("Driver · Give up driving while a rider holds a seat (refused)", "DELETE", "/api/v1/driver/delete", LC, {"pin": "171717"},
      expect=400, note="the same rule as cancelling that one ride")
 call("Driver · Unbook the rider", "POST", "/api/v1/driver/seat/book", LC,
      {"rideId": LC_RIDE, "mobileNumber": PSG1_M, "code": LC_CODE, "isBook": False})
@@ -2068,7 +2068,7 @@ r = call("Passenger · Sign in with the new password", "POST", "/api/v1/user/log
 LCP = data(r, "sessionId")
 call("Passenger · Give up riding", "DELETE", "/api/v1/passenger/delete", LCP,
      note="the only role this account held, so the account goes with it")
-call("Driver · Give up driving", "DELETE", "/api/v1/driver/delete?pin=171717", LC)
+call("Driver · Give up driving", "DELETE", "/api/v1/driver/delete", LC, {"pin": "171717"})
 
 section("LEAVING, DELETING AND HISTORY")
 call("Owner switches driving off while running the service (refused)", "PATCH", "/api/v1/user/role/status", OWNER,
@@ -2201,6 +2201,85 @@ for t in threads:
     t.join()
 check("Thirty wrong codes at once: only ten reach the code, the rest are held back",
       statuses.count(400) == 10 and statuses.count(429) == 20, f"400: {statuses.count(400)}, 429: {statuses.count(429)}")
+
+section("VERIFIED BADGE")
+# a driver asks to be verified, an admin approves, rejects or later revokes, and the
+# badge follows from the approved requests
+r = call("Verification · status before applying", "GET", "/api/v1/driver/verification", OWNER)
+check("A new driver is not verified and may apply", data(r, "verified") is False and data(r, "canApply") is True,
+      json.dumps(r.get("data"))[:200])
+call("Verification · a passenger cannot ask (refused)", "POST", "/api/v1/driver/verification", P1, {}, expect=403)
+call("Verification · an unknown kind (refused)", "POST", "/api/v1/driver/verification", OWNER, {"kind": "kyc"}, expect=400)
+r = call("Verification · apply", "POST", "/api/v1/driver/verification", OWNER, {"message": "Please verify me"})
+VER_REQ = data(r, "request", "id")
+check("The request waits for an admin", data(r, "request", "status") == "pending" and data(r, "canApply") is False,
+      json.dumps(r.get("data"))[:200])
+call("Verification · apply again while one waits (refused)", "POST", "/api/v1/driver/verification", OWNER, {}, expect=400)
+call("Verification · withdraw somebody else's request (refused)", "DELETE",
+     f"/api/v1/driver/verification?request_id={VER_REQ}", DRV2, expect=400)
+
+r = call("Verification · admin lists the waiting requests", "GET", "/api/v1/admin/verifications", adm)
+check("The console lists it with who is asking",
+      any(x.get("id") == VER_REQ and x.get("userMobile") for x in (data(r, "verifications") or [])),
+      json.dumps(r.get("data"))[:200])
+call("Verification · list with an unknown status (refused)", "GET", "/api/v1/admin/verifications?status=nope", adm, expect=400)
+call("Verification · a driver cannot reach the console list (refused)", "GET", "/api/v1/admin/verifications", OWNER, expect=403)
+
+r = call("Verification · withdraw", "DELETE", f"/api/v1/driver/verification?request_id={VER_REQ}", OWNER)
+check("A withdrawn request lets the driver apply again", data(r, "request", "status") == "withdrawn" and data(r, "canApply") is True,
+      json.dumps(r.get("data"))[:200])
+call("Verification · withdraw twice (refused)", "DELETE", f"/api/v1/driver/verification?request_id={VER_REQ}", OWNER, expect=400)
+call("Verification · approve a withdrawn request (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "approve"}, expect=400)
+
+r = call("Verification · apply again", "POST", "/api/v1/driver/verification", OWNER, {})
+VER_REQ = data(r, "request", "id")
+call("Verification · reject without a reason (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "reject"}, expect=400)
+call("Verification · an unknown action (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "maybe"}, expect=400)
+call("Verification · reject", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "reject", "note": "The photo is not clear, please apply again"})
+r = call("Verification · status after a rejection", "GET", "/api/v1/driver/verification", OWNER)
+check("The driver sees the reason and may try again",
+      data(r, "request", "status") == "rejected" and data(r, "request", "reviewNote") and data(r, "canApply") is True,
+      json.dumps(r.get("data"))[:200])
+call("Verification · answer a rejected request again (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "approve"}, expect=400)
+check("The driver hears the decision", await_notification(OWNER, "Verification Update", None, kind="verification_decision"))
+
+r = call("Verification · apply once more", "POST", "/api/v1/driver/verification", OWNER, {})
+VER_REQ = data(r, "request", "id")
+call("Verification · approve", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm, {"action": "approve"})
+r = call("Verification · status once verified", "GET", "/api/v1/driver/verification", OWNER)
+check("The driver is verified, with a date, and cannot apply",
+      data(r, "verified") is True and data(r, "verifiedAt") and data(r, "canApply") is False, json.dumps(r.get("data"))[:200])
+call("Verification · apply while verified (refused)", "POST", "/api/v1/driver/verification", OWNER, {}, expect=400)
+r = call("Verification · the badge on the driver's info", "GET", "/api/v1/driver/info", OWNER)
+check("/driver/info carries the badge", data(r, "driverDetails", "verified") is True, json.dumps(r.get("data"))[:200])
+r = call("Verification · the badge on the account", "GET", "/api/v1/user/info", OWNER)
+check("/user/info carries the badge", data(r, "user", "driver", "verified") is True, json.dumps(r.get("data"))[:200])
+r = call("Verification · the badge on the console's drivers", "GET", "/api/v1/admin/drivers", adm)
+check("The console's driver list carries the badge",
+      any(x.get("id") == ENV["owner_id"] and x.get("verified") is True for x in (data(r, "details") or [])),
+      json.dumps(r.get("data"))[:200])
+r = call("Verification · admin lists approved requests", "GET", "/api/v1/admin/verifications?status=approved&kind=identity", adm)
+check("The approved list carries it",
+      any(x.get("id") == VER_REQ for x in (data(r, "verifications") or [])), json.dumps(r.get("data"))[:200])
+
+call("Verification · revoke without a reason (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "revoke"}, expect=400)
+call("Verification · revoke", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "revoke", "note": "The licence on file has expired"})
+r = call("Verification · status after a revoke", "GET", "/api/v1/driver/verification", OWNER)
+check("The badge is gone and the driver may apply again",
+      data(r, "verified") is False and data(r, "request", "status") == "revoked" and data(r, "canApply") is True,
+      json.dumps(r.get("data"))[:200])
+call("Verification · revoke twice (refused)", "PATCH", f"/api/v1/admin/verification?request_id={VER_REQ}", adm,
+     {"action": "revoke", "note": "again"}, expect=400)
+r = call("Verification · apply after a revoke", "POST", "/api/v1/driver/verification", OWNER, {})
+call("Verification · approve again", "PATCH", f"/api/v1/admin/verification?request_id={data(r, 'request', 'id')}", adm,
+     {"action": "approve"})
 
 call("Admin deletes a passenger", "DELETE", f"/api/v1/admin/passenger?passenger_id={P3_ID}", adm)
 call("Passenger logout", "GET", "/api/v1/user/logout", P1)

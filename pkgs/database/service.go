@@ -37,6 +37,7 @@ func UserAccountQuery(db *gorm.DB, role string) *gorm.DB {
 			COALESCE(driver_profiles.pin, '') AS pin,
 			COALESCE(driver_profiles.rating, '') AS rating,
 			COALESCE(driver_profiles.number_of_votes, '') AS number_of_votes,
+			COALESCE(driver_profiles.verified, false) AS verified,
 			COALESCE(admin_profiles.username, '') AS username,
 			users.created_at AS created_at,
 			users.account_type AS account_type,
@@ -673,6 +674,10 @@ func dropUserRole(tx *gorm.DB, userId, role, updateById string) (accountRemoved 
 		Where("user_id = ?", userId).
 		Order("role").
 		Pluck("role", &held).Error; err != nil {
+		return
+	}
+
+	if err = archiveVerificationRequests(tx, userId, role, updateById); err != nil {
 		return
 	}
 
@@ -2167,6 +2172,305 @@ func ShiftOwnerNotices(tx *gorm.DB, shiftIds []string, personId, notificationTyp
 			Data:    map[string]string{"shiftId": row.ShiftID, "serviceId": row.ServiceID},
 		})
 	}
+
+	return
+}
+
+////////////////////////////// VERIFICATION //////////////////////////////
+
+// syncRoleVerified makes the badge on a role's profile say what the approved
+// verification requests say: verified while at least one stands, and not otherwise.
+// It is the only thing that writes the flag, so approving, revoking and a role being
+// given up can never leave the two disagreeing. A role with no badge of its own does
+// nothing, the day passengers can be verified it is one more case here.
+func syncRoleVerified(tx *gorm.DB, userId, role string) error {
+	switch role {
+	case constants.Role_Driver:
+		return tx.Exec(`
+			UPDATE driver_profiles
+			SET verified = EXISTS (
+					SELECT 1 FROM verification_requests
+					WHERE user_id = driver_profiles.user_id AND role = ? AND status = ?),
+				verified_at = CASE
+					WHEN EXISTS (
+						SELECT 1 FROM verification_requests
+						WHERE user_id = driver_profiles.user_id AND role = ? AND status = ?)
+					THEN COALESCE(verified_at, NOW())
+					ELSE NULL END,
+				updated_at = NOW()
+			WHERE user_id = ?`,
+			role, constants.Verification_Status_Approved,
+			role, constants.Verification_Status_Approved,
+			userId).Error
+	default:
+		return nil
+	}
+}
+
+// checkVerificationReady is where a kind of verification says whether a request has
+// what it needs before an admin may approve it. Identity needs nothing today. A kind
+// that checks documents refuses here until they are all in, and nothing around it
+// has to change.
+func checkVerificationReady(request postgress.VerificationRequest) error {
+	switch request.Kind {
+	default:
+		return nil
+	}
+}
+
+// archiveVerificationRequests copies a role's verification requests to their archive
+// and removes them, because the role they were made in is going away.
+func archiveVerificationRequests(tx *gorm.DB, userId, role, deletedBy string) error {
+	var requests []postgress.VerificationRequest
+	if err := tx.Where("user_id = ? AND role = ?", userId, role).Find(&requests).Error; err != nil {
+		return err
+	}
+
+	for _, request := range requests {
+		archived := postgress.DELVerificationRequest{
+			ID:         request.ID,
+			UserID:     request.UserID,
+			Role:       request.Role,
+			Kind:       request.Kind,
+			Status:     request.Status,
+			Message:    request.Message,
+			Documents:  request.Documents,
+			ReviewNote: request.ReviewNote,
+			ReviewedBy: request.ReviewedBy,
+			ReviewedAt: request.ReviewedAt,
+			DeletedBy:  deletedBy,
+			CreatedAt:  request.CreatedAt,
+			UpdatedAt:  time.Now(),
+		}
+
+		if err := tx.Create(&archived).Error; err != nil {
+			return err
+		}
+	}
+
+	return tx.Where("user_id = ? AND role = ?", userId, role).Delete(&postgress.VerificationRequest{}).Error
+}
+
+// CreateVerificationRequest opens a request for a kind of verification in a role. A
+// person who is already verified, or who already has a request waiting, is refused.
+func CreateVerificationRequest(orgCtx context.Context, userId, role, kind, message string) (request postgress.VerificationRequest, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	if !constants.VerificationKindAllowed(kind, role) {
+		return request, constants.Refuse(fmt.Sprintf(constants.Invalid_Data, "kind"))
+	}
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// the profile row is locked so two applications, or an application and a
+		// revoke, are taken one after the other
+		var verified bool
+		if err := tx.Table("driver_profiles").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("verified").
+			Where("user_id = ?", userId).
+			Take(&verified).Error; err != nil {
+			return err
+		}
+
+		if verified {
+			return constants.Refuse(constants.Verification_Already_Verified)
+		}
+
+		var open int64
+		if err := tx.Model(&postgress.VerificationRequest{}).
+			Where("user_id = ? AND role = ? AND kind = ? AND status = ?", userId, role, kind, constants.Verification_Status_Pending).
+			Count(&open).Error; err != nil {
+			return err
+		}
+
+		if open > 0 {
+			return constants.Refuse(constants.Verification_Already_Pending)
+		}
+
+		request = postgress.VerificationRequest{
+			ID:        GenerateUUID(),
+			UserID:    userId,
+			Role:      role,
+			Kind:      kind,
+			Status:    constants.Verification_Status_Pending,
+			Message:   message,
+			Documents: "[]",
+		}
+
+		return tx.Create(&request).Error
+	})
+
+	return
+}
+
+// WithdrawVerificationRequest takes back a request nobody has answered yet.
+func WithdrawVerificationRequest(orgCtx context.Context, userId, role, requestId string) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.VerificationRequest{}).
+		Where("id = ? AND user_id = ? AND role = ? AND status = ?", requestId, userId, role, constants.Verification_Status_Pending).
+		Updates(map[string]interface{}{"status": constants.Verification_Status_Withdrawn, "updated_at": time.Now()})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return constants.Refuse(constants.Verification_Not_Open)
+	}
+
+	return nil
+}
+
+// GetVerificationStatus says whether somebody is verified in a role, and gives the
+// latest request they made for it, which is nil if they never asked.
+func GetVerificationStatus(orgCtx context.Context, userId, role string) (verified bool, verifiedAt *time.Time, latest *postgress.VerificationRequest, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	db := DatabaseConn.Postgres.WithContext(ctx)
+
+	var profile postgress.DriverProfile
+	if role == constants.Role_Driver {
+		if err = db.Where("user_id = ?", userId).Take(&profile).Error; err != nil {
+			return
+		}
+
+		verified, verifiedAt = profile.Verified, profile.VerifiedAt
+	}
+
+	var requests []postgress.VerificationRequest
+	if err = db.Where("user_id = ? AND role = ?", userId, role).
+		Order("created_at DESC").Limit(1).Find(&requests).Error; err != nil {
+		return
+	}
+
+	if len(requests) > 0 {
+		latest = &requests[0]
+	}
+
+	return
+}
+
+// GetVerificationRequests lists the requests for a role, newest first, filtered by
+// status (all of them for "all") and optionally by kind.
+func GetVerificationRequests(orgCtx context.Context, role, status, kind string, page int) (rows []postgress.VerificationDetails, totalRows int64, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	filter := func() *gorm.DB {
+		query := DatabaseConn.Postgres.WithContext(ctx).
+			Table("verification_requests").
+			Where("verification_requests.role = ?", role)
+
+		if status != constants.Verification_Status_All {
+			query = query.Where("verification_requests.status = ?", status)
+		}
+
+		if kind != "" {
+			query = query.Where("verification_requests.kind = ?", kind)
+		}
+
+		return query
+	}
+
+	if err = filter().Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = filter().
+		Select(`verification_requests.id,
+			verification_requests.user_id,
+			users.name AS user_name,
+			COALESCE(users.mobile, '') AS user_mobile,
+			verification_requests.role,
+			verification_requests.kind,
+			verification_requests.status,
+			verification_requests.message,
+			verification_requests.documents::text AS documents,
+			verification_requests.review_note,
+			verification_requests.reviewed_by,
+			verification_requests.reviewed_at,
+			COALESCE(driver_profiles.rating, '') AS rating,
+			COALESCE(driver_profiles.number_of_votes, '') AS number_of_votes,
+			COALESCE(driver_profiles.verified, false) AS verified,
+			verification_requests.created_at`).
+		Joins("JOIN users ON users.id = verification_requests.user_id").
+		Joins("LEFT JOIN driver_profiles ON driver_profiles.user_id = verification_requests.user_id").
+		Order("verification_requests.created_at DESC, verification_requests.id").
+		Limit(pageSize).
+		Offset((page - 1) * pageSize).
+		Scan(&rows).Error
+
+	return
+}
+
+// DecideVerificationRequest is the admin's answer to a request: approve or reject one
+// that is waiting, or revoke one that was approved. The badge follows from the
+// approved requests, so it is switched on and off by this and nothing else.
+func DecideVerificationRequest(orgCtx context.Context, adminId, requestId, action, note string) (request postgress.VerificationRequest, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", requestId).
+			Take(&request).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return constants.Refuse(constants.Verification_Not_Open)
+			}
+
+			return err
+		}
+
+		var next string
+		switch action {
+		case constants.Verification_Action_Approve:
+			next = constants.Verification_Status_Approved
+		case constants.Verification_Action_Reject:
+			next = constants.Verification_Status_Rejected
+		case constants.Verification_Action_Revoke:
+			next = constants.Verification_Status_Revoked
+		default:
+			return constants.Refuse(fmt.Sprintf(constants.Invalid_Data, "action"))
+		}
+
+		if action == constants.Verification_Action_Revoke {
+			if request.Status != constants.Verification_Status_Approved {
+				return constants.Refuse(constants.Verification_Not_Approved)
+			}
+		} else if request.Status != constants.Verification_Status_Pending {
+			return constants.Refuse(constants.Verification_Not_Open)
+		}
+
+		if action == constants.Verification_Action_Approve {
+			if err := checkVerificationReady(request); err != nil {
+				return err
+			}
+		}
+
+		now := time.Now()
+		if err := tx.Model(&postgress.VerificationRequest{}).
+			Where("id = ?", request.ID).
+			Updates(map[string]interface{}{
+				"status":      next,
+				"review_note": note,
+				"reviewed_by": adminId,
+				"reviewed_at": now,
+				"updated_at":  now,
+			}).Error; err != nil {
+			return err
+		}
+
+		request.Status, request.ReviewNote, request.ReviewedBy, request.ReviewedAt = next, note, adminId, &now
+
+		return syncRoleVerified(tx, request.UserID, request.Role)
+	})
 
 	return
 }

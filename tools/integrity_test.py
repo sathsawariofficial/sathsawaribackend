@@ -91,7 +91,7 @@ tok, uid = onboard(a, "driver", "Vehicle Owner")
 register(a, "passenger", "Vehicle Owner")
 st, r = call("POST", "/user/login", OPEN_TOKEN, {"deviceId": "qa", "mobile": a, "password": PW})
 tok = d(r, "sessionId")
-call("POST", "/driver/pin?pin=202020", tok)
+call("POST", "/driver/pin", tok, {"pin": "202020"})
 st, r = call("POST", "/vehicle/register", tok,
              {"vehicleNumber": f"QA-{SUF}-1", "vehicleInfo": "Van", "numberOfSeats": 6,
               "hasAC": True, "hasHeating": False, "pin": "202020"})
@@ -101,7 +101,7 @@ check("L1 a driver profile exists", sql(f"SELECT count(*) FROM driver_profiles W
 check("L1 with the pin set", sql(f"SELECT pin <> '' FROM driver_profiles WHERE user_id='{uid}'") == "t")
 check("L1 and a vehicle", sql(f"SELECT count(*) FROM vehicles WHERE driver_id='{uid}'") == "1")
 
-st, r = call("DELETE", "/driver/delete?pin=202020", tok)
+st, r = call("DELETE", "/driver/delete", tok, {"pin": "202020"})
 check("L2 giving up driving is accepted", st == 200, (st, r))
 check("L2 the driver profile is gone", sql(f"SELECT count(*) FROM driver_profiles WHERE user_id='{uid}'") == "0")
 check("L2 the driver role is gone", sql(f"SELECT count(*) FROM user_roles WHERE user_id='{uid}' AND role='driver'") == "0")
@@ -142,9 +142,9 @@ tok_c, uid_c = onboard(c, "driver", "Two Hats")
 register(c, "passenger", "Two Hats")
 st, r = call("POST", "/user/login", OPEN_TOKEN, {"deviceId": "qa", "mobile": c, "password": PW})
 tok_c = d(r, "sessionId")
-call("POST", "/driver/pin?pin=212121", tok_c)
+call("POST", "/driver/pin", tok_c, {"pin": "212121"})
 call("DELETE", "/passenger/delete", tok_c)
-call("DELETE", "/driver/delete?pin=212121", tok_c)
+call("DELETE", "/driver/delete", tok_c, {"pin": "212121"})
 check("M3 giving up both roles archives the account", sql(f"SELECT count(*) FROM del_users WHERE id='{uid_c}'") == "1")
 check("M3 and the archive names the last role held",
       sql(f"SELECT roles FROM del_users WHERE id='{uid_c}'") != "",

@@ -197,8 +197,8 @@ call("PATCH", "/user/role/status", C_TOK, {"role": "driver", "status": "active"}
 check("AC2 switching it back on puts them back", int(driver_audience(PLACE)) == base, driver_audience(PLACE))
 
 # giving the role up entirely must take the setting with it
-call("POST", "/driver/pin?pin=272727", C_TOK)
-st, r = call("DELETE", "/driver/delete?pin=272727", C_TOK)
+call("POST", "/driver/pin", C_TOK, {"pin": "272727"})
+st, r = call("DELETE", "/driver/delete", C_TOK, {"pin": "272727"})
 check("AC3 giving up driving is accepted", st == 200, (st, r))
 check("AC4 and their place setting goes with the role",
       sql(f"SELECT count(*) FROM place_notification_settings WHERE user_id='{C_ID}' AND user_type='driver'") == "0",

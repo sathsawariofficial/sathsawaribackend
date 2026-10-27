@@ -54,6 +54,7 @@ func dirverProfileResp(driverDetails postgress.DriverDetails) utils.APIResponse 
 				DriverName:   driverDetails.DriverName,
 				Rating:       driverDetails.Rating,
 				HasPin:       driverDetails.HasPin,
+				Verified:     driverDetails.Verified,
 			},
 		},
 	}
@@ -417,4 +418,34 @@ func tripStartable(trip postgress.ShiftOccurrence) bool {
 	}
 
 	return !time.Now().Before(startsAt.Add(-constants.Trip_Start_Early_Minutes * time.Minute))
+}
+
+func mapVerificationRequest(request postgress.VerificationRequest) *VerificationRequestItem {
+	return &VerificationRequestItem{
+		ID:         request.ID,
+		Kind:       request.Kind,
+		Status:     request.Status,
+		Message:    request.Message,
+		ReviewNote: request.ReviewNote,
+		ReviewedAt: request.ReviewedAt,
+		CreatedAt:  request.CreatedAt,
+	}
+}
+
+func verificationStatusResp(verified bool, verifiedAt *time.Time, latest *postgress.VerificationRequest, message string) utils.APIResponse {
+	status := VerificationStatusResponse{
+		Verified:   verified,
+		VerifiedAt: verifiedAt,
+		CanApply:   !verified && (latest == nil || latest.Status != constants.Verification_Status_Pending),
+	}
+
+	if latest != nil {
+		status.Request = mapVerificationRequest(*latest)
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: utils.ChoiseMaker(message, constants.Success),
+		Data:    status,
+	}
 }

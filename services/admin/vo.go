@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
@@ -48,6 +49,7 @@ func driverDetailsResp(drivers []AdminDriverRow, totalRows int64) utils.APIRespo
 			DriverMobile:  driver.Mobile,
 			Rating:        driver.Rating,
 			NumberOfVotes: driver.NumberOfVotes,
+			Verified:      driver.Verified,
 			Status:        driver.Status,
 			Vehicles:      vehicles,
 		})
@@ -380,6 +382,39 @@ func advertisementsResp(ads []postgress.AdvertisementDetails, totalRows int64) u
 		Data: AdminAdvertisementsResponse{
 			TotalPages:     utils.CalculatePagesize(totalRows),
 			Advertisements: details,
+		},
+	}
+}
+
+func verificationsResp(rows []postgress.VerificationDetails, totalRows int64) utils.APIResponse {
+	items := []AdminVerificationItem{}
+	for _, row := range rows {
+		items = append(items, AdminVerificationItem{
+			ID:            row.ID,
+			UserId:        row.UserID,
+			UserName:      row.UserName,
+			UserMobile:    row.UserMobile,
+			Role:          row.Role,
+			Kind:          row.Kind,
+			Status:        row.Status,
+			Message:       row.Message,
+			ReviewNote:    row.ReviewNote,
+			ReviewedBy:    row.ReviewedBy,
+			ReviewedAt:    row.ReviewedAt,
+			Rating:        row.Rating,
+			NumberOfVotes: row.NumberOfVotes,
+			Verified:      row.Verified,
+			Documents:     json.RawMessage(row.Documents),
+			CreatedAt:     row.CreatedAt,
+		})
+	}
+
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data: VerificationsResponse{
+			TotalPages:    utils.CalculatePagesize(totalRows),
+			Verifications: items,
 		},
 	}
 }

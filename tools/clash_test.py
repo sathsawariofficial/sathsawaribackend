@@ -79,7 +79,7 @@ print("=" * 78)
 # the owner, with two vehicles so two shifts can run side by side
 own_m = M(1)
 OWNER, OWNER_ID = onboard(own_m, "driver", "Clash Owner")
-call("POST", "/driver/pin?pin=242424", OWNER)
+call("POST", "/driver/pin", OWNER, {"pin": "242424"})
 st, r = call("POST", "/vehicle/register", OWNER,
              {"vehicleNumber": f"CL-{SUF}-A", "vehicleInfo": "Hiace", "numberOfSeats": 7,
               "hasAC": True, "hasHeating": False, "pin": "242424"})
@@ -153,7 +153,7 @@ call("POST", f"/user/register/passenger", OPEN_TOKEN,
      {"deviceId": "qa", "mobile": other_m, "name": "Other Driver", "gender": "male", "password": PW})
 st, r = call("POST", "/user/login", OPEN_TOKEN, {"deviceId": "qa", "mobile": other_m, "password": PW})
 OTHER = d(r, "sessionId")
-call("POST", "/driver/pin?pin=252525", OTHER)
+call("POST", "/driver/pin", OTHER, {"pin": "252525"})
 st, r = call("POST", "/vehicle/register", OTHER,
              {"vehicleNumber": f"CL-{SUF}-C", "vehicleInfo": "Own car", "numberOfSeats": 4,
               "hasAC": True, "hasHeating": False, "pin": "252525"})

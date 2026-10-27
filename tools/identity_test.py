@@ -183,9 +183,9 @@ tok_g, id_g = onboard(g, "driver", "Eve Both")
 register(g, "passenger", "Eve Both")
 st, r = login(g)
 tok_g = d(r, "sessionId")
-call("POST", "/driver/pin?pin=191919", tok_g)
+call("POST", "/driver/pin", tok_g, {"pin": "191919"})
 
-st, r = call("DELETE", "/driver/delete?pin=191919", tok_g)
+st, r = call("DELETE", "/driver/delete", tok_g, {"pin": "191919"})
 check("D1 giving up driving is accepted", st == 200, (st, r))
 st, r = login(g)
 check("D1 the account survives it", st == 200, (st, r))
@@ -214,10 +214,10 @@ tok_h, id_h = onboard(h, "driver", "Frank Both")
 register(h, "passenger", "Frank Both")
 st, r = login(h)
 tok_h = d(r, "sessionId")
-call("POST", "/driver/pin?pin=181818", tok_h)
+call("POST", "/driver/pin", tok_h, {"pin": "181818"})
 
 # the token still says driver, but the role is gone from under it
-call("DELETE", "/driver/delete?pin=181818", tok_h)
+call("DELETE", "/driver/delete", tok_h, {"pin": "181818"})
 st, r = call("GET", "/driver/info", tok_h)
 check("E1 a token naming a role the holder gave up is refused", st in (401, 403), (st, r))
 st, r = call("GET", "/user/info", tok_h)
@@ -420,13 +420,13 @@ section("U · a refusal explains itself")
 # =============================================================================
 u = M(22)
 tok_u, id_u = onboard(u, "driver", "Service Owner")
-call("POST", "/driver/pin?pin=232323", tok_u)
+call("POST", "/driver/pin", tok_u, {"pin": "232323"})
 call("POST", "/vehicle/register", tok_u,
      {"vehicleNumber": f"SVC-{SUF}-1", "vehicleInfo": "Van", "numberOfSeats": 6,
       "hasAC": True, "hasHeating": False, "pin": "232323"})
 st, r = call("POST", "/pickdrop", tok_u, {"name": "QA School Run", "description": "qa"})
 check("U0 they own a Pick & Drop service", st == 200, (st, r))
-st, r = call("DELETE", "/driver/delete?pin=232323", tok_u)
+st, r = call("DELETE", "/driver/delete", tok_u, {"pin": "232323"})
 check("U1 giving up driving while owning a service is refused", st == 400, (st, r))
 check("U1 and says what to do about it",
       "pick & drop" in str(r.get("message", "")).lower(),

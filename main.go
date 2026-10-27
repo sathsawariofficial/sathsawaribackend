@@ -147,6 +147,11 @@ func main() {
 				// moderation: switch an account off rather than destroying it
 				adminProtected.PATCH("/driver/status", admin.UpdateDriverStatusHandler)
 
+				// the verified badge: requests waiting, and approving, rejecting or
+				// revoking one
+				adminProtected.GET("/verifications", admin.GetVerificationsHandler)
+				adminProtected.PATCH("/verification", admin.DecideVerificationHandler)
+
 				// passenger accounts
 				adminProtected.GET("/passengers", admin.GetPassengersHandler)
 				adminProtected.GET("/passenger", admin.GetPassengerProfileHandler)
@@ -178,6 +183,10 @@ func main() {
 				// the driver's dashboard tab: rides, shift trips, payments, rating, and
 				// what is waiting on them
 				driverProtected.GET("/dashboard", driver.GetDashboardHandler)
+				// the verified badge: ask for it, see where the request stands, take it back
+				driverProtected.POST("/verification", driver.ApplyForVerificationHandler)
+				driverProtected.GET("/verification", driver.GetVerificationHandler)
+				driverProtected.DELETE("/verification", driver.WithdrawVerificationHandler)
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
 				driverProtected.POST("/pin/reset", driver.ChangePinHandler)
 				driverProtected.POST("/seat/book", driver.BookSeatHandler)

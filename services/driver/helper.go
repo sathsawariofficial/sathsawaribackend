@@ -476,6 +476,7 @@ func getDriverDetails(orgCtx *gin.Context, driverId string) (response postgress.
 			COALESCE(drivers.mobile, '') AS driver_mobile,
 			drivers.name AS driver_name,
 			COALESCE(driver_profiles.rating, '') AS rating,
+			COALESCE(driver_profiles.verified, false) AS verified,
 			CASE
 				WHEN driver_profiles.pin IS NOT NULL AND driver_profiles.pin <> '' THEN true
 				ELSE false

@@ -182,6 +182,7 @@ const (
 	End_Loc_Key            = "end_location"
 	Search_Loc_Key         = "search"
 	Status_Key             = "status"
+	Kind_Key               = "kind"
 	Ride_Key               = "ride_id"
 	Ride_Request_Key       = "request_id"
 	Seat_Key               = "seat_id"
@@ -256,6 +257,8 @@ const (
 	NOTIFICATION_TITLE_PAYMENT_MISSING   = "Payment Not Received"
 	NOTIFICATION_TITLE_FEE_WITHDRAWN     = "Fee Payment Withdrawn"
 	NOTIFICATION_TITLE_PAYMENT_WITHDRAWN = "Payment Withdrawn"
+
+	NOTIFICATION_TITLE_VERIFICATION = "Verification Update"
 )
 
 // notification message
@@ -322,7 +325,58 @@ const (
 	NOTIFICATION_MESSAGE_PAYMENT_MISSING      = "%s says they did not receive the %s you paid on %s."
 	NOTIFICATION_MESSAGE_FEE_WITHDRAWN        = "%s withdrew the payment of %s they said they made for %s."
 	NOTIFICATION_MESSAGE_PAYMENT_WITHDRAWN    = "%s withdrew the payment of %s they recorded to you on %s."
+
+	// verification
+	NOTIFICATION_MESSAGE_VERIFICATION_APPROVED = "You are now a verified %s. The verified badge shows next to your name."
+	NOTIFICATION_MESSAGE_VERIFICATION_REJECTED = "Your verification request was not approved: %s"
+	NOTIFICATION_MESSAGE_VERIFICATION_REVOKED  = "Your verified badge was removed: %s"
 )
+
+// Verification is the badge somebody earns in a role once SathSawari has checked them.
+// A request is made for a kind of verification in a role and answered by an admin.
+// Today there is one kind, identity, which an admin approves by hand; the day documents
+// are checked (kyc) it is one more kind in VerificationKinds, and the request already
+// has the column to carry them.
+const (
+	Verification_Kind_Identity = "identity"
+
+	Verification_Status_Pending   = "pending"
+	Verification_Status_Approved  = "approved"
+	Verification_Status_Rejected  = "rejected"
+	Verification_Status_Withdrawn = "withdrawn"
+	// the badge was taken back after it was granted
+	Verification_Status_Revoked = "revoked"
+	Verification_Status_All     = "all"
+
+	Verification_Action_Approve = "approve"
+	Verification_Action_Reject  = "reject"
+	Verification_Action_Revoke  = "revoke"
+
+	Verification_Note_Max_Len = 300
+
+	Verification_Already_Verified = "You are already verified"
+	Verification_Already_Pending  = "You already have a verification request waiting for an answer"
+	Verification_Not_Open         = "This verification request was not found or has already been answered"
+	Verification_Not_Approved     = "Only an approved verification can be revoked"
+	Verification_Note_Required    = "A reason is needed to reject or revoke a verification"
+)
+
+// VerificationKinds says which kinds of verification exist and the roles that may ask
+// for each one. Adding a kind, kyc for instance, is one more entry here.
+var VerificationKinds = map[string][]string{
+	Verification_Kind_Identity: {Role_Driver},
+}
+
+// VerificationKindAllowed says whether a role may ask for a kind of verification.
+func VerificationKindAllowed(kind, role string) bool {
+	for _, allowed := range VerificationKinds[kind] {
+		if allowed == role {
+			return true
+		}
+	}
+
+	return false
+}
 
 // genders
 const (
@@ -767,6 +821,7 @@ const (
 	NOTIFICATION_KEY_ANNOUNCEMENT_ID = "announcementId"
 	NOTIFICATION_KEY_MONTH           = "month"
 	NOTIFICATION_KEY_PAYMENT_ID      = "paymentId"
+	NOTIFICATION_KEY_STATUS          = "status"
 )
 
 // deep linking url types
