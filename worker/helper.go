@@ -197,7 +197,7 @@ func processBroadcastBatch(ginCtx *gin.Context, sessionId string, batchSize int)
 
 	err := database.DatabaseConn.Postgres.
 		WithContext(ctx).
-		Where("user_type = ? AND processed = false", constants.Role_Driver).
+		Where("user_type = ? AND processed = false AND (scheduled_at IS NULL OR scheduled_at <= ?)", constants.Role_Driver, time.Now()).
 		Order("created_at asc").
 		Limit(batchSize).
 		Find(&requests).Error

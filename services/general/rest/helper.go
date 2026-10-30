@@ -201,3 +201,35 @@ func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (drive
 	logger.LogInfo("Response returned from getActiveDriver", sessionId)
 	return
 }
+
+// updateMobile moves the account that asked for it to the number the code just proved.
+// Who asked waits under the new number, and a request nobody confirmed in time is
+// gone. The number is checked again here because somebody may have registered it
+// since, and the account keeps its session: it was signed in, and has just proved the
+// new number as well.
+func updateMobile(ctx *gin.Context, sessionId, mobileNumber string) (err error) {
+	logger.LogInfo("Request recevied in updateMobile", sessionId)
+
+	pendingKey := utils.PendingKey(mobileNumber, constants.UPDATE_MOBILE_OPERATION)
+
+	userId, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, pendingKey)
+	if err != nil || userId == "" {
+		logger.LogError(sessionId, "pending mobile change not found")
+		return errors.New(constants.Mobile_Change_Expired)
+	}
+
+	if taken, lookupErr := database.GetUserByMobile(ctx, mobileNumber); lookupErr == nil && taken.ID != "" {
+		return errors.New(constants.Mobile_Already_Registered)
+	}
+
+	if err = database.SetUserMobile(ctx, userId, mobileNumber); err != nil {
+		logger.LogError(sessionId, "update mobile error: "+err.Error())
+		return fmt.Errorf(constants.Update_Failed, "mobile number")
+	}
+
+	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, pendingKey)
+
+	logger.LogInfo("Response returned from updateMobile", sessionId)
+
+	return nil
+}

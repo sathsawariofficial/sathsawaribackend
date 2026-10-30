@@ -6,6 +6,7 @@ import (
 	"os"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 
@@ -352,4 +353,25 @@ func VerifyOTPHandler(ctx *gin.Context) {
 	logger.LogDebug2("Response received in VerifyOTPHandler", sessionId, resp)
 
 	ctx.JSON(http.StatusOK, resp)
+}
+
+// GetAppConfigHandler tells the apps what the console set: whether the platform is
+// down for maintenance, the oldest and newest app version, and where it runs. Fares
+// and commission are the console's own and are not sent.
+func GetAppConfigHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	values, err := database.GetAppSettings(ctx)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		ctx.JSON(http.StatusInternalServerError, utils.APIResponse{Code: http.StatusInternalServerError, Message: constants.General_Error})
+		return
+	}
+
+	config := map[string]any{}
+	for _, key := range []string{"maintenanceMode", "maintenanceMessage", "minAppVersion", "latestAppVersion", "serviceAreas"} {
+		config[key] = values[key]
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: constants.Success, Data: config})
 }

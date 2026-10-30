@@ -1,6 +1,9 @@
 package user
 
-import "rideshare/pkgs/utils"
+import (
+	"rideshare/pkgs/utils"
+	"time"
+)
 
 // RegistrationRequest is what somebody sends to join the platform in a role. It is
 // the same shape whichever role they are asking for, because a person is a person:
@@ -58,8 +61,10 @@ type UserInfo struct {
 	Status     string `json:"status"`
 	IsVerified bool   `json:"isVerified"`
 	// AccountType is standard, or parent for an account that can have sub accounts
-	AccountType string     `json:"accountType"`
-	Roles       []RoleInfo `json:"roles"`
+	AccountType string `json:"accountType"`
+	// ProfilePicture is the address of their picture, empty when they have none
+	ProfilePicture string     `json:"profilePicture"`
+	Roles          []RoleInfo `json:"roles"`
 	// Driver is present only while the person holds the driver role
 	Driver *DriverInfo `json:"driver,omitempty"`
 }
@@ -120,4 +125,68 @@ type OTPResponse struct {
 type DeleteRoleRequest struct {
 	Role string `json:"role"`
 	Pin  string `json:"pin"`
+}
+
+////////////////////////////// COMPLAINTS //////////////////////////////
+
+type CreateComplaintRequest struct {
+	Category string `json:"category"`
+	Subject  string `json:"subject"`
+	Message  string `json:"message"`
+	RideId   string `json:"rideId"`
+}
+
+type ComplaintFollowUpRequest struct {
+	Body string `json:"body"`
+}
+
+type ComplaintItem struct {
+	ID         string     `json:"id"`
+	Category   string     `json:"category"`
+	Subject    string     `json:"subject"`
+	Message    string     `json:"message"`
+	RideId     string     `json:"rideId"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	ResolvedAt *time.Time `json:"resolvedAt"`
+}
+
+// ComplaintThreadEntry is what the user sees of the conversation: their own messages
+// and the replies, never the admins' internal notes
+type ComplaintThreadEntry struct {
+	ID        string    `json:"id"`
+	FromAdmin bool      `json:"fromAdmin"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type ComplaintsResponse struct {
+	TotalPages int             `json:"totalPages"`
+	Complaints []ComplaintItem `json:"complaints"`
+}
+
+type ComplaintDetailResponse struct {
+	Complaint ComplaintItem          `json:"complaint"`
+	Thread    []ComplaintThreadEntry `json:"thread"`
+}
+
+////////////////////////////// PROFILE EDITS //////////////////////////////
+
+// UpdateProfileRequest changes only what is sent. The mobile number is not here: it
+// changes through ChangeMobileRequest, because it has to be proved.
+type UpdateProfileRequest struct {
+	Name   *string       `json:"name"`
+	Gender *utils.Gender `json:"gender"`
+}
+
+// ChangeMobileRequest asks to move the account to a new number. The password says it
+// is really them, and the code sent to the new number says the number is really theirs.
+type ChangeMobileRequest struct {
+	NewMobileNumber string `json:"newMobileNumber"`
+	Password        string `json:"password"`
+}
+
+type PictureResponse struct {
+	ProfilePicture string `json:"profilePicture"`
 }

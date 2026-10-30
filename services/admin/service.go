@@ -8,6 +8,7 @@ import (
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"sort"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -428,6 +429,302 @@ func DecideVerification(ctx *gin.Context, sessionId, adminId, requestId string, 
 		})
 
 	logger.LogInfo("Response returned from DecideVerification", sessionId)
+
+	return
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+func adminLogin(admin postgress.UserAccount) AdminLogin {
+	return AdminLogin{
+		ID:          admin.ID,
+		Username:    admin.Username,
+		Name:        admin.Name,
+		Role:        admin.AdminRole,
+		Permissions: constants.AdminPermissions(admin.AdminRole),
+	}
+}
+
+func GetAdminMe(ctx *gin.Context, sessionId, adminId string) (me AdminLogin, err error) {
+	logger.LogInfo("Request received in GetAdminMe", sessionId)
+
+	admin, err := getAdminById(ctx, adminId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Admin_Role_Not_Found)
+		return
+	}
+
+	return adminLogin(admin), nil
+}
+
+func GetAdmins(ctx *gin.Context, sessionId, search, role, status string, page int) (admins []AdminAccountItem, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetAdmins", sessionId)
+
+	return getAdminAccounts(ctx, search, role, status, page)
+}
+
+func CreateAdmin(ctx *gin.Context, sessionId string, request CreateAdminRequest) (adminId string, err error) {
+	logger.LogInfo("Request received in CreateAdmin", sessionId)
+
+	adminId, err = createAdminAccount(ctx, sessionId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "admin"))
+	}
+
+	return
+}
+
+// refuseSelfChange keeps an admin from locking themselves out: nobody changes their
+// own role or status, or removes themselves, so there is always at least the admin
+// who is doing it left to undo a mistake.
+func refuseSelfChange(adminId, targetId string) error {
+	if adminId == targetId {
+		return errors.New(constants.Admin_Last_Super)
+	}
+
+	return nil
+}
+
+func UpdateAdmin(ctx *gin.Context, sessionId, adminId, targetId string, request UpdateAdminRequest) (err error) {
+	logger.LogInfo("Request received in UpdateAdmin", sessionId)
+
+	if request.Role != nil || request.Status != nil {
+		if err = refuseSelfChange(adminId, targetId); err != nil {
+			return
+		}
+	}
+
+	if _, err = getAdminAccount(ctx, targetId); err != nil {
+		logger.LogError(sessionId, err)
+		return errors.New(constants.Admin_Role_Not_Found)
+	}
+
+	if err = updateAdminAccount(ctx, targetId, request); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "admin")
+	}
+
+	// what they may do has changed, so they sign in again to see it
+	if (request.Role != nil) || (request.Status != nil && *request.Status == constants.Status_InActive) {
+		endAdminSession(sessionId, targetId)
+	}
+
+	return
+}
+
+func ResetAdminPassword(ctx *gin.Context, sessionId, targetId string, request ResetAdminPasswordRequest) (err error) {
+	logger.LogInfo("Request received in ResetAdminPassword", sessionId)
+
+	if _, err = getAdminAccount(ctx, targetId); err != nil {
+		logger.LogError(sessionId, err)
+		return errors.New(constants.Admin_Role_Not_Found)
+	}
+
+	if err = setAdminPassword(ctx, sessionId, targetId, request.NewPassword); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "password")
+	}
+
+	endAdminSession(sessionId, targetId)
+
+	return
+}
+
+// ChangeOwnPassword needs the current password, so a stolen session alone cannot take
+// the account over. Other sessions of the same admin are signed out, this one stays.
+func ChangeOwnPassword(ctx *gin.Context, sessionId, adminId string, request ChangeOwnPasswordRequest) (err error) {
+	logger.LogInfo("Request received in ChangeOwnPassword", sessionId)
+
+	admin, err := getAdminById(ctx, adminId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return errors.New(constants.Admin_Role_Not_Found)
+	}
+
+	if utils.ComparePassword(admin.Password, request.CurrentPassword) != nil {
+		return errors.New(constants.Admin_Current_Password)
+	}
+
+	if err = setAdminPassword(ctx, sessionId, adminId, request.NewPassword); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "password")
+	}
+
+	return
+}
+
+func DeleteAdmin(ctx *gin.Context, sessionId, adminId, targetId string) (err error) {
+	logger.LogInfo("Request received in DeleteAdmin", sessionId)
+
+	if err = refuseSelfChange(adminId, targetId); err != nil {
+		return
+	}
+
+	if _, err = getAdminAccount(ctx, targetId); err != nil {
+		logger.LogError(sessionId, err)
+		return errors.New(constants.Admin_Role_Not_Found)
+	}
+
+	if err = removeAdminRole(ctx, targetId); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.DELETE_Failed, "admin")
+	}
+
+	endAdminSession(sessionId, targetId)
+
+	return
+}
+
+func GetAuditLog(ctx *gin.Context, sessionId string, filter AuditFilter, page int) (entries []postgress.AuditLogDetails, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetAuditLog", sessionId)
+
+	return getAuditEntries(ctx, filter, page)
+}
+
+func GetComplaints(ctx *gin.Context, sessionId, adminId string, filter ComplaintFilter, page int) (complaints []postgress.ComplaintDetails, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetComplaints", sessionId)
+
+	return getComplaints(ctx, adminId, filter, page)
+}
+
+func GetComplaintDetail(ctx *gin.Context, sessionId, complaintId string) (complaint postgress.ComplaintDetails, thread []postgress.ComplaintMessageDetails, err error) {
+	logger.LogInfo("Request received in GetComplaintDetail", sessionId)
+
+	complaint, thread, err = getComplaint(ctx, complaintId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Complaint_Not_Found)
+	}
+
+	return
+}
+
+func UpdateComplaint(ctx *gin.Context, sessionId, complaintId string, request UpdateComplaintRequest) (err error) {
+	logger.LogInfo("Request received in UpdateComplaint", sessionId)
+
+	if _, _, err = getComplaint(ctx, complaintId); err != nil {
+		return errors.New(constants.Complaint_Not_Found)
+	}
+
+	if request.AssignedTo != nil && *request.AssignedTo != "" && !isActiveAdmin(ctx, *request.AssignedTo) {
+		return errors.New(constants.Admin_Role_Not_Found)
+	}
+
+	if err = updateComplaint(ctx, complaintId, request); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "complaint")
+	}
+
+	return
+}
+
+// AddComplaintMessage writes an internal note, or a reply, which the user is told about
+func AddComplaintMessage(ctx *gin.Context, sessionId, complaintId, kind string, request ComplaintBodyRequest) (err error) {
+	logger.LogInfo("Request received in AddComplaintMessage", sessionId)
+
+	complaint, _, err := getComplaint(ctx, complaintId)
+	if err != nil {
+		return errors.New(constants.Complaint_Not_Found)
+	}
+
+	if err = addComplaintMessage(ctx, complaintId, kind, request.Body); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Creation_Failed, "message")
+	}
+
+	if kind == constants.Complaint_Msg_Reply {
+		body := []rune(request.Body)
+		if len(body) > 120 {
+			body = append(body[:120], '…')
+		}
+
+		utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_COMPLAINT_REPLY, complaint.UserID, complaint.Role,
+			"Reply to your complaint", string(body), map[string]string{"complaintId": complaintId})
+	}
+
+	return
+}
+
+func GetSettings(ctx *gin.Context, sessionId string) (values map[string]any, err error) {
+	logger.LogInfo("Request received in GetSettings", sessionId)
+
+	values, err = database.GetAppSettings(ctx)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Unable_To_Do_Job, "read the settings")
+	}
+
+	return
+}
+
+// UpdateSettings saves the sent settings and returns what each one was, for the audit
+func UpdateSettings(ctx *gin.Context, sessionId string, values map[string]any) (changes string, err error) {
+	logger.LogInfo("Request received in UpdateSettings", sessionId)
+
+	before, err := database.GetAppSettings(ctx)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return "", fmt.Errorf(constants.Unable_To_Do_Job, "read the settings")
+	}
+
+	if err = saveSettings(ctx, values); err != nil {
+		logger.LogError(sessionId, err)
+		return "", fmt.Errorf(constants.Update_Failed, "settings")
+	}
+
+	parts := []string{}
+	for key, value := range values {
+		parts = append(parts, fmt.Sprintf("%s: %v -> %v", key, before[key], value))
+	}
+	sort.Strings(parts)
+
+	return strings.Join(parts, "; "), nil
+}
+
+func GetBroadcastHistory(ctx *gin.Context, sessionId, kind string, page int) (items []postgress.BroadcastHistoryItem, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetBroadcastHistory", sessionId)
+
+	return getBroadcastHistory(ctx, kind, page)
+}
+
+func UpdateAnnouncement(ctx *gin.Context, sessionId, announcementId string, request UpdateAnnouncementRequest) (err error) {
+	rows, err := updateAnnouncement(ctx, announcementId, request)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "announcement")
+	}
+	if rows == 0 {
+		return errors.New(constants.Announcement_Not_Found)
+	}
+
+	return
+}
+
+func DeleteAnnouncement(ctx *gin.Context, sessionId, announcementId string) (err error) {
+	rows, err := deleteAnnouncement(ctx, announcementId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.DELETE_Failed, "announcement")
+	}
+	if rows == 0 {
+		return errors.New(constants.Announcement_Not_Found)
+	}
+
+	return
+}
+
+// DeleteBroadcast only cancels a push that has not gone out. One already sent is in
+// people's notification lists and nothing here can take it back.
+func DeleteBroadcast(ctx *gin.Context, sessionId, broadcastId string) (err error) {
+	rows, err := deleteBroadcast(ctx, broadcastId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.DELETE_Failed, "broadcast")
+	}
+	if rows == 0 {
+		return errors.New(constants.Broadcast_Already_Sent)
+	}
 
 	return
 }

@@ -10,9 +10,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"math"
 	"math/big"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -547,6 +554,7 @@ func VerifyOTPOperations(operation string) (isValid bool) {
 	switch operation {
 	case constants.ACTIVATE_VEHICLE_OPERATION,
 		constants.UPDATE_PASSWORD_OPERATION,
+		constants.UPDATE_MOBILE_OPERATION,
 		constants.FORGOT_PASSWORD_OPERATION,
 		constants.FORGOT_PIN_OPERATION,
 		constants.UPDATE_PIN_OPERATION,
@@ -668,6 +676,12 @@ func CreateOpenRideLink(urlType, shortCode string) string {
 		return constants.RIDE_REQUEST_BASE_URL + shortCode
 	case constants.LIKE_TYPE_RIDE_URL:
 		return constants.RIDE_BASE_URL + shortCode
+	case constants.LIKE_TYPE_SHIFT_URL:
+		return constants.SHIFT_BASE_URL + shortCode
+	case constants.LIKE_TYPE_SHIFT_REQUEST_URL:
+		return constants.SHIFT_REQUEST_BASE_URL + shortCode
+	case constants.LIKE_TYPE_PICKDROP_URL:
+		return constants.PICKDROP_BASE_URL + shortCode
 	default:
 		return constants.RIDE_BASE_URL + shortCode
 	}
@@ -1150,4 +1164,116 @@ func Rupees(amount int64) string {
 	}
 
 	return "Rs " + string(grouped)
+}
+
+////////////////////////////// PICTURES //////////////////////////////
+
+// MediaDir is the folder uploaded pictures live in.
+func MediaDir() string {
+	if dir := configuration.ConfigurationData.General.MediaPath; dir != "" {
+		return dir
+	}
+
+	return "./media"
+}
+
+// MediaURL is the address of a stored picture, empty when there is none. Pictures are
+// served from /media, and the path is what is kept in the database so that moving the
+// site never leaves a wrong address behind.
+func MediaURL(path string) string {
+	if path == "" {
+		return ""
+	}
+
+	return constants.APP_BASE_URL + "media/" + path
+}
+
+// SaveImage checks an uploaded picture and keeps it under the media folder, in a
+// folder named for what it is a picture of, under a name nobody can guess. It looks at
+// the bytes rather than the name or the declared type, so a file that is not a JPEG,
+// PNG or WebP picture is refused whatever it is called. The returned path is what is
+// stored, and what DeleteImage and MediaURL take.
+func SaveImage(kind string, header *multipart.FileHeader) (path string, err error) {
+	if header == nil {
+		return "", errors.New(constants.Image_Required)
+	}
+
+	if header.Size > constants.Image_Max_MB<<20 {
+		return "", fmt.Errorf(constants.Image_Too_Large, constants.Image_Max_MB)
+	}
+
+	file, err := header.Open()
+	if err != nil {
+		return "", errors.New(constants.Image_Invalid)
+	}
+	defer file.Close()
+
+	sniff := make([]byte, 512)
+	read, _ := io.ReadFull(file, sniff)
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return "", errors.New(constants.Image_Invalid)
+	}
+
+	extension := ""
+	switch http.DetectContentType(sniff[:read]) {
+	case "image/jpeg":
+		extension = ".jpg"
+	case "image/png":
+		extension = ".png"
+	case "image/webp":
+		extension = ".webp"
+	default:
+		return "", errors.New(constants.Image_Invalid)
+	}
+
+	// a jpeg or png has to actually decode, and not be absurdly large
+	if extension != ".webp" {
+		config, _, decodeErr := image.DecodeConfig(file)
+		if decodeErr != nil || config.Width > constants.Image_Max_Pixels || config.Height > constants.Image_Max_Pixels {
+			return "", errors.New(constants.Image_Invalid)
+		}
+
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			return "", errors.New(constants.Image_Invalid)
+		}
+	}
+
+	directory := filepath.Join(MediaDir(), kind)
+	if err = os.MkdirAll(directory, 0o755); err != nil {
+		return "", err
+	}
+
+	path = kind + "/" + uuid.NewString() + extension
+	target, err := os.OpenFile(filepath.Join(MediaDir(), filepath.FromSlash(path)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", err
+	}
+
+	// never more than the limit, whatever the client claimed the size to be
+	written, err := io.Copy(target, io.LimitReader(file, constants.Image_Max_MB<<20+1))
+	closeErr := target.Close()
+	if err == nil && closeErr != nil {
+		err = closeErr
+	}
+	if err == nil && written > constants.Image_Max_MB<<20 {
+		err = fmt.Errorf(constants.Image_Too_Large, constants.Image_Max_MB)
+	}
+	if err != nil {
+		DeleteImage(path)
+		return "", err
+	}
+
+	return path, nil
+}
+
+// DeleteImage removes a stored picture. A picture that is already gone is not an
+// error, and a path that tries to leave the media folder is ignored.
+func DeleteImage(path string) {
+	if path == "" || strings.Contains(path, "..") {
+		return
+	}
+
+	if err := os.Remove(filepath.Join(MediaDir(), filepath.FromSlash(path))); err != nil && !os.IsNotExist(err) {
+		logger.LogError("media", err)
+	}
 }

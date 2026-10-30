@@ -3,9 +3,13 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"math"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/utils"
 	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func ValidateAdminLogin(request *AdminLoginRequest) error {
@@ -61,7 +65,7 @@ func ValidateBoardcastRequest(request *AdminBroadcastRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "user type")
 	}
 
-	return nil
+	return validateSchedule(request.ScheduleAt)
 }
 
 func ValidateAnnouncementRequest(request *AnnouncementRequest) error {
@@ -76,7 +80,7 @@ func ValidateAnnouncementRequest(request *AnnouncementRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "notification type")
 	}
 
-	return nil
+	return validateSchedule(request.ScheduleAt)
 }
 
 // ValidateAccountStatus checks a moderation status change. Only the two states an
@@ -197,4 +201,268 @@ func ValidateVerificationDecision(requestId string, request *VerificationDecisio
 	}
 
 	return utils.RefuseMarkup("note", request.Note)
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+func validateAdminPassword(password string) error {
+	if !utils.IsValidPassword(password) {
+		return fmt.Errorf(constants.Invalid_Data, "password, it needs upper and lower case letters, a digit and a special character")
+	}
+
+	return nil
+}
+
+func validateAdminName(name *string) error {
+	*name = utils.CleanName(*name)
+
+	var errMessage string
+	if utils.IsStringEmptyWithKey(*name, "Name", &errMessage) {
+		return fmt.Errorf(constants.Missing_Data, errMessage)
+	}
+
+	if len([]rune(*name)) < constants.Name_Min_Len || len([]rune(*name)) > constants.Name_Max_Len {
+		return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
+	}
+
+	return utils.RefuseMarkup("Name", *name)
+}
+
+func ValidateCreateAdmin(request *CreateAdminRequest) error {
+	request.Username = strings.TrimSpace(request.Username)
+
+	if err := validateAdminName(&request.Name); err != nil {
+		return err
+	}
+
+	if len(request.Username) < constants.Username_Min_Len || len(request.Username) > constants.Username_Max_Len ||
+		strings.ContainsAny(request.Username, " <>") {
+		return fmt.Errorf("length of the username should be between %v and %v characters, without spaces", constants.Username_Min_Len, constants.Username_Max_Len)
+	}
+
+	if !constants.NewAdminRole(request.Role) {
+		return fmt.Errorf(constants.Invalid_Data, "role")
+	}
+
+	return validateAdminPassword(request.Password)
+}
+
+func ValidateUpdateAdmin(adminId string, request *UpdateAdminRequest) error {
+	if err := utils.ValidateId(adminId); err != nil {
+		return err
+	}
+
+	if request.Name == nil && request.Role == nil && request.Status == nil {
+		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.Name != nil {
+		if err := validateAdminName(request.Name); err != nil {
+			return err
+		}
+	}
+
+	if request.Role != nil && !constants.NewAdminRole(*request.Role) {
+		return fmt.Errorf(constants.Invalid_Data, "role")
+	}
+
+	if request.Status != nil && *request.Status != constants.Status_Active && *request.Status != constants.Status_InActive {
+		return fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	return nil
+}
+
+// parseDateFilter reads YYYY-MM-DD, and for an end date means the whole of that day
+func parseDateFilter(value string, endOfDay bool) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+
+	day, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return nil, fmt.Errorf(constants.Invalid_Data, "date, use YYYY-MM-DD")
+	}
+
+	if endOfDay {
+		day = day.AddDate(0, 0, 1)
+	}
+
+	return &day, nil
+}
+
+func ParseAuditFilter(ctx *gin.Context) (filter AuditFilter, err error) {
+	filter = AuditFilter{
+		AdminId:    ctx.Query(constants.Admin_Key),
+		Action:     ctx.Query("action"),
+		TargetType: ctx.Query("target_type"),
+		TargetId:   ctx.Query("target_id"),
+	}
+
+	if filter.From, err = parseDateFilter(ctx.Query("from"), false); err != nil {
+		return
+	}
+
+	filter.To, err = parseDateFilter(ctx.Query("to"), true)
+
+	return
+}
+
+func ParseComplaintFilter(ctx *gin.Context) (filter ComplaintFilter, err error) {
+	filter = ComplaintFilter{
+		Status:   ctx.DefaultQuery(constants.Status_Key, constants.Complaint_Status_All),
+		Category: ctx.Query("category"),
+		Assigned: ctx.Query("assigned"),
+		Search:   ctx.Query(constants.Search_Loc_Key),
+	}
+
+	if filter.Status != constants.Complaint_Status_All && !constants.NewComplaintStatus(filter.Status) {
+		err = fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	if filter.Category != "" && !constants.NewComplaintCategory(filter.Category) {
+		err = fmt.Errorf(constants.Invalid_Data, "category")
+	}
+
+	return
+}
+
+func ValidateUpdateComplaint(complaintId string, request *UpdateComplaintRequest) error {
+	if err := utils.ValidateId(complaintId); err != nil {
+		return err
+	}
+
+	if request.Status == nil && request.AssignedTo == nil {
+		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.Status != nil && !constants.NewComplaintStatus(*request.Status) {
+		return fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	return nil
+}
+
+func ValidateComplaintBody(complaintId string, request *ComplaintBodyRequest) error {
+	if err := utils.ValidateId(complaintId); err != nil {
+		return err
+	}
+
+	request.Body = strings.TrimSpace(request.Body)
+	if request.Body == "" {
+		return fmt.Errorf(constants.Missing_Data, "Message")
+	}
+
+	if len([]rune(request.Body)) > constants.Complaint_Message_Max {
+		return fmt.Errorf("length of the message should be at most %v characters", constants.Complaint_Message_Max)
+	}
+
+	return utils.RefuseMarkup("Message", request.Body)
+}
+
+// ValidateSettings checks every sent setting against its definition and returns the
+// values the way they are stored: numbers as float64, lists as []string.
+func ValidateSettings(request UpdateSettingsRequest) (clean map[string]any, err error) {
+	if len(request.Settings) == 0 {
+		return nil, fmt.Errorf(constants.Missing_Data, "Settings")
+	}
+
+	clean = map[string]any{}
+	for key, value := range request.Settings {
+		var def *constants.SettingDef
+		for i := range constants.Settings {
+			if constants.Settings[i].Key == key {
+				def = &constants.Settings[i]
+			}
+		}
+		if def == nil {
+			return nil, fmt.Errorf(constants.Setting_Unknown, key)
+		}
+
+		invalid := fmt.Errorf(constants.Invalid_Data, key)
+
+		switch def.Kind {
+		case "number", "int":
+			number, ok := value.(float64)
+			if !ok || number < def.Min || number > def.Max || (def.Kind == "int" && number != math.Trunc(number)) {
+				return nil, invalid
+			}
+			clean[key] = number
+		case "bool":
+			flag, ok := value.(bool)
+			if !ok {
+				return nil, invalid
+			}
+			clean[key] = flag
+		case "text":
+			text, ok := value.(string)
+			text = strings.TrimSpace(text)
+			if !ok || float64(len([]rune(text))) > def.Max {
+				return nil, invalid
+			}
+			if err = utils.RefuseMarkup(key, text); err != nil {
+				return nil, err
+			}
+			clean[key] = text
+		case "list":
+			items, ok := value.([]any)
+			if !ok || float64(len(items)) > def.Max {
+				return nil, invalid
+			}
+			list := []string{}
+			for _, item := range items {
+				text, ok := item.(string)
+				text = utils.CleanName(text)
+				if !ok || text == "" || len([]rune(text)) > 60 {
+					return nil, invalid
+				}
+				if err = utils.RefuseMarkup(key, text); err != nil {
+					return nil, err
+				}
+				list = append(list, text)
+			}
+			clean[key] = list
+		}
+	}
+
+	return clean, nil
+}
+
+// validateSchedule needs a moment still to come, and not too far off
+func validateSchedule(at *time.Time) error {
+	if at == nil {
+		return nil
+	}
+
+	if !at.After(time.Now()) || at.After(time.Now().AddDate(0, 0, 90)) {
+		return fmt.Errorf(constants.Invalid_Data, "schedule time, it must be in the future and within 90 days")
+	}
+
+	return nil
+}
+
+func ValidateUpdateAnnouncement(announcementId string, request *UpdateAnnouncementRequest) error {
+	if err := utils.ValidateId(announcementId); err != nil {
+		return err
+	}
+
+	if request.Title == nil && request.Message == nil && request.Link == nil && request.Type == nil && request.ScheduleAt == nil {
+		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.Type != nil && !constants.NewAnnouncementType(*request.Type) {
+		return fmt.Errorf(constants.Invalid_Data, "announcement type")
+	}
+
+	for name, field := range map[string]*string{"Title": request.Title, "Message": request.Message} {
+		if field == nil {
+			continue
+		}
+		*field = strings.TrimSpace(*field)
+		if *field == "" {
+			return fmt.Errorf(constants.Missing_Data, name)
+		}
+	}
+
+	return validateSchedule(request.ScheduleAt)
 }

@@ -73,9 +73,24 @@ type RideDetails struct {
 	OpenURL              string   `json:"openUrl,omitempty"`
 }
 
+// UpdateRideRequest changes only what is sent. The time and the places can be changed
+// until 30 minutes before the ride starts, and riders holding a seat are told.
 type UpdateRideRequest struct {
-	Status        *string `json:"status"`
-	NumberOfSeats int     `json:"numberOfSeats"`
+	Status               *string   `json:"status"`
+	NumberOfSeats        int       `json:"numberOfSeats"`
+	StartDatetime        *string   `json:"startDatetime"`
+	EstimatedEndDatetime *string   `json:"estimatedEndDatetime"`
+	StartLocation        *string   `json:"startLocation"`
+	EndLocation          *string   `json:"endLocation"`
+	RoutePoints          *[]string `json:"routePoints"`
+	RouteDetails         *string   `json:"routeDetails"`
+}
+
+// EditsRide says whether the request moves the ride in time or in space, which is
+// what the 30 minute rule is about, as opposed to its seats or its status.
+func (request UpdateRideRequest) EditsRide() bool {
+	return request.StartDatetime != nil || request.EstimatedEndDatetime != nil || request.StartLocation != nil ||
+		request.EndLocation != nil || request.RoutePoints != nil || request.RouteDetails != nil
 }
 
 type BookSeatRequest struct {

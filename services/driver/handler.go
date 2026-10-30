@@ -71,7 +71,7 @@ func RegisterVehicleHandler(ctx *gin.Context) {
 	logger.LogInfo("Request received in RegisterVehicleHandler", sessionId)
 
 	var request VehicleRegistrationRequest
-	if err := ctx.ShouldBindJSON(&request); err != nil {
+	if err := ctx.ShouldBind(&request); err != nil {
 		logger.LogError(sessionId, "binding error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
@@ -92,9 +92,26 @@ func RegisterVehicleHandler(ctx *gin.Context) {
 		return
 	}
 
+	// the car's picture, when the app sent one with the registration
+	if header, formErr := ctx.FormFile("picture"); formErr == nil {
+		path, imageErr := utils.SaveImage(constants.Media_Vehicles, header)
+		if imageErr != nil {
+			logger.LogError(sessionId, "picture error: "+imageErr.Error())
+			ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+				Code:    http.StatusBadRequest,
+				Message: imageErr.Error(),
+			})
+			return
+		}
+
+		request.Picture = path
+	}
+
 	vehicleId, otp, err := RegisterVehicle(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "registration error: "+err.Error())
+		// a picture for a car that was not registered is not kept
+		utils.DeleteImage(request.Picture)
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -102,7 +119,7 @@ func RegisterVehicleHandler(ctx *gin.Context) {
 		return
 	}
 
-	registrationResp := registerVehicleResp(vehicleId, otp)
+	registrationResp := registerVehicleResp(vehicleId, otp, request.Picture)
 
 	logger.LogInfo("Response received in RegisterVehicleHandler", sessionId)
 	logger.LogDebug2("Response received in RegisterVehicleHandler", sessionId, registrationResp)
@@ -844,4 +861,38 @@ func WithdrawVerificationHandler(ctx *gin.Context) {
 	logger.LogInfo("Response returned from WithdrawVerificationHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, resp)
+}
+
+// UploadVehiclePictureHandler replaces a vehicle's picture. It is a multipart form with
+// the picture in the field picture and the driver's pin in the field pin.
+func UploadVehiclePictureHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in UploadVehiclePictureHandler", sessionId)
+
+	vehicleId := ctx.Query(constants.Vehicle_Key)
+	if err := utils.ValidateId(vehicleId); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: fmt.Sprintf(constants.Invalid_Data, "vehicle id")})
+		return
+	}
+
+	if err := ValidatePin(ctx.PostForm("pin")); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	header, err := ctx.FormFile("picture")
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: constants.Image_Required})
+		return
+	}
+
+	picture, err := SetVehiclePicture(ctx, sessionId, vehicleId, ctx.PostForm("pin"), header)
+	if err != nil {
+		logger.LogError(sessionId, "vehicle picture error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Updated_Successfully, "Vehicle picture"),
+		Data: map[string]string{"vehicleId": vehicleId, "picture": picture}})
 }

@@ -18,13 +18,14 @@ func mapUserInfo(user postgress.User, roles []postgress.UserRole) UserInfo {
 	}
 
 	info := UserInfo{
-		ID:          user.ID,
-		Mobile:      mobile,
-		Name:        user.Name,
-		Gender:      user.Gender,
-		Status:      user.Status,
-		IsVerified:  user.Status == constants.Status_Active,
-		AccountType: user.AccountType,
+		ID:             user.ID,
+		Mobile:         mobile,
+		Name:           user.Name,
+		Gender:         user.Gender,
+		Status:         user.Status,
+		IsVerified:     user.Status == constants.Status_Active,
+		AccountType:    user.AccountType,
+		ProfilePicture: utils.MediaURL(user.ProfilePicture),
 	}
 
 	for _, role := range roles {
@@ -84,4 +85,36 @@ func messageResponse(msg string) utils.APIResponse {
 		Code:    http.StatusOK,
 		Message: msg,
 	}
+}
+
+////////////////////////////// COMPLAINTS //////////////////////////////
+
+func mapComplaint(row postgress.Complaint) ComplaintItem {
+	return ComplaintItem{
+		ID: row.ID, Category: row.Category, Subject: row.Subject, Message: row.Message, RideId: row.RideID,
+		Status: row.Status, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, ResolvedAt: row.ResolvedAt,
+	}
+}
+
+func complaintsResp(rows []postgress.Complaint, totalRows int64) utils.APIResponse {
+	complaints := []ComplaintItem{}
+	for _, row := range rows {
+		complaints = append(complaints, mapComplaint(row))
+	}
+
+	return utils.APIResponse{Code: http.StatusOK, Message: constants.Success,
+		Data: ComplaintsResponse{TotalPages: utils.CalculatePagesize(totalRows), Complaints: complaints}}
+}
+
+func complaintDetailResp(complaint postgress.Complaint, messages []postgress.ComplaintMessage) utils.APIResponse {
+	thread := []ComplaintThreadEntry{}
+	for _, message := range messages {
+		thread = append(thread, ComplaintThreadEntry{
+			ID: message.ID, FromAdmin: message.Kind == constants.Complaint_Msg_Reply,
+			Body: message.Body, CreatedAt: message.CreatedAt,
+		})
+	}
+
+	return utils.APIResponse{Code: http.StatusOK, Message: constants.Success,
+		Data: ComplaintDetailResponse{Complaint: mapComplaint(complaint), Thread: thread}}
 }

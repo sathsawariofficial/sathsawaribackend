@@ -51,6 +51,20 @@ try:
 except Exception:
     RECORDED = {}
 
+# pictures, ride edits, basic info and mobile change, from tools/profile_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "profile_responses.json")) as _f:
+        RECORDED.update({r["label"]: r for r in json.load(_f)["results"]})
+except Exception:
+    pass
+
+# the admin console's own recording, from tools/admin_console_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "admin_console_responses.json")) as _f:
+        RECORDED.update({r["label"]: r for r in json.load(_f)["results"]})
+except Exception:
+    pass
+
 
 def example(label):
     """Build a postman saved-response block out of one recorded call."""
@@ -58,8 +72,8 @@ def example(label):
     if not rec:
         return None
 
-    status_text = {200: "OK", 400: "Bad Request", 401: "Unauthorized"}.get(rec["status"], "Response")
-    name = ("SUCCESS" if rec["status"] == 200 else "ERROR") + " · " + label
+    status_text = {200: "OK", 302: "Found", 400: "Bad Request", 401: "Unauthorized"}.get(rec["status"], "Response")
+    name = ("SUCCESS" if rec["status"] in (200, 302) else "ERROR") + " · " + label
     if rec.get("note"):
         name += " · " + rec["note"][:70]
 
@@ -96,7 +110,7 @@ def example(label):
 
 
 def req(name, method, path, token, body=None, query=None, tests=None, desc=None, examples=None, headers=None,
-        prerequest=None):
+        prerequest=None, form=None):
     """One request. examples are the flow_test labels whose recorded responses it
     carries, typically the success plus the refusals that prove its rules. A body value
     written "{{num:var}}" goes out as the bare number held in var, not as a string."""
@@ -112,6 +126,11 @@ def req(name, method, path, token, body=None, query=None, tests=None, desc=None,
             "raw": re.sub(r'"\{\{num:(\w+)\}\}"', r"{{\1}}", json.dumps(body, indent=4)),
             "options": {"raw": {"language": "json"}},
         }
+    if form is not None:
+        # a multipart form: text fields as given, a picture as a file the sender picks
+        r["body"] = {"mode": "formdata", "formdata": [
+            {"key": k, "type": "file", "src": []} if v is None else {"key": k, "value": v, "type": "text"}
+            for k, v in form.items()]}
     if desc:
         r["description"] = desc
 
@@ -260,13 +279,17 @@ admin = {"name": "0 · Admin Console", "item": [
         body={"userType": "driver", "title": "Fare update", "message": "Fares are unchanged this month",
               "notificationType": "information"},
         desc=("userType is the role the broadcast goes to, driver or passenger, spelled out rather than "
-              "numbered so a role added later needs no new number. notificationType is information or marketing."),
-        examples=["Admin broadcasts a notification"]),
+              "numbered so a role added later needs no new number. notificationType is information or marketing. "
+              "Needs broadcast.send. scheduleAt (optional, an ISO time in the future, at most 90 days out) holds the "
+              "push back until then; Broadcast History shows it unsent and Cancel A Broadcast takes it back."),
+        examples=["Admin broadcasts a notification", "Console · schedule a broadcast", "Console · past schedule refused",
+                  "Console · finance is refused a broadcast"]),
 
     req("Post An Announcement", "POST", "/api/v1/admin/announcement", "admin_session",
         body={"title": "Eid holiday hours", "message": "Reduced service Eid week", "type": "general", "link": ""},
-        desc="Shows up on GET /api/v1/announcements, the public board every app reads on launch.",
-        examples=["Admin posts an announcement"]),
+        desc=("Shows up on GET /api/v1/announcements, the public board every app reads on launch. Needs "
+              "broadcast.send. scheduleAt (optional, future) keeps it off the board until then."),
+        examples=["Admin posts an announcement", "Console · schedule an announcement"]),
 
     req("Get-In-Touch Requests", "GET", "/api/v1/admin/approch", "admin_session",
         query=[q("type", "contact"), q("page", "1")],
@@ -306,7 +329,13 @@ accounts = {"name": "1 · Accounts", "item": (
             body={"vehicleNumber": "PD-0001A", "vehicleInfo": "Hiace van", "numberOfSeats": 7,
                   "hasAC": True, "hasHeating": False, "pin": "121212"},
             tests=save("vehicle_id", "r.data.vehicleId"),
-            desc=("A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has. "
+            desc=("The car's picture can go with this request: send it as multipart/form-data with the same fields "
+                  "(hasAC, numberOfSeats and the rest as text) plus the file in the field picture, which is how the "
+                  "app registers a car it has just photographed. JSON without a picture still works, and the "
+                  "picture is optional. JPEG, PNG or WebP, at most 5 MB, checked by its content. The answer's "
+                  "picture is the address to show; a picture for a car that was not registered is thrown away. "
+                  "Use Register Vehicle With A Picture in folder 16 for the form version.\n\n"
+                  "A vehicle needs a seat count before it can go on a shift, and a ride can never offer more seats than it has. "
                   "The number is kept trimmed, spaces collapsed and upper case, and a plate another live vehicle "
                   "already has, in any case or spacing, is refused."),
             examples=["Register vehicle (7 seats)", "Register a plate that differs only in case and spacing (refused)",
@@ -398,7 +427,7 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
     req("Enable Pick & Drop", "POST", "/api/v1/pickdrop", "owner_session",
         body={"name": "Islamabad School Run", "description": "Morning and afternoon school runs",
               "vehicleIds": ["{{vehicle_id}}"]},
-        tests=save("service_id", "r.data.serviceId"),
+        tests=save("service_id", "r.data.serviceId") + ['pm.environment.set("service_code", r.data.openUrl.split("/").pop());'],
         desc=("The driver becomes the one and only owner of the service. vehicleIds is optional, vehicles can "
               "be added later. A driver owns or belongs to at most one service, so this is refused for an "
               "owner, a member, or a driver with a request waiting. No two live services share a name, "
@@ -662,7 +691,7 @@ shift_body = {
 
 shifts_owner = {"name": "5 · Shifts · Owner", "item": [
     req("Create Shift", "POST", "/api/v1/shift", "owner_session", body=shift_body,
-        tests=save("shift_id", "r.data.shiftId"),
+        tests=save("shift_id", "r.data.shiftId") + ['pm.environment.set("shift_code", r.data.openUrl.split("/").pop());'],
         desc=("One recurring shift, named after its vehicle's number: the days it runs, from startDate until endDate (empty runs until changed), "
               "and a route of 2 to 20 places reached one after another. The trip lasts from the first place's "
               "time to the last. Each passenger waits at the place with their locationSequence.\n\n"
@@ -949,7 +978,7 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
     req("Create Shift Request", "POST", "/api/v1/passenger/shift/request", "passenger3_session",
         body={"serviceId": "", "daysOfWeek": [1, 2, 3, 4, 5], "contactNumber": "+923001234567",
               "note": "A seat for my daughter", "locations": [at(*G11, "07:30"), at(*BLUE, "08:15")]},
-        tests=save("shift_request_id", "r.data.requestId"),
+        tests=save("shift_request_id", "r.data.requestId") + ['pm.environment.set("shift_request_code", r.data.openUrl.split("/").pop());'],
         desc=("serviceId is optional, a request addressed to one service is shown only to its owner, member or not. "
               "A passenger keeps at most five requests open."),
         examples=["Create shift request", "Create shift request for one service", "Shift request with one place (refused)",
@@ -1056,11 +1085,22 @@ rideshare = {"name": "8 · Ride Share", "item": [
 
     req("Update Ride", "PATCH", "/api/v1/driver/ride/update", "owner_session",
         query=[q("ride_id", "{{ride_id}}")], body={"numberOfSeats": 2},
-        desc=("Only the driver of the ride. Seats stay between the seats already booked and the vehicle's seats. "
+        desc=("Only the driver of the ride. Send only what changes. TIME AND PLACES: startDatetime, "
+              "estimatedEndDatetime (YYYY-MM-DD HH:MM:SS, Pakistan time), startLocation, endLocation, routePoints "
+              "(replaces the list), routeDetails. They can be changed until 30 minutes before the ride starts, "
+              "after that the ride is refused as too late (its seats can still be changed). The same rules as "
+              "creating apply: nothing in the past, at most 30 days ahead, the end after the start, two different "
+              "places, and no clash with another ride of the driver or the vehicle. A closed ride cannot be "
+              "changed. Riders holding a seat who have an account are pushed ride_updated with rideId; the answer "
+              "is a plain success, read the ride again for the new values. SEATS AND STATUS: "
+              "Seats stay between the seats already booked and the vehicle's seats. "
               "status inactive cancels the ride through the cancellation guards and archives it. status active "
               "only matters for a ride the worker closed: one that has ended stays closed, and one still ahead "
               "must not clash with anything the driver or vehicle took on meanwhile. An empty status changes nothing."),
-        examples=["Update ride seats", "Update ride above the vehicle (refused)", "Update somebody else's ride (refused)",
+        examples=["Update ride seats", "Ride · move the time", "Ride · change the places and route",
+                  "Ride · refused, same place both ends", "Ride · refused, a start in the past",
+                  "Ride · moving onto another ride is a clash", "Ride · inside 30 minutes it cannot be changed",
+                  "Update ride above the vehicle (refused)", "Update somebody else's ride (refused)",
                   "Empty status leaves the ride alone", "Cancel a ride"]),
 
     req("Driver Rides", "GET", "/api/v1/driver/rides", "owner_session",
@@ -1639,6 +1679,270 @@ dashboards = {"name": "12 · Dashboards", "description": (
         examples=["Owner opens the claims from the dashboard", "Owner opens the payments not received from the dashboard"]),
 ]}
 
+sharing = {"name": "14 · Share Links", "description": (
+    "Anything a user can pass on has a link, and the link is the openUrl the API gives out. Opening it needs no "
+    "sign in: it sends the browser on to the app (302), which then reads the thing with the reader's own login. "
+    "These requests are not under /api/v1.\n\n"
+    "RIDES AND RIDE REQUESTS. /r/{code} and /rq/{code}, temporary: they stop opening once the ride is over or "
+    "cancelled.\n\n"
+    "SHIFTS AND SHIFT REQUESTS. /s/{code} opens ?page=shift&shift_id=, /sr/{code} opens ?page=shiftrequests&"
+    "request_id=. Temporary like a ride's: a shift's link stops once the shift is deleted or has ended, a "
+    "request's once the passenger takes it back or leaves. openUrl comes on the create response and on every "
+    "shift summary (while the shift is active) and shift request.\n\n"
+    "PICK & DROP SERVICES. /p/{code} opens ?page=pickdrop&service_id=. PERSISTENT: the code belongs to the service "
+    "for good, is kept in the database, and survives a restart or a wiped cache. It opens the service for as long "
+    "as its owner offers it and sends to ?page=expired while the service is disabled. openUrl comes on the "
+    "enable response, on GET /pickdrop and on the passenger and driver service searches.\n\n"
+    "Every request here takes the last segment of an openUrl. The create requests of folders 2, 5 and 6 save it "
+    "into service_code, shift_code and shift_request_code. An unknown or finished code redirects to ?page=expired."
+), "item": [
+    req("Open A Shift Link", "GET", "/s/{{shift_code}}", "owner_session",
+        desc="302 to ?page=shift&shift_id=<id> while the shift is active, to ?page=expired after it is deleted or ended.",
+        examples=["Share · open a shift link", "Share · a code nobody owns"]),
+    req("Open A Shift Request Link", "GET", "/sr/{{shift_request_code}}", "passenger3_session",
+        desc="302 to ?page=shiftrequests&request_id=<id> while the request stands, to ?page=expired once it is taken back.",
+        examples=["Share · open a shift request link", "Share · a taken back request link stops opening"]),
+    req("Open A Pick & Drop Service Link", "GET", "/p/{{service_code}}", "owner_session",
+        desc=("302 to ?page=pickdrop&service_id=<id>. The link never changes for a service and works for as long "
+              "as the owner offers it; a disabled service redirects to ?page=expired."),
+        examples=["Share · open a service link"]),
+]}
+
+CONSOLE_PERMS = (
+    "ROLES. Every admin holds exactly one fixed role, which is what the console shows and hides by. A request the "
+    "role is not allowed answers 403 'Your admin role is not allowed to do this'. The role is read on every "
+    "request, so changing it takes effect at once and the admin is signed out to see the new menus.\n\n"
+    "  super_admin  everything, and the only role that sees the audit log and manages admins\n"
+    "  operations   overview, users (view + suspend + delete), verifications, rides and shifts, broadcasts, "
+    "complaints (view)\n"
+    "  support      overview, users (view), rides, broadcasts (view + send), complaints (view + manage)\n"
+    "  finance      overview, users (view), rides, settings (view + edit)\n\n"
+    "PERMISSIONS. overview.view, users.view, users.manage, verifications.manage, rides.view, broadcast.view, "
+    "broadcast.send, complaints.view, complaints.manage, settings.view, settings.manage, admins.manage, audit.view. "
+    "GET /admin/me and the login response carry the admin's role and its permission list.")
+
+console = {"name": "15 · Admin Console: Roles, Audit, Complaints, Settings", "description": (
+    "What turns the admin console from one all powerful login into a team tool.\n\n" + CONSOLE_PERMS +
+    "\n\nAUDIT. Every admin action is written down after it succeeds (who, what, which record, the detail, the "
+    "address) and never changed: logins, suspending or deleting a driver or passenger, deciding a verification, "
+    "broadcasts and announcements, everything in this folder. The trail outlives an admin who is deleted.\n\n"
+    "Run it with the super admin (admin_session) and the passenger of folder 3 (passenger_session)."), "item": [
+    req("Who Am I", "GET", "/api/v1/admin/me", "admin_session",
+        tests=save("admin_id", "r.data.id"),
+        desc="The signed in admin with their role and permissions. Any admin may read it.",
+        examples=["Console · me"]),
+
+    req("Create An Admin", "POST", "/api/v1/admin/admin", "admin_session",
+        body={"username": "support.sara", "name": "Sara Support", "password": "Str0ng@Passw0rd", "role": "support"},
+        tests=save("new_admin_id", "r.data.id"),
+        desc=("Needs admins.manage. role is super_admin, operations, support or finance. The password needs upper "
+              "and lower case letters, a digit and a special character; the username is 5 to 50 characters, "
+              "unique whatever the case."),
+        examples=["Console · create admin", "Console · weak password refused", "Console · unknown role refused"]),
+
+    req("List Admins", "GET", "/api/v1/admin/admins", "admin_session",
+        query=[q("page", "1"), q("search", "", True), q("role", "", True), q("status", "", True)],
+        desc="Needs admins.manage. search matches name or username; role and status filter.",
+        examples=["Console · list admins", "Console · support is refused the admin list"]),
+
+    req("Change An Admin's Role Or Status", "PATCH", "/api/v1/admin/admin", "admin_session",
+        query=[q("admin_id", "{{new_admin_id}}")], body={"role": "operations"},
+        desc=("Needs admins.manage. Send any of name, role, status (active or inactive); only what is sent changes. "
+              "Changing the role or suspending signs the admin out. Nobody may change their own role or status: "
+              "ask another super admin."),
+        examples=["Console · change an admin role", "Console · cannot change own role"]),
+
+    req("Reset An Admin's Password", "POST", "/api/v1/admin/password/reset", "admin_session",
+        query=[q("admin_id", "{{new_admin_id}}")], body={"newPassword": "An0ther@Passw0rd"},
+        desc="Needs admins.manage. Sets a new password and signs that admin out everywhere.",
+        examples=["Console · reset an admin password"]),
+
+    req("Change My Password", "POST", "/api/v1/admin/password", "admin_session",
+        body={"currentPassword": "{{admin_password}}", "newPassword": "{{new_admin_password}}"},
+        desc=("Any admin, for their own account; the current password is required. Other sessions are signed out, "
+              "this one stays. Set new_admin_password in your environment first. After changing it, update "
+              "admin_password to match."),
+        examples=["Console · change own password", "Console · wrong current password refused"]),
+
+    req("Delete An Admin", "DELETE", "/api/v1/admin/admin", "admin_session",
+        query=[q("admin_id", "{{new_admin_id}}")],
+        desc=("Needs admins.manage. Takes the console role away and signs them out; the account itself goes only if "
+              "that was all it was. Their audit trail stays. Nobody deletes themselves."),
+        examples=["Console · delete an admin", "Console · cannot delete self"]),
+
+    req("Audit Log", "GET", "/api/v1/admin/audit", "admin_session",
+        query=[q("page", "1"), q("admin_id", "", True), q("action", "complaint.", True), q("target_type", "", True),
+               q("target_id", "", True), q("from", "", True), q("to", "", True)],
+        desc=("Needs audit.view, super admin only. Newest first. action is a prefix: driver. finds every driver "
+              "action, admin.login only logins. from and to are YYYY-MM-DD and include the whole of both days. "
+              "Actions: admin.login, admin.create, admin.update, admin.delete, admin.password.change, "
+              "admin.password.reset, driver.status, driver.delete, passenger.status, passenger.delete, "
+              "verification.approve, verification.reject, verification.revoke, broadcast.send, broadcast.cancel, "
+              "announcement.create, announcement.update, announcement.delete, complaint.update, complaint.note, "
+              "complaint.reply, settings.update."),
+        examples=["Console · audit log", "Console · support is refused the audit log"]),
+
+    req("User · File A Complaint", "POST", "/api/v1/user/complaint", "passenger_session",
+        body={"category": "ride", "subject": "Driver was late", "message": "The driver arrived 40 minutes late."},
+        tests=save("complaint_id", "r.data.id"),
+        desc=("Any signed in driver or passenger. category is ride, payment, driver, passenger, safety, app or "
+              "other; rideId (optional) says which ride. Five complaints may wait for an answer at a time."),
+        examples=["Console · file a complaint", "Console · sixth open complaint refused"]),
+
+    req("User · My Complaints", "GET", "/api/v1/user/complaints", "passenger_session",
+        query=[q("page", "1")], examples=["Console · user lists own complaints"]),
+
+    req("User · Complaint Thread", "GET", "/api/v1/user/complaint", "passenger_session",
+        query=[q("complaint_id", "{{complaint_id}}")],
+        desc="Only the user's own complaint. Their messages and the admins' replies; internal notes are never shown.",
+        examples=["Console · user reads own complaint"]),
+
+    req("User · Follow Up", "POST", "/api/v1/user/complaint/message", "passenger_session",
+        query=[q("complaint_id", "{{complaint_id}}")], body={"body": "Still not fixed"},
+        desc="Adds a message. A resolved complaint is reopened.",
+        examples=["Console · user follows up"]),
+
+    req("List Complaints", "GET", "/api/v1/admin/complaints", "admin_session",
+        query=[q("page", "1"), q("status", "open"), q("category", "", True), q("assigned", "", True),
+               q("search", "", True)],
+        desc=("Needs complaints.view. status is open, in_progress, resolved or all; assigned is me, none or an "
+              "admin id; search matches subject, message, name or mobile."),
+        examples=["Console · list complaints"]),
+
+    req("Complaint Detail", "GET", "/api/v1/admin/complaint", "admin_session",
+        query=[q("complaint_id", "{{complaint_id}}")],
+        desc="The complaint and its whole thread: user messages, replies and internal notes (kind note).",
+        examples=["Console · complaint detail"]),
+
+    req("Assign Or Change Status", "PATCH", "/api/v1/admin/complaint", "admin_session",
+        query=[q("complaint_id", "{{complaint_id}}")], body={"assignedTo": "{{admin_id}}", "status": "in_progress"},
+        desc=("Needs complaints.manage. Send assignedTo (an active admin's id, \"\" to unassign) and/or status. "
+              "resolved stamps resolvedAt. admin_id is your own id from Who Am I."),
+        examples=["Console · assign a complaint", "Console · resolve a complaint"]),
+
+    req("Add An Internal Note", "POST", "/api/v1/admin/complaint/note", "admin_session",
+        query=[q("complaint_id", "{{complaint_id}}")], body={"body": "Called the driver"},
+        desc="Needs complaints.manage. Seen by admins only.", examples=["Console · internal note"]),
+
+    req("Reply To The User", "POST", "/api/v1/admin/complaint/reply", "admin_session",
+        query=[q("complaint_id", "{{complaint_id}}")], body={"body": "We have spoken to the driver"},
+        desc=("Needs complaints.manage. The user sees it in their thread and is pushed complaint_reply with "
+              "complaintId. A reply on an open complaint moves it to in_progress and assigns it to the replier."),
+        examples=["Console · reply to the user"]),
+
+    req("Get Settings", "GET", "/api/v1/admin/settings", "admin_session",
+        desc=("Needs settings.view. settings holds every value (the default where none was set) and definitions "
+              "says each key's kind and limits so a form can build itself: farePerKm, baseFare, commissionPercent, "
+              "serviceAreas (list), otpExpirySeconds, otpMaxAttempts, minAppVersion, latestAppVersion, "
+              "maintenanceMode, maintenanceMessage. Pricing and the OTP rules are stored here for the console "
+              "and reports; the apps read only what Public App Config returns."),
+        examples=["Console · settings"]),
+
+    req("Save Settings", "PUT", "/api/v1/admin/settings", "admin_session",
+        body={"settings": {"farePerKm": 42.5, "commissionPercent": 12, "serviceAreas": ["Lahore", "Islamabad"]}},
+        desc=("Needs settings.manage. Send only the keys to change; every one is checked against its limits and "
+              "the whole request is refused if any is wrong. The audit line keeps each old and new value. "
+              "Answers with all settings."),
+        examples=["Console · save settings", "Console · invalid setting refused"]),
+
+    req("Public App Config", "GET", "/api/v1/app/config", "open_token",
+        desc=("What the apps read on launch: maintenanceMode, maintenanceMessage, minAppVersion, latestAppVersion "
+              "and serviceAreas. Pricing and commission are never sent."),
+        examples=["Console · app config"]),
+
+    req("Broadcast History", "GET", "/api/v1/admin/broadcasts", "admin_session",
+        query=[q("page", "1"), q("kind", "", True)],
+        tests=[
+            "const r = pm.response.json();",
+            "const a = (r.data.messages || []).find(m => m.kind === 'announcement' && !m.sent);",
+            "const b = (r.data.messages || []).find(m => m.kind === 'notification' && !m.sent);",
+            "if (a) { pm.environment.set('announcement_id', a.id); }",
+            "if (b) { pm.environment.set('broadcast_id', b.id); }",
+        ],
+        desc=("Needs broadcast.view. Push broadcasts (kind notification) and announcements together, newest first, "
+              "with who sent each and whether it has gone out (sent false while scheduled). kind filters. It saves "
+              "the first unsent announcement and broadcast for the requests below."),
+        examples=["Console · broadcast history"]),
+
+    req("Edit An Announcement", "PATCH", "/api/v1/admin/announcement", "admin_session",
+        query=[q("announcement_id", "{{announcement_id}}")], body={"title": "Eid holiday hours", "message": "Updated text"},
+        desc="Needs broadcast.send. Any of title, message, link, type, scheduleAt; only what is sent changes.",
+        examples=["Console · edit an announcement"]),
+
+    req("Delete An Announcement", "DELETE", "/api/v1/admin/announcement", "admin_session",
+        query=[q("announcement_id", "{{announcement_id}}")],
+        desc="Needs broadcast.send. Gone from the public board at once.",
+        examples=["Console · delete an announcement"]),
+
+    req("Cancel A Broadcast", "DELETE", "/api/v1/admin/broadcast", "admin_session",
+        query=[q("broadcast_id", "{{broadcast_id}}")],
+        desc=("Needs broadcast.send. Only a push that has not gone out can be cancelled; one already sent is in "
+              "people's notification lists and cannot be taken back."),
+        examples=["Console · cancel a scheduled broadcast", "Console · a sent broadcast cannot be taken back"]),
+]}
+
+profile = {"name": "16 · Profile, Pictures, Ride Edits", "description": (
+    "PICTURES. Stored on the server's media folder and served at /media/<kind>/<random name> with long caching; "
+    "the API gives the full address (profilePicture, picture), use it as given. Uploads are multipart/form-data "
+    "with the file in the field picture. JPEG, PNG or WebP only, at most 5 MB and 8000 pixels, judged by the "
+    "file's content and not its name or declared type. Replacing a picture deletes the old file, and a refused "
+    "upload leaves the current picture alone.\n\n"
+    "BASIC INFO. PATCH /user/info changes the name and gender, only what is sent. The mobile number is not in "
+    "it: it changes in two steps, POST /user/mobile with the password sends a code to the NEW number, and "
+    "POST /otp/verify with operation UPDATE_MOBILE and that number confirms it. Nothing changes until then. "
+    "The account, its roles, rides and session stay; bookings made earlier by the old number keep that number.\n\n"
+    "RIDE EDITS are on Update Ride in folder 8."), "item": [
+    req("Upload Or Replace Profile Picture", "POST", "/api/v1/user/picture", "passenger_session",
+        form={"picture": None},
+        desc=("Any signed in user. Choose a file for the picture field. Answers with profilePicture, the address. "
+              "The same address is in profilePicture on GET /user/info."),
+        examples=["Profile · upload a picture", "Profile · a non image is refused"]),
+
+    req("My Profile (with picture)", "GET", "/api/v1/user/info", "passenger_session",
+        desc="profilePicture is empty when there is none.", examples=["Profile · info carries the picture"]),
+
+    req("Remove Profile Picture", "DELETE", "/api/v1/user/picture", "passenger_session",
+        desc="Deletes the picture and its file.", examples=["Profile · remove the picture"]),
+
+    req("Edit Basic Info", "PATCH", "/api/v1/user/info", "passenger_session",
+        body={"name": "Ayesha Khan", "gender": "female"},
+        desc=("name (2 to 50 characters, no < or >) and gender (male or female), either or both. Answers with the "
+              "whole profile. Mobile and status cannot be sent here, they are ignored."),
+        examples=["Profile · change name and gender", "Profile · refused, a bad gender"]),
+
+    req("Change Mobile · Ask For A Code", "POST", "/api/v1/user/mobile", "passenger_session",
+        body={"newMobileNumber": "+923400000099", "password": "Golang@12122"},
+        tests=save("mobile_otp", "r.data.tempOTP"),
+        desc=("Needs the account password. A Pakistani number nobody has an account on, not the current one. "
+              "The code goes to the new number (tempOTP in the answer only where the server allows it); asking "
+              "again sends a fresh one, within the usual otp limits. A sub account cannot change: it uses its "
+              "parent's number."),
+        examples=["Mobile · ask for the change", "Mobile · wrong password is refused", "Mobile · a taken number is refused"]),
+
+    req("Change Mobile · Confirm", "POST", "/api/v1/otp/verify", "open_token",
+        body={"mobile": "+923400000099", "otp": "{{mobile_otp}}", "operation": "UPDATE_MOBILE"},
+        desc=("mobile is the NEW number. The number is checked again, so one registered since is refused. After "
+              "this the user signs in with the new number; the current session stays valid."),
+        examples=["Mobile · confirm with the code", "Mobile · a wrong code is refused"]),
+
+    req("Register Vehicle With A Picture", "POST", "/api/v1/vehicle/register", "owner_session",
+        form={"vehicleNumber": "PD-0009Z", "vehicleInfo": "White Corolla", "numberOfSeats": "4", "hasAC": "true",
+              "hasHeating": "false", "pin": "121212", "picture": None},
+        desc=("The car is photographed in the app and sent with its details in one request. A bad picture, a wrong "
+              "pin or a taken plate refuses the whole registration and nothing is kept. picture in the answer is "
+              "the address."),
+        examples=["Vehicle · register with a picture"]),
+
+    req("Vehicle List (with picture)", "GET", "/api/v1/vehicle/", "owner_session",
+        desc="Each vehicle has picture, empty when it has none.", examples=["Vehicle · list carries the picture"]),
+
+    req("Replace A Vehicle's Picture", "POST", "/api/v1/vehicle/picture", "owner_session",
+        query=[q("vehicle_id", "{{vehicle_id}}")], form={"pin": "121212", "picture": None},
+        desc=("The vehicle's own driver only, with their pin in the form like every vehicle change. Adds a picture "
+              "to a car that has none, or replaces and deletes the old one."),
+        examples=["Vehicle · replace the picture", "Vehicle · picture with a wrong pin is refused"]),
+]}
+
 verification = {"name": "13 · Verified Badge", "description": (
     "A driver asks to be verified, an admin answers, and the driver carries a badge while at least one approved "
     "request stands. Today an admin approves by hand; the request already has a kind (identity) and a documents "
@@ -1733,7 +2037,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

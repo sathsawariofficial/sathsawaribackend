@@ -45,6 +45,27 @@ func RequireRole(role string) gin.HandlerFunc {
 	return authenticate(constants.USER_TOKEN, role)
 }
 
+// RequirePermission guards a console route by what the admin's own role allows. It
+// goes after RequireRole(admin), which puts the admin on the context, and reads the
+// role fresh each time so that changing somebody's role takes effect on their next
+// request rather than at their next login.
+func RequirePermission(permission string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		role, err := database.GetAdminRole(ctx, ctx.GetString(constants.User_KEY))
+		if err != nil || !constants.AdminCan(role, permission) {
+			logger.LogError(Middleware_Session, fmt.Sprintf("admin role %q lacks %s", role, permission))
+			ctx.AbortWithStatusJSON(http.StatusForbidden, utils.APIResponse{
+				Code:    http.StatusForbidden,
+				Message: constants.Permission_Denied,
+			})
+			return
+		}
+
+		ctx.Set(constants.Admin_Role_KEY, role)
+		ctx.Next()
+	}
+}
+
 func authenticate(expectedTokenType, requiredRole string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		// Get the Authorization header

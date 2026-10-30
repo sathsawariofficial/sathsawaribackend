@@ -3,6 +3,7 @@ package user
 import (
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -580,4 +581,154 @@ func contains(values []string, target string) bool {
 	}
 
 	return false
+}
+
+////////////////////////////// COMPLAINTS //////////////////////////////
+
+func CreateComplaint(ctx *gin.Context, sessionId, userId string, request CreateComplaintRequest) (complaintId string, err error) {
+	logger.LogInfo("Request received in CreateComplaint", sessionId)
+
+	complaintId, err = createComplaint(ctx, userId, ctx.GetString(constants.Acting_Role_KEY), request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "complaint"))
+	}
+
+	return
+}
+
+func GetMyComplaints(ctx *gin.Context, sessionId, userId string, page int) (complaints []postgress.Complaint, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetMyComplaints", sessionId)
+
+	return getMyComplaints(ctx, userId, page)
+}
+
+func GetMyComplaint(ctx *gin.Context, sessionId, userId, complaintId string) (complaint postgress.Complaint, thread []postgress.ComplaintMessage, err error) {
+	logger.LogInfo("Request received in GetMyComplaint", sessionId)
+
+	complaint, thread, err = getMyComplaint(ctx, userId, complaintId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		err = errors.New(constants.Complaint_Not_Found)
+	}
+
+	return
+}
+
+func AddComplaintFollowUp(ctx *gin.Context, sessionId, userId, complaintId string, request ComplaintFollowUpRequest) (err error) {
+	logger.LogInfo("Request received in AddComplaintFollowUp", sessionId)
+
+	if _, _, err = getMyComplaint(ctx, userId, complaintId); err != nil {
+		logger.LogError(sessionId, err)
+		return errors.New(constants.Complaint_Not_Found)
+	}
+
+	if err = addComplaintFollowUp(ctx, userId, complaintId, request.Body); err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Creation_Failed, "message")
+	}
+
+	return
+}
+
+////////////////////////////// PROFILE EDITS //////////////////////////////
+
+func UpdateProfile(ctx *gin.Context, sessionId, userId string, request UpdateProfileRequest) (info UserInfo, err error) {
+	logger.LogInfo("Request received in UpdateProfile", sessionId)
+
+	if err = updateProfile(ctx, userId, request); err != nil {
+		logger.LogError(sessionId, err)
+		err = fmt.Errorf(constants.Update_Failed, "profile")
+		return
+	}
+
+	return Profile(ctx, sessionId, userId)
+}
+
+// SetProfilePicture keeps an uploaded picture as the person's own, replacing the one
+// they had. The old file goes only after the account points at the new one, and a new
+// file the account never pointed at is removed again.
+func SetProfilePicture(ctx *gin.Context, sessionId, userId string, header *multipart.FileHeader) (picture string, err error) {
+	logger.LogInfo("Request received in SetProfilePicture", sessionId)
+
+	path, err := utils.SaveImage(constants.Media_Profiles, header)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	old, err := swapProfilePicture(ctx, userId, path)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		utils.DeleteImage(path)
+		err = fmt.Errorf(constants.Update_Failed, "profile picture")
+		return
+	}
+
+	utils.DeleteImage(old)
+
+	return utils.MediaURL(path), nil
+}
+
+func RemoveProfilePicture(ctx *gin.Context, sessionId, userId string) (err error) {
+	logger.LogInfo("Request received in RemoveProfilePicture", sessionId)
+
+	old, err := swapProfilePicture(ctx, userId, "")
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "profile picture")
+	}
+
+	utils.DeleteImage(old)
+
+	return
+}
+
+// ChangeMobile starts moving the account to a new number. Nothing changes yet: the
+// code goes to the new number and the account waits, under that number, until the
+// code comes back through the one otp verification every operation uses. Asking again
+// sends a fresh code.
+func ChangeMobile(ctx *gin.Context, sessionId, userId string, request ChangeMobileRequest) (otp string, err error) {
+	logger.LogInfo("Request received in ChangeMobile", sessionId)
+
+	user, err := database.GetUserById(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return "", errors.New(constants.User_Not_Found)
+	}
+
+	if user.ParentID != nil {
+		return "", errors.New(constants.Mobile_Change_Sub_Account)
+	}
+
+	if err = utils.ComparePassword(user.Password, request.Password); err != nil {
+		logger.LogError(sessionId, "invalid password error")
+		return "", errors.New(constants.Invalid_Password)
+	}
+
+	if mobileOf(user) == request.NewMobileNumber {
+		return "", errors.New(constants.Mobile_Same_As_Current)
+	}
+
+	if taken, lookupErr := database.GetUserByMobile(ctx, request.NewMobileNumber); lookupErr == nil && taken.ID != "" {
+		return "", errors.New(constants.Mobile_Already_Registered)
+	}
+
+	otp, err = utils.SendOTP(ctx, sessionId, request.NewMobileNumber, constants.UPDATE_MOBILE_OPERATION)
+	if err != nil {
+		logger.LogError(sessionId, "failed to send otp: "+err.Error())
+		if !errors.Is(err, utils.ErrTooManyAttempts) {
+			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		}
+		return
+	}
+
+	// who is moving to this number waits under it until the code confirms it
+	if err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, utils.PendingKey(request.NewMobileNumber, constants.UPDATE_MOBILE_OPERATION), userId,
+		time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second); err != nil {
+		logger.LogError(sessionId, "pending mobile change not stored error: "+err.Error())
+		err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+		return
+	}
+
+	return
 }

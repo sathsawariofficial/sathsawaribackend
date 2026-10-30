@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"gorm.io/gorm"
+	"mime/multipart"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -545,4 +546,35 @@ func WithdrawVerification(ctx *gin.Context, sessionId, driverId, requestId strin
 	logger.LogInfo("Response returned from WithdrawVerification", sessionId)
 
 	return verificationStatusResp(verified, verifiedAt, latest, "Verification request withdrawn"), nil
+}
+
+// SetVehiclePicture keeps a new picture as the car's, replacing the one it had. It asks
+// for the pin like every other change to a vehicle does.
+func SetVehiclePicture(ctx *gin.Context, sessionId, vehicleId, pin string, header *multipart.FileHeader) (picture string, err error) {
+	logger.LogInfo("Request received in SetVehiclePicture", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+	if !validatePin(ctx, sessionId, postgress.UserAccount{ID: driverId}, pin) {
+		logger.LogError(sessionId, "error failed to validate pin")
+		err = fmt.Errorf(constants.Invalid_Data, "pin")
+		return
+	}
+
+	path, err := utils.SaveImage(constants.Media_Vehicles, header)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	old, err := swapVehiclePicture(ctx, driverId, vehicleId, path)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		utils.DeleteImage(path)
+		err = errors.New(constants.Vehicle_Not_Found)
+		return
+	}
+
+	utils.DeleteImage(old)
+
+	return utils.MediaURL(path), nil
 }

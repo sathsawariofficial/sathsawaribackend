@@ -55,6 +55,7 @@ func CreateShift(ctx *gin.Context, sessionId, ownerId string, request CreateShif
 	resp = CreateShiftResponse{
 		ShiftId: result.Shift.ID,
 		Seats:   seatInfo(result.Shift.SeatCapacity, result.Shift.OccupiedSeats),
+		OpenURL: publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, result.Shift.ID),
 	}
 
 	logger.LogInfo("Response returned from CreateShift", sessionId)
@@ -111,6 +112,7 @@ func DeleteShift(ctx *gin.Context, sessionId, ownerId, shiftId string) (err erro
 	}
 
 	notifyShiftDeleted(ctx, sessionId, ownerId, result)
+	retractShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, shiftId)
 
 	logger.LogInfo("Response returned from DeleteShift", sessionId)
 
@@ -555,13 +557,15 @@ func GetPassengerTrips(ctx *gin.Context, sessionId, passengerId string, filter t
 	return
 }
 
-func AddShiftRequest(ctx *gin.Context, sessionId, passengerId string, request ShiftRequestInput) (requestId string, err error) {
+func AddShiftRequest(ctx *gin.Context, sessionId, passengerId string, request ShiftRequestInput) (requestId, openURL string, err error) {
 	logger.LogInfo("Request received in AddShiftRequest", sessionId)
 
 	if requestId, err = createShiftRequest(ctx, sessionId, passengerId, request); err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "shift request"))
 		return
 	}
+
+	openURL = publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_REQUEST_URL, requestId)
 
 	logger.LogInfo("Response returned from AddShiftRequest", sessionId)
 	logger.LogDebug2("Response returned from AddShiftRequest", sessionId, requestId)
@@ -596,6 +600,8 @@ func DeleteShiftRequest(ctx *gin.Context, sessionId, passengerId, requestId stri
 		return
 	}
 
+	retractShareLink(sessionId, constants.LIKE_TYPE_SHIFT_REQUEST_URL, requestId)
+
 	logger.LogInfo("Response returned from DeleteShiftRequest", sessionId)
 
 	return
@@ -624,6 +630,32 @@ func SearchShiftRequests(ctx *gin.Context, sessionId, ownerId string, filter shi
 	resp = shiftRequestsPage(rows, locations, totalRows)
 
 	logger.LogInfo("Response returned from SearchShiftRequests", sessionId)
+
+	return
+}
+
+// OpenShift resolves a shift's or a shift request's share link to its id, and refuses
+// once the shift has ended or been deleted, or the request has been taken back. Nothing
+// but the id leaves here, what it shows is read, with the reader's own standing, by the
+// calls the app makes once it opens.
+func OpenShift(ctx *gin.Context, sessionId, code string, isShift bool) (id string, err error) {
+	logger.LogInfo("Request received in OpenShift", sessionId)
+
+	what := "shift request"
+	if isShift {
+		what = "shift"
+	}
+
+	if id, err = resolveShareLink(ctx, sessionId, code, isShift); err != nil {
+		logger.LogError(sessionId, "failed to open the shift link error: "+err.Error())
+		return "", fmt.Errorf(constants.Failed_To_Do_Job, "open the "+what)
+	}
+
+	if id == "" {
+		return "", fmt.Errorf(constants.Not_Found, what)
+	}
+
+	logger.LogInfo("Response returned from OpenShift", sessionId)
 
 	return
 }

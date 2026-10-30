@@ -1,11 +1,14 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
@@ -48,6 +51,8 @@ func LoginAdminHandler(ctx *gin.Context) {
 		})
 		return
 	}
+
+	database.RecordAudit(ctx, admin.ID, "admin.login", "admin", admin.ID, "", ctx.ClientIP())
 
 	adminLoginResp := loginAdminResp(adminSessionId, admin)
 
@@ -269,6 +274,7 @@ func DeleteDriverHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "driver.delete", "driver", ctx.Query(constants.User_KEY), "")
 	logger.LogInfo("Response returned from DeleteDriverHandler", sessionId)
 	logger.LogDebug2("Response returned from DeleteDriverHandler", sessionId, driverDetailsResp)
 
@@ -311,6 +317,7 @@ func AdminBroadcastHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "broadcast.send", "broadcast", "", request.Title+" -> "+request.UserType)
 	logger.LogInfo("Response returned from AdminBroadcastHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Success))
@@ -352,6 +359,7 @@ func AnnouncementHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "announcement.create", "announcement", "", request.Title)
 	logger.LogInfo("Response returned from AnnouncementHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Success))
@@ -530,6 +538,7 @@ func UpdatePassengerStatusHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "passenger.status", "passenger", passengerId, request.Status)
 	logger.LogInfo("Response returned from UpdatePassengerStatusHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Passenger")))
@@ -561,6 +570,7 @@ func DeletePassengerHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "passenger.delete", "passenger", passengerId, "")
 	logger.LogInfo("Response returned from DeletePassengerHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Passenger")))
@@ -602,6 +612,7 @@ func UpdateDriverStatusHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "driver.status", "driver", driverId, request.Status)
 	logger.LogInfo("Response returned from UpdateDriverStatusHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Driver")))
@@ -879,7 +890,419 @@ func DecideVerificationHandler(ctx *gin.Context) {
 		return
 	}
 
+	auditAdmin(ctx, "verification."+request.Action, "verification", requestId, request.Note)
 	logger.LogInfo("Response returned from DecideVerificationHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Verification")))
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+// reject answers a failed console request with the message the console shows
+func reject(ctx *gin.Context, sessionId string, status int, err error) {
+	logger.LogError(sessionId, err)
+	ctx.JSON(status, utils.APIResponse{Code: status, Message: err.Error()})
+}
+
+// bindJSON reads the body, answering 400 itself when it cannot
+func bindJSON(ctx *gin.Context, sessionId string, request any) bool {
+	if err := ctx.ShouldBindJSON(request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.General_Error))
+		return false
+	}
+
+	return true
+}
+
+func GetAdminMeHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	me, err := GetAdminMe(ctx, sessionId, ctx.GetString(constants.User_KEY))
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminMeResponse{AdminLogin: me}))
+}
+
+func ChangeOwnPasswordHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request ChangeOwnPasswordRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := validateAdminPassword(request.NewPassword); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	adminId := ctx.GetString(constants.User_KEY)
+	if err := ChangeOwnPassword(ctx, sessionId, adminId, request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "admin.password.change", "admin", adminId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Password")))
+}
+
+func GetAdminsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	page, _ := utils.GetPageNumber(ctx)
+	role, status := ctx.Query(constants.Role_Key), ctx.Query(constants.Status_Key)
+	if (role != "" && !constants.NewAdminRole(role)) || (status != "" && status != constants.Status_Active && status != constants.Status_InActive) {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "filter"))
+		return
+	}
+
+	admins, totalRows, err := GetAdmins(ctx, sessionId, ctx.Query(constants.Search_Loc_Key), role, status, page)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, fmt.Errorf(constants.Unable_To_Do_Job, "list admins"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, adminsResp(admins, totalRows))
+}
+
+func CreateAdminHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request CreateAdminRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateCreateAdmin(&request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	adminId, err := CreateAdmin(ctx, sessionId, request)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "admin.create", "admin", adminId, request.Username+" as "+request.Role)
+	ctx.JSON(http.StatusOK, okResp(AdminLogin{ID: adminId, Username: request.Username, Name: request.Name, Role: request.Role, Permissions: constants.AdminPermissions(request.Role)}))
+}
+
+func UpdateAdminHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	targetId := ctx.Query(constants.Admin_Key)
+	var request UpdateAdminRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateUpdateAdmin(targetId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := UpdateAdmin(ctx, sessionId, ctx.GetString(constants.User_KEY), targetId, request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	detail := []string{}
+	if request.Name != nil {
+		detail = append(detail, "name="+*request.Name)
+	}
+	if request.Role != nil {
+		detail = append(detail, "role="+*request.Role)
+	}
+	if request.Status != nil {
+		detail = append(detail, "status="+*request.Status)
+	}
+	auditAdmin(ctx, "admin.update", "admin", targetId, strings.Join(detail, ", "))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Admin")))
+}
+
+func ResetAdminPasswordHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	targetId := ctx.Query(constants.Admin_Key)
+	var request ResetAdminPasswordRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := utils.ValidateId(targetId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateAdminPassword(request.NewPassword); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := ResetAdminPassword(ctx, sessionId, targetId, request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "admin.password.reset", "admin", targetId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Password")))
+}
+
+func DeleteAdminHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	targetId := ctx.Query(constants.Admin_Key)
+	if err := utils.ValidateId(targetId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := DeleteAdmin(ctx, sessionId, ctx.GetString(constants.User_KEY), targetId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "admin.delete", "admin", targetId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Admin")))
+}
+
+func GetAuditLogHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	page, _ := utils.GetPageNumber(ctx)
+	filter, err := ParseAuditFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	entries, totalRows, err := GetAuditLog(ctx, sessionId, filter, page)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, fmt.Errorf(constants.Unable_To_Do_Job, "read the audit log"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, auditResp(entries, totalRows))
+}
+
+func GetComplaintsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	page, _ := utils.GetPageNumber(ctx)
+	filter, err := ParseComplaintFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	complaints, totalRows, err := GetComplaints(ctx, sessionId, ctx.GetString(constants.User_KEY), filter, page)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, fmt.Errorf(constants.Unable_To_Do_Job, "list complaints"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, complaintsResp(complaints, totalRows))
+}
+
+func GetComplaintDetailHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	complaintId := ctx.Query(constants.Complaint_Key)
+	if err := utils.ValidateId(complaintId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	complaint, thread, err := GetComplaintDetail(ctx, sessionId, complaintId)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusNotFound, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, complaintDetailResp(complaint, thread))
+}
+
+func UpdateComplaintHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	complaintId := ctx.Query(constants.Complaint_Key)
+	var request UpdateComplaintRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateUpdateComplaint(complaintId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := UpdateComplaint(ctx, sessionId, complaintId, request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	detail := []string{}
+	if request.Status != nil {
+		detail = append(detail, "status="+*request.Status)
+	}
+	if request.AssignedTo != nil {
+		detail = append(detail, "assignedTo="+*request.AssignedTo)
+	}
+	auditAdmin(ctx, "complaint.update", "complaint", complaintId, strings.Join(detail, ", "))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Complaint")))
+}
+
+// complaintMessageHandler is the note and the reply, which differ only in who sees them
+func complaintMessageHandler(kind string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		sessionId := xid.New().String()
+
+		complaintId := ctx.Query(constants.Complaint_Key)
+		var request ComplaintBodyRequest
+		if !bindJSON(ctx, sessionId, &request) {
+			return
+		}
+
+		if err := ValidateComplaintBody(complaintId, &request); err != nil {
+			reject(ctx, sessionId, http.StatusBadRequest, err)
+			return
+		}
+
+		if err := AddComplaintMessage(ctx, sessionId, complaintId, kind, request); err != nil {
+			reject(ctx, sessionId, http.StatusBadRequest, err)
+			return
+		}
+
+		auditAdmin(ctx, "complaint."+kind, "complaint", complaintId, "")
+		ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Created_Successfully, "Message")))
+	}
+}
+
+var (
+	ComplaintNoteHandler  = complaintMessageHandler(constants.Complaint_Msg_Note)
+	ComplaintReplyHandler = complaintMessageHandler(constants.Complaint_Msg_Reply)
+)
+
+func GetSettingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	values, err := GetSettings(ctx, sessionId)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, settingsResp(values))
+}
+
+func UpdateSettingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request UpdateSettingsRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	clean, err := ValidateSettings(request)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	changes, err := UpdateSettings(ctx, sessionId, clean)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, err)
+		return
+	}
+
+	auditAdmin(ctx, "settings.update", "settings", "", changes)
+
+	values, err := GetSettings(ctx, sessionId)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, settingsResp(values))
+}
+
+func GetBroadcastHistoryHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	page, _ := utils.GetPageNumber(ctx)
+	kind := ctx.Query(constants.Kind_Key)
+	if kind != "" && kind != "notification" && kind != "announcement" {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "kind"))
+		return
+	}
+
+	items, totalRows, err := GetBroadcastHistory(ctx, sessionId, kind, page)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusInternalServerError, fmt.Errorf(constants.Unable_To_Do_Job, "read the history"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, broadcastHistoryResp(items, totalRows))
+}
+
+func UpdateAnnouncementHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	announcementId := ctx.Query(constants.Announcement_Key)
+	var request UpdateAnnouncementRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateUpdateAnnouncement(announcementId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := UpdateAnnouncement(ctx, sessionId, announcementId, request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "announcement.update", "announcement", announcementId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Announcement")))
+}
+
+func DeleteAnnouncementHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	announcementId := ctx.Query(constants.Announcement_Key)
+	if err := utils.ValidateId(announcementId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := DeleteAnnouncement(ctx, sessionId, announcementId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "announcement.delete", "announcement", announcementId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Announcement")))
+}
+
+func DeleteBroadcastHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	broadcastId := ctx.Query(constants.Broadcast_Key)
+	if err := utils.ValidateId(broadcastId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := DeleteBroadcast(ctx, sessionId, broadcastId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "broadcast.cancel", "broadcast", broadcastId, "")
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Broadcast")))
 }

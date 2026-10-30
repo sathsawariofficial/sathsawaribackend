@@ -203,6 +203,67 @@ func ValidateDriverRide(driverId, status string) error {
 	return nil
 }
 
+// validateRideEdit checks what can be checked of an edit without the ride: that each
+// sent field is well formed. Whether it fits the ride, and whether there is still time
+// to change it, is decided with the ride in hand.
+func validateRideEdit(request UpdateRideRequest) error {
+	for field, value := range map[string]*string{
+		"start date": request.StartDatetime, "estimated end date": request.EstimatedEndDatetime,
+	} {
+		if value == nil {
+			continue
+		}
+
+		if _, err := time.ParseInLocation(constants.DateTimeLayout, *value, constants.Business_Location); err != nil {
+			return fmt.Errorf("invalid %s", field)
+		}
+	}
+
+	for field, value := range map[string]*string{
+		"Start location": request.StartLocation, "End location": request.EndLocation,
+	} {
+		if value == nil {
+			continue
+		}
+
+		if len(*value) < constants.General_Min_Len || len(*value) > constants.General_Max_Len {
+			return fmt.Errorf("length of the %s should be between %v and %v characters", strings.ToLower(field), constants.General_Min_Len, constants.General_Max_Len)
+		}
+
+		if err := utils.RefuseMarkup(field, *value); err != nil {
+			return err
+		}
+	}
+
+	if request.RouteDetails != nil {
+		if len(*request.RouteDetails) < constants.RouteDetails_Min_Len || len(*request.RouteDetails) > constants.RouteDetails_Max_Len {
+			return fmt.Errorf("length of the route details should be between %v and %v characters", constants.RouteDetails_Min_Len, constants.RouteDetails_Max_Len)
+		}
+
+		if err := utils.RefuseMarkup("Route details", *request.RouteDetails); err != nil {
+			return err
+		}
+	}
+
+	if request.RoutePoints != nil {
+		if len(*request.RoutePoints) > constants.RoutePoints_Max_Len {
+			return fmt.Errorf("route points should be not be more then %v", constants.RoutePoints_Max_Len)
+		}
+
+		for _, point := range *request.RoutePoints {
+			if len(point) == 0 || len(point) > constants.General_Max_Len {
+				return fmt.Errorf("length of each route point should be between 1 and %v characters", constants.General_Max_Len)
+			}
+
+			if err := utils.RefuseMarkup("Route point", point); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 func ValidateUpdateRide(rideId string, request UpdateRideRequest) error {
 	if !utils.PKValidation(rideId) {
 		return fmt.Errorf(constants.Invalid_Data, "ride id")
@@ -213,7 +274,7 @@ func ValidateUpdateRide(rideId string, request UpdateRideRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "ride status")
 	}
 
-	return nil
+	return validateRideEdit(request)
 }
 
 func ValidateBookRide(sessionId string, request *BookSeatRequest) error {

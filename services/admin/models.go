@@ -17,7 +17,11 @@ type AdminLoginResponse struct {
 }
 
 type AdminLogin struct {
-	ID string `json:"id"`
+	ID          string   `json:"id"`
+	Username    string   `json:"username"`
+	Name        string   `json:"name"`
+	Role        string   `json:"role"`
+	Permissions []string `json:"permissions"`
 }
 
 // AdminDriverRow is one driver as the console lists them: the account read in its
@@ -44,6 +48,7 @@ type Vehicle struct {
 	VehicleNumber string `json:"vehicleNumber"`
 	VehicleInfo   string `json:"vehicleInfo"`
 	Status        string `json:"status"`
+	Picture       string `json:"picture"`
 }
 
 type RideDetail struct {
@@ -81,10 +86,11 @@ type RideDetailsResponse struct {
 }
 
 type AdminBroadcastRequest struct {
-	UserType         string `json:"userType"`
-	Title            string `json:"title"`
-	Message          string `json:"message"`
-	NotificationType string `json:"notificationType"`
+	UserType         string     `json:"userType"`
+	Title            string     `json:"title"`
+	Message          string     `json:"message"`
+	NotificationType string     `json:"notificationType"`
+	ScheduleAt       *time.Time `json:"scheduleAt"`
 }
 
 type ApprochInfo struct {
@@ -102,10 +108,11 @@ type ApprochInfoResponse struct {
 }
 
 type AnnouncementRequest struct {
-	Title   string `json:"title"`
-	Message string `json:"message"`
-	Type    string `json:"type"`
-	Link    string `json:"link"`
+	Title      string     `json:"title"`
+	Message    string     `json:"message"`
+	Type       string     `json:"type"`
+	Link       string     `json:"link"`
+	ScheduleAt *time.Time `json:"scheduleAt"`
 }
 
 // AdminOverviewResponse is the platform at a glance, the first screen of an admin
@@ -309,4 +316,175 @@ type AdminVerificationItem struct {
 type VerificationsResponse struct {
 	TotalPages    int                     `json:"totalPages"`
 	Verifications []AdminVerificationItem `json:"verifications"`
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+type AdminMeResponse struct {
+	AdminLogin
+}
+
+type AdminAccountItem struct {
+	ID        string    `json:"id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	Mobile    string    `json:"mobile"`
+	Role      string    `json:"role"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type AdminAccountsResponse struct {
+	TotalPages int                `json:"totalPages"`
+	Admins     []AdminAccountItem `json:"admins"`
+}
+
+type CreateAdminRequest struct {
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+// UpdateAdminRequest changes only the fields that are sent
+type UpdateAdminRequest struct {
+	Name   *string `json:"name"`
+	Role   *string `json:"role"`
+	Status *string `json:"status"`
+}
+
+type ResetAdminPasswordRequest struct {
+	NewPassword string `json:"newPassword"`
+}
+
+type ChangeOwnPasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+type AuditFilter struct {
+	AdminId    string
+	Action     string
+	TargetType string
+	TargetId   string
+	From       *time.Time
+	To         *time.Time
+}
+
+type AuditEntryItem struct {
+	ID            string    `json:"id"`
+	AdminId       string    `json:"adminId"`
+	AdminUsername string    `json:"adminUsername"`
+	AdminName     string    `json:"adminName"`
+	Action        string    `json:"action"`
+	TargetType    string    `json:"targetType"`
+	TargetId      string    `json:"targetId"`
+	Detail        string    `json:"detail"`
+	Ip            string    `json:"ip"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+type AuditResponse struct {
+	TotalPages int              `json:"totalPages"`
+	Entries    []AuditEntryItem `json:"entries"`
+}
+
+type ComplaintFilter struct {
+	Status   string
+	Category string
+	Assigned string // me, none or an admin id
+	Search   string
+}
+
+type AdminComplaintItem struct {
+	ID             string     `json:"id"`
+	UserId         string     `json:"userId"`
+	UserName       string     `json:"userName"`
+	UserMobile     string     `json:"userMobile"`
+	Role           string     `json:"role"`
+	Category       string     `json:"category"`
+	Subject        string     `json:"subject"`
+	Message        string     `json:"message"`
+	RideId         string     `json:"rideId"`
+	Status         string     `json:"status"`
+	AssignedTo     string     `json:"assignedTo"`
+	AssignedToName string     `json:"assignedToName"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
+	ResolvedAt     *time.Time `json:"resolvedAt"`
+}
+
+type AdminComplaintsResponse struct {
+	TotalPages int                  `json:"totalPages"`
+	Complaints []AdminComplaintItem `json:"complaints"`
+}
+
+type ComplaintThreadEntry struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	AuthorId   string    `json:"authorId"`
+	AuthorName string    `json:"authorName"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type AdminComplaintDetailResponse struct {
+	Complaint AdminComplaintItem     `json:"complaint"`
+	Thread    []ComplaintThreadEntry `json:"thread"`
+}
+
+// UpdateComplaintRequest changes only what is sent. AssignedTo "" unassigns.
+type UpdateComplaintRequest struct {
+	Status     *string `json:"status"`
+	AssignedTo *string `json:"assignedTo"`
+}
+
+type ComplaintBodyRequest struct {
+	Body string `json:"body"`
+}
+
+type SettingDefinition struct {
+	Key     string  `json:"key"`
+	Kind    string  `json:"kind"`
+	Default any     `json:"default"`
+	Min     float64 `json:"min"`
+	Max     float64 `json:"max"`
+}
+
+type SettingsResponse struct {
+	Settings    map[string]any      `json:"settings"`
+	Definitions []SettingDefinition `json:"definitions"`
+}
+
+type UpdateSettingsRequest struct {
+	Settings map[string]any `json:"settings"`
+}
+
+type BroadcastHistoryItem struct {
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"`
+	Audience    string     `json:"audience"`
+	Type        string     `json:"type"`
+	Title       string     `json:"title"`
+	Message     string     `json:"message"`
+	Link        string     `json:"link"`
+	Sent        bool       `json:"sent"`
+	ScheduledAt *time.Time `json:"scheduledAt"`
+	SentBy      string     `json:"sentBy"`
+	SentByName  string     `json:"sentByName"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+type BroadcastHistoryResponse struct {
+	TotalPages int                    `json:"totalPages"`
+	Messages   []BroadcastHistoryItem `json:"messages"`
+}
+
+// UpdateAnnouncementRequest changes only what is sent
+type UpdateAnnouncementRequest struct {
+	Title      *string    `json:"title"`
+	Message    *string    `json:"message"`
+	Link       *string    `json:"link"`
+	Type       *string    `json:"type"`
+	ScheduleAt *time.Time `json:"scheduleAt"`
 }

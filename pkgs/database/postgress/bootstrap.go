@@ -80,6 +80,10 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&AnnouncementRequests{},
 		&PlaceNotificationSetting{},
 		&VerificationRequest{},
+		&AuditLog{},
+		&Complaint{},
+		&ComplaintMessage{},
+		&AppSetting{},
 
 		&PassengerAvailability{},
 		&PassengerAvailabilityLocation{},
@@ -368,6 +372,11 @@ func createPickDropConstraints(db *gorm.DB) error {
 	statements := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_services_active_owner
 			ON pick_drop_services (owner_driver_id) WHERE status = 'active'`,
+		// a service made before share links existed gets its code here, opaque like the
+		// ones new services are given, and no two services ever share one
+		`UPDATE pick_drop_services SET share_code = substr(md5(id), 1, 11) WHERE COALESCE(share_code, '') = ''`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_services_share_code
+			ON pick_drop_services (share_code) WHERE share_code <> ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_drivers_open
 			ON pick_drop_drivers (driver_id) WHERE status IN ('pending', 'approved')`,
 		// replaces idx_pick_drop_passengers_open (one open row per passenger, full

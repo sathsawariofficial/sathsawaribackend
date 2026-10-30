@@ -336,6 +336,7 @@ func createService(orgCtx *gin.Context, sessionId, driverId string, request Enab
 			OwnerDriverID: driverId,
 			Status:        constants.Status_Active,
 		}
+		service.ShareCode = utils.GenerateShortCode(service.ID)
 
 		if e = tx.Create(&service).Error; e != nil {
 			return e
@@ -360,6 +361,7 @@ func getServiceDetails(db *gorm.DB, serviceId string) (details postgress.PickDro
 			COALESCE(drivers.name, '') AS owner_name,
 			COALESCE(drivers.mobile, '') AS owner_mobile,
 			pick_drop_services.status,
+			pick_drop_services.share_code,
 			pick_drop_services.created_at
 		`).
 		Joins("LEFT JOIN users AS drivers ON drivers.id = pick_drop_services.owner_driver_id").
@@ -789,6 +791,7 @@ func searchServices(orgCtx *gin.Context, userId, search string, page int) (servi
 				(SELECT p.status FROM pick_drop_passengers p WHERE p.service_id = pick_drop_services.id AND p.passenger_id = ? AND p.status IN ? LIMIT 1),
 				''
 			) AS my_status,
+			pick_drop_services.share_code,
 			pick_drop_services.created_at
 		`,
 			constants.Membership_Status_Approved,
@@ -3549,4 +3552,21 @@ func routeStopCount(route string) int {
 	}
 
 	return len(stops)
+}
+
+// findOfferedServiceByCode finds the service a share link belongs to while its owner
+// offers it. A disabled service finds nothing, and finds itself again if it is ever
+// offered again, the code is never taken away from it.
+func findOfferedServiceByCode(orgCtx *gin.Context, shareCode string) (serviceId string, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.PickDropService{}).
+		Where("share_code = ?", shareCode).
+		Where("status = ?", constants.Status_Active).
+		Limit(1).
+		Pluck("id", &serviceId).Error
+
+	return
 }

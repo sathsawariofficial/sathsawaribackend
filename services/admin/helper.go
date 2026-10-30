@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"rideshare/pkgs/configuration"
@@ -11,10 +12,12 @@ import (
 	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // getAdmin finds an admin by the username their profile keeps. An admin is a user
@@ -213,8 +216,10 @@ func getAllDriversWithVehicles(orgCtx *gin.Context, page int) (drivers []AdminDr
 	return
 }
 
-func createAdminBroadcastRequest(req AdminBroadcastRequest) postgress.BroadcastNotificationRequests {
+func createAdminBroadcastRequest(req AdminBroadcastRequest, adminId string) postgress.BroadcastNotificationRequests {
 	return postgress.BroadcastNotificationRequests{
+		ScheduledAt:      req.ScheduleAt,
+		CreatedBy:        adminId,
 		ID:               database.GenerateUUID(),
 		UserType:         req.UserType,
 		Title:            req.Title,
@@ -223,19 +228,22 @@ func createAdminBroadcastRequest(req AdminBroadcastRequest) postgress.BroadcastN
 	}
 }
 
-func createAnnouncementRequest(req AnnouncementRequest) postgress.AnnouncementRequests {
+func createAnnouncementRequest(req AnnouncementRequest, adminId string) postgress.AnnouncementRequests {
 	return postgress.AnnouncementRequests{
-		ID:      database.GenerateUUID(),
-		Title:   req.Title,
-		Message: req.Message,
-		Type:    string(req.Type),
+		ID:          database.GenerateUUID(),
+		Title:       req.Title,
+		Message:     req.Message,
+		Type:        string(req.Type),
+		Link:        req.Link,
+		ScheduledAt: req.ScheduleAt,
+		CreatedBy:   adminId,
 	}
 }
 
 func createAdminBroadcast(orgCtx *gin.Context, sessionId string, request AdminBroadcastRequest) error {
 	logger.LogInfo("Request received in createAdminBroadcast", sessionId)
 
-	broadcastReq := createAdminBroadcastRequest(request)
+	broadcastReq := createAdminBroadcastRequest(request, orgCtx.GetString(constants.User_KEY))
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
 		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
@@ -256,7 +264,7 @@ func createAdminBroadcast(orgCtx *gin.Context, sessionId string, request AdminBr
 func createAnnouncement(orgCtx *gin.Context, sessionId string, request AnnouncementRequest) error {
 	logger.LogInfo("Request received in createAnnouncement", sessionId)
 
-	broadcastReq := createAnnouncementRequest(request)
+	broadcastReq := createAnnouncementRequest(request, orgCtx.GetString(constants.User_KEY))
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
 		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
@@ -327,7 +335,7 @@ func getApprochRequests(orgCtx *gin.Context, sessionId, approchType string, page
 func createAccouncement(orgCtx *gin.Context, sessionId string, request AdminBroadcastRequest) error {
 	logger.LogInfo("Request received in createAccouncement", sessionId)
 
-	broadcastReq := createAdminBroadcastRequest(request)
+	broadcastReq := createAdminBroadcastRequest(request, orgCtx.GetString(constants.User_KEY))
 	ctx, cancel := context.WithTimeout(
 		orgCtx,
 		time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
@@ -871,6 +879,483 @@ func listAdvertisementsAdmin(orgCtx *gin.Context, search string, page int) (ads 
 		Limit(pageSize).
 		Offset(offset).
 		Find(&ads).Error
+
+	return
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+func timeoutContext(orgCtx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+}
+
+// auditAdmin writes the line for something the signed in admin just did
+func auditAdmin(ctx *gin.Context, action, targetType, targetId, detail string) {
+	database.RecordAudit(ctx, ctx.GetString(constants.User_KEY), action, targetType, targetId, detail, ctx.ClientIP())
+}
+
+func adminAccountsQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("users").
+		Select(`users.id AS id,
+			admin_profiles.username AS username,
+			users.name AS name,
+			COALESCE(users.mobile, '') AS mobile,
+			admin_profiles.admin_role AS role,
+			user_roles.status AS status,
+			users.created_at AS created_at`).
+		Joins("JOIN user_roles ON user_roles.user_id = users.id AND user_roles.role = ?", constants.Role_Admin).
+		Joins("JOIN admin_profiles ON admin_profiles.user_id = users.id")
+}
+
+func getAdminAccounts(orgCtx *gin.Context, search, role, status string, page int) (admins []AdminAccountItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	query := adminAccountsQuery(database.DatabaseConn.Postgres.WithContext(ctx))
+	if search = strings.TrimSpace(search); search != "" {
+		query = query.Where(`users.name ILIKE ? OR admin_profiles.username ILIKE ?`, utils.LikeTerm(search), utils.LikeTerm(search))
+	}
+	if role != "" {
+		query = query.Where("admin_profiles.admin_role = ?", role)
+	}
+	if status != "" {
+		query = query.Where("user_roles.status = ?", status)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Order("users.created_at, users.id").Limit(pageSize).Offset((page - 1) * pageSize).Scan(&admins).Error
+
+	return
+}
+
+func getAdminAccount(orgCtx *gin.Context, adminId string) (admin AdminAccountItem, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = adminAccountsQuery(database.DatabaseConn.Postgres.WithContext(ctx)).
+		Where("users.id = ?", adminId).Take(&admin).Error
+
+	return
+}
+
+func createAdminAccount(orgCtx *gin.Context, sessionId string, request CreateAdminRequest) (adminId string, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	hashed, err := utils.HashPassword(sessionId, request.Password)
+	if err != nil {
+		return
+	}
+
+	adminId = database.GenerateUUID()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var taken int64
+		if err := tx.Model(&postgress.AdminProfile{}).Where("LOWER(username) = LOWER(?)", request.Username).Count(&taken).Error; err != nil {
+			return err
+		}
+		if taken > 0 {
+			return errors.New(constants.Admin_Username_Taken)
+		}
+
+		if err := tx.Create(&postgress.User{
+			ID:          adminId,
+			Name:        request.Name,
+			Password:    hashed,
+			Status:      constants.Status_Active,
+			AccountType: constants.AccountType_Standard,
+			UpdateBy:    orgCtx.GetString(constants.User_KEY),
+		}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Create(&postgress.UserRole{
+			ID:     database.GenerateUUID(),
+			UserID: adminId,
+			Role:   constants.Role_Admin,
+			Status: constants.Status_Active,
+		}).Error; err != nil {
+			return err
+		}
+
+		return tx.Create(&postgress.AdminProfile{UserID: adminId, Username: request.Username, AdminRole: request.Role}).Error
+	})
+
+	return
+}
+
+func updateAdminAccount(orgCtx *gin.Context, adminId string, request UpdateAdminRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if request.Name != nil {
+			if err := tx.Model(&postgress.User{}).Where("id = ?", adminId).Update("name", *request.Name).Error; err != nil {
+				return err
+			}
+		}
+
+		if request.Role != nil {
+			if err := tx.Model(&postgress.AdminProfile{}).Where("user_id = ?", adminId).Update("admin_role", *request.Role).Error; err != nil {
+				return err
+			}
+		}
+
+		if request.Status != nil {
+			return tx.Model(&postgress.UserRole{}).Where("user_id = ? AND role = ?", adminId, constants.Role_Admin).
+				Updates(map[string]any{"status": *request.Status, "update_by": orgCtx.GetString(constants.User_KEY)}).Error
+		}
+
+		return nil
+	})
+}
+
+func setAdminPassword(orgCtx *gin.Context, sessionId, adminId, newPassword string) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	hashed, err := utils.HashPassword(sessionId, newPassword)
+	if err != nil {
+		return
+	}
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.User{}).Where("id = ?", adminId).
+		Updates(map[string]any{"password": hashed, "update_by": orgCtx.GetString(constants.User_KEY)}).Error
+}
+
+// endAdminSession signs an admin out everywhere, which is what changing what they
+// may do or their password has to mean
+func endAdminSession(sessionId, adminId string) {
+	encrypted, err := utils.EncryptAES(sessionId, adminId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	if err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, encrypted); err != nil {
+		logger.LogError(sessionId, err)
+	}
+}
+
+// removeAdminRole takes the console role away. The account itself goes only when
+// that was all it was, somebody who also drives or rides keeps being that.
+func removeAdminRole(orgCtx *gin.Context, adminId string) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ? AND role = ?", adminId, constants.Role_Admin).Delete(&postgress.UserRole{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", adminId).Delete(&postgress.AdminProfile{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&postgress.Complaint{}).Where("assigned_to = ?", adminId).Update("assigned_to", "").Error; err != nil {
+			return err
+		}
+
+		var remaining int64
+		if err := tx.Model(&postgress.UserRole{}).Where("user_id = ?", adminId).Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining == 0 {
+			return tx.Where("id = ?", adminId).Delete(&postgress.User{}).Error
+		}
+
+		return nil
+	})
+}
+
+func getAuditEntries(orgCtx *gin.Context, filter AuditFilter, page int) (entries []postgress.AuditLogDetails, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("audit_logs").
+		Select(`audit_logs.*, COALESCE(admin_profiles.username, '') AS admin_username, COALESCE(users.name, '') AS admin_name`).
+		Joins("LEFT JOIN users ON users.id = audit_logs.admin_id").
+		Joins("LEFT JOIN admin_profiles ON admin_profiles.user_id = audit_logs.admin_id")
+
+	if filter.AdminId != "" {
+		query = query.Where("audit_logs.admin_id = ?", filter.AdminId)
+	}
+	if filter.Action != "" {
+		query = query.Where("audit_logs.action LIKE ?", utils.LikeTerm(filter.Action)[1:]) // prefix match: "driver." finds every driver action
+	}
+	if filter.TargetType != "" {
+		query = query.Where("audit_logs.target_type = ?", filter.TargetType)
+	}
+	if filter.TargetId != "" {
+		query = query.Where("audit_logs.target_id = ?", filter.TargetId)
+	}
+	if filter.From != nil {
+		query = query.Where("audit_logs.created_at >= ?", *filter.From)
+	}
+	if filter.To != nil {
+		query = query.Where("audit_logs.created_at < ?", *filter.To)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Order("audit_logs.created_at desc, audit_logs.id").Limit(pageSize).Offset((page - 1) * pageSize).Scan(&entries).Error
+
+	return
+}
+
+func complaintsQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("complaints").
+		Select(`complaints.*,
+			users.name AS user_name,
+			COALESCE(users.mobile, '') AS user_mobile,
+			COALESCE(assignees.name, '') AS assigned_to_name`).
+		Joins("JOIN users ON users.id = complaints.user_id").
+		Joins("LEFT JOIN users AS assignees ON assignees.id = NULLIF(complaints.assigned_to, '')")
+}
+
+func getComplaints(orgCtx *gin.Context, adminId string, filter ComplaintFilter, page int) (complaints []postgress.ComplaintDetails, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	query := complaintsQuery(database.DatabaseConn.Postgres.WithContext(ctx))
+	if filter.Status != constants.Complaint_Status_All {
+		query = query.Where("complaints.status = ?", filter.Status)
+	}
+	if filter.Category != "" {
+		query = query.Where("complaints.category = ?", filter.Category)
+	}
+	switch filter.Assigned {
+	case "":
+	case "me":
+		query = query.Where("complaints.assigned_to = ?", adminId)
+	case "none":
+		query = query.Where("complaints.assigned_to = ''")
+	default:
+		query = query.Where("complaints.assigned_to = ?", filter.Assigned)
+	}
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		term := utils.LikeTerm(search)
+		query = query.Where(`complaints.subject ILIKE ? OR complaints.message ILIKE ? OR users.name ILIKE ? OR users.mobile ILIKE ?`, term, term, term, term)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Order("complaints.created_at desc, complaints.id").Limit(pageSize).Offset((page - 1) * pageSize).Scan(&complaints).Error
+
+	return
+}
+
+func getComplaint(orgCtx *gin.Context, complaintId string) (complaint postgress.ComplaintDetails, thread []postgress.ComplaintMessageDetails, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if err = complaintsQuery(db).Where("complaints.id = ?", complaintId).Take(&complaint).Error; err != nil {
+		return
+	}
+
+	err = db.Table("complaint_messages").
+		Select("complaint_messages.*, COALESCE(users.name, '') AS author_name").
+		Joins("LEFT JOIN users ON users.id = complaint_messages.author_id").
+		Where("complaint_messages.complaint_id = ?", complaintId).
+		Order("complaint_messages.created_at, complaint_messages.id").
+		Scan(&thread).Error
+
+	return
+}
+
+func updateComplaint(orgCtx *gin.Context, complaintId string, request UpdateComplaintRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	changes := map[string]any{}
+	if request.Status != nil {
+		changes["status"] = *request.Status
+		if *request.Status == constants.Complaint_Status_Done {
+			changes["resolved_at"] = time.Now()
+		} else {
+			changes["resolved_at"] = nil
+		}
+	}
+	if request.AssignedTo != nil {
+		changes["assigned_to"] = *request.AssignedTo
+	}
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Complaint{}).Where("id = ?", complaintId).Updates(changes).Error
+}
+
+// addComplaintMessage writes a reply or a note. A reply to a complaint nobody has
+// started on moves it to in progress, and assigns it to whoever answered if it has no
+// owner yet.
+func addComplaintMessage(orgCtx *gin.Context, complaintId, kind, body string) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	adminId := orgCtx.GetString(constants.User_KEY)
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&postgress.ComplaintMessage{
+			ID:          database.GenerateUUID(),
+			ComplaintID: complaintId,
+			Kind:        kind,
+			AuthorID:    adminId,
+			Body:        body,
+		}).Error; err != nil {
+			return err
+		}
+
+		if kind != constants.Complaint_Msg_Reply {
+			return nil
+		}
+
+		if err := tx.Model(&postgress.Complaint{}).Where("id = ? AND status = ?", complaintId, constants.Complaint_Status_Open).
+			Update("status", constants.Complaint_Status_Working).Error; err != nil {
+			return err
+		}
+
+		return tx.Model(&postgress.Complaint{}).Where("id = ? AND assigned_to = ''", complaintId).Update("assigned_to", adminId).Error
+	})
+}
+
+func isActiveAdmin(orgCtx *gin.Context, adminId string) bool {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	var found int64
+	database.DatabaseConn.Postgres.WithContext(ctx).Table("user_roles").
+		Where("user_id = ? AND role = ? AND status = ?", adminId, constants.Role_Admin, constants.Status_Active).Count(&found)
+
+	return found > 0
+}
+
+func saveSettings(orgCtx *gin.Context, values map[string]any) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	adminId := orgCtx.GetString(constants.User_KEY)
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for key, value := range values {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "key"}},
+				DoUpdates: clause.AssignmentColumns([]string{"value", "updated_by", "updated_at"}),
+			}).Create(&postgress.AppSetting{Key: key, Value: string(encoded), UpdatedBy: adminId, UpdatedAt: time.Now()}).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func getBroadcastHistory(orgCtx *gin.Context, kind string, page int) (items []postgress.BroadcastHistoryItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	// an announcement has no processing step, it is out once its time has come
+	const history = `
+		SELECT b.id, 'notification' AS kind, b.user_type AS audience, b.notification_type AS type,
+			b.title, b.message, '' AS link, b.processed AS processed, b.scheduled_at,
+			COALESCE(b.created_by, '') AS created_by, b.created_at
+		FROM broadcast_notification_requests b
+		UNION ALL
+		SELECT a.id, 'announcement', 'all', a.type, a.title, a.message, COALESCE(a.link, ''),
+			(a.scheduled_at IS NULL OR a.scheduled_at <= now()), a.scheduled_at,
+			COALESCE(a.created_by, ''), a.created_at
+		FROM announcement_requests a`
+
+	where := ""
+	args := []any{}
+	if kind != "" {
+		where = " WHERE h.kind = ?"
+		args = append(args, kind)
+	}
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if err = db.Raw("SELECT COUNT(*) FROM ("+history+") h"+where, args...).Scan(&totalRows).Error; err != nil {
+		return
+	}
+
+	args = append(args, pageSize, (page-1)*pageSize)
+	err = db.Raw(`SELECT h.*, COALESCE(users.name, '') AS sender_name FROM (`+history+`) h
+		LEFT JOIN users ON users.id = NULLIF(h.created_by, '')`+where+`
+		ORDER BY h.created_at DESC, h.id LIMIT ? OFFSET ?`, args...).Scan(&items).Error
+
+	return
+}
+
+func updateAnnouncement(orgCtx *gin.Context, announcementId string, request UpdateAnnouncementRequest) (rows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	changes := map[string]any{}
+	if request.Title != nil {
+		changes["title"] = *request.Title
+	}
+	if request.Message != nil {
+		changes["message"] = *request.Message
+	}
+	if request.Link != nil {
+		changes["link"] = *request.Link
+	}
+	if request.Type != nil {
+		changes["type"] = *request.Type
+	}
+	if request.ScheduleAt != nil {
+		changes["scheduled_at"] = *request.ScheduleAt
+	}
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.AnnouncementRequests{}).Where("id = ?", announcementId).Updates(changes)
+
+	return result.RowsAffected, result.Error
+}
+
+func deleteAnnouncement(orgCtx *gin.Context, announcementId string) (rows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).Where("id = ?", announcementId).Delete(&postgress.AnnouncementRequests{})
+
+	return result.RowsAffected, result.Error
+}
+
+// deleteBroadcast cancels a push broadcast that has not gone out yet
+func deleteBroadcast(orgCtx *gin.Context, broadcastId string) (rows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Where("id = ? AND processed = false", broadcastId).Delete(&postgress.BroadcastNotificationRequests{})
+
+	return result.RowsAffected, result.Error
+}
+
+func getAdminById(orgCtx *gin.Context, adminId string) (admin postgress.UserAccount, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.UserAccountQuery(database.DatabaseConn.Postgres.WithContext(ctx), constants.Role_Admin).
+		Where("users.id = ?", adminId).Take(&admin).Error
 
 	return
 }

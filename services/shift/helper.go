@@ -9,6 +9,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"sort"
@@ -2814,4 +2815,67 @@ func notifyAnnouncement(ctx *gin.Context, sessionId string, result announcementR
 	data[constants.NOTIFICATION_KEY_ANNOUNCEMENT_ID] = result.Announcement.ID
 
 	sendNotices(ctx, sessionId, data, result.Recipients)
+}
+
+// publishShareLink makes a shift's or a shift request's link open it and returns the
+// link. The code is the same one every time for the same id, redis only remembers which
+// id it stands for. A link that cannot be saved is not given out, the shift or request
+// it belongs to is already made and must not fail over it.
+func publishShareLink(sessionId, urlType, id string) string {
+	code := utils.GenerateShortCode(id)
+
+	if err := redis.SetRedisValue(database.DatabaseConn.RedisConn, shareKey(urlType, code), id); err != nil {
+		logger.LogError(sessionId, "failed to save the share link error: "+err.Error())
+		return ""
+	}
+
+	return utils.CreateOpenRideLink(urlType, code)
+}
+
+// shareKey keeps a shift's codes apart from a shift request's and from a ride's, so
+// opening one kind of link at another kind's address can never touch the other's.
+func shareKey(urlType, code string) string {
+	return urlType + ":" + code
+}
+
+func retractShareLink(sessionId, urlType, id string) {
+	if err := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, shareKey(urlType, utils.GenerateShortCode(id))); err != nil {
+		logger.LogError(sessionId, "failed to remove the share link error: "+err.Error())
+	}
+}
+
+// resolveShareLink gives the id a code stands for if that shift or request is still
+// there, and takes the code away if it is not. A shift ended by the clock, or a request
+// gone with its passenger's account, never went through the calls that remove a link,
+// this is where their links stop.
+func resolveShareLink(orgCtx *gin.Context, sessionId, code string, isShift bool) (id string, err error) {
+	urlType := constants.LIKE_TYPE_SHIFT_REQUEST_URL
+	if isShift {
+		urlType = constants.LIKE_TYPE_SHIFT_URL
+	}
+
+	if id, err = redis.GetRedisValue(database.DatabaseConn.RedisConn, shareKey(urlType, code)); err != nil || utils.IsStringEmpty(id) {
+		return "", nil
+	}
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var found string
+	if isShift {
+		err = db.Model(&postgress.Shift{}).Where("id = ?", id).Where("status = ?", constants.Shift_Status_Active).Limit(1).Pluck("id", &found).Error
+	} else {
+		err = db.Model(&postgress.ShiftRequest{}).Where("id = ?", id).Limit(1).Pluck("id", &found).Error
+	}
+	if err != nil {
+		return "", err
+	}
+
+	if found == "" {
+		retractShareLink(sessionId, urlType, id)
+	}
+
+	return found, nil
 }

@@ -34,9 +34,10 @@ func seatInfo(total, occupied int) SeatInfo {
 }
 
 func mapShiftSummary(details postgress.ShiftDetails, now time.Time) ShiftSummary {
-	next := ""
+	next, openURL := "", ""
 	if details.Status == constants.Shift_Status_Active {
 		next = database.NextOccurrence(detailsWindow(details), now)
+		openURL = utils.CreateOpenRideLink(constants.LIKE_TYPE_SHIFT_URL, utils.GenerateShortCode(details.ID))
 	}
 
 	return ShiftSummary{
@@ -61,6 +62,7 @@ func mapShiftSummary(details postgress.ShiftDetails, now time.Time) ShiftSummary
 		Seats:            seatInfo(details.SeatCapacity, details.OccupiedSeats),
 		Status:           details.Status,
 		NextOccurrence:   next,
+		OpenURL:          openURL,
 		CreatedAt:        details.CreatedAt,
 	}
 }
@@ -416,6 +418,7 @@ func shiftRequestsPage(rows []postgress.ShiftRequestDetails, locations []postgre
 			StartTime:     row.StartTime,
 			EndTime:       row.EndTime,
 			Locations:     requestLocations,
+			OpenURL:       utils.CreateOpenRideLink(constants.LIKE_TYPE_SHIFT_REQUEST_URL, utils.GenerateShortCode(row.ID)),
 			CreatedAt:     row.CreatedAt,
 		})
 	}

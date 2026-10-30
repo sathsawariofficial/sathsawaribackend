@@ -12,9 +12,7 @@ import (
 func loginAdminResp(adminSessionId string, admin postgress.UserAccount) utils.APIResponse {
 	adminDetails := AdminLoginResponse{
 		Token: adminSessionId,
-		Admin: AdminLogin{
-			ID: admin.ID,
-		},
+		Admin: adminLogin(admin),
 	}
 
 	code := http.StatusOK
@@ -40,6 +38,7 @@ func driverDetailsResp(drivers []AdminDriverRow, totalRows int64) utils.APIRespo
 				VehicleNumber: vehicle.VehicleNumber,
 				VehicleInfo:   vehicle.VehicleInfo,
 				Status:        vehicle.Status,
+				Picture:       utils.MediaURL(vehicle.Picture),
 			})
 		}
 
@@ -417,4 +416,83 @@ func verificationsResp(rows []postgress.VerificationDetails, totalRows int64) ut
 			Verifications: items,
 		},
 	}
+}
+
+////////////////////////////// ADMIN ACCOUNTS, AUDIT, COMPLAINTS, SETTINGS //////////////////////////////
+
+func okResp(data any) utils.APIResponse {
+	return utils.APIResponse{Code: http.StatusOK, Message: constants.Success, Data: data}
+}
+
+func adminsResp(admins []AdminAccountItem, totalRows int64) utils.APIResponse {
+	if admins == nil {
+		admins = []AdminAccountItem{}
+	}
+
+	return okResp(AdminAccountsResponse{TotalPages: utils.CalculatePagesize(totalRows), Admins: admins})
+}
+
+func auditResp(rows []postgress.AuditLogDetails, totalRows int64) utils.APIResponse {
+	entries := []AuditEntryItem{}
+	for _, row := range rows {
+		entries = append(entries, AuditEntryItem{
+			ID: row.ID, AdminId: row.AdminID, AdminUsername: row.AdminUsername, AdminName: row.AdminName,
+			Action: row.Action, TargetType: row.TargetType, TargetId: row.TargetID,
+			Detail: row.Detail, Ip: row.IP, CreatedAt: row.CreatedAt,
+		})
+	}
+
+	return okResp(AuditResponse{TotalPages: utils.CalculatePagesize(totalRows), Entries: entries})
+}
+
+func mapComplaint(row postgress.ComplaintDetails) AdminComplaintItem {
+	return AdminComplaintItem{
+		ID: row.ID, UserId: row.UserID, UserName: row.UserName, UserMobile: row.UserMobile,
+		Role: row.Role, Category: row.Category, Subject: row.Subject, Message: row.Message,
+		RideId: row.RideID, Status: row.Status, AssignedTo: row.AssignedTo, AssignedToName: row.AssignedToName,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, ResolvedAt: row.ResolvedAt,
+	}
+}
+
+func complaintsResp(rows []postgress.ComplaintDetails, totalRows int64) utils.APIResponse {
+	complaints := []AdminComplaintItem{}
+	for _, row := range rows {
+		complaints = append(complaints, mapComplaint(row))
+	}
+
+	return okResp(AdminComplaintsResponse{TotalPages: utils.CalculatePagesize(totalRows), Complaints: complaints})
+}
+
+func complaintDetailResp(complaint postgress.ComplaintDetails, messages []postgress.ComplaintMessageDetails) utils.APIResponse {
+	thread := []ComplaintThreadEntry{}
+	for _, message := range messages {
+		thread = append(thread, ComplaintThreadEntry{
+			ID: message.ID, Kind: message.Kind, AuthorId: message.AuthorID,
+			AuthorName: message.AuthorName, Body: message.Body, CreatedAt: message.CreatedAt,
+		})
+	}
+
+	return okResp(AdminComplaintDetailResponse{Complaint: mapComplaint(complaint), Thread: thread})
+}
+
+func settingsResp(values map[string]any) utils.APIResponse {
+	definitions := []SettingDefinition{}
+	for _, def := range constants.Settings {
+		definitions = append(definitions, SettingDefinition{Key: def.Key, Kind: def.Kind, Default: def.Default, Min: def.Min, Max: def.Max})
+	}
+
+	return okResp(SettingsResponse{Settings: values, Definitions: definitions})
+}
+
+func broadcastHistoryResp(rows []postgress.BroadcastHistoryItem, totalRows int64) utils.APIResponse {
+	messages := []BroadcastHistoryItem{}
+	for _, row := range rows {
+		messages = append(messages, BroadcastHistoryItem{
+			ID: row.ID, Kind: row.Kind, Audience: row.Audience, Type: row.Type, Title: row.Title,
+			Message: row.Message, Link: row.Link, Sent: row.Processed, ScheduledAt: row.ScheduledAt,
+			SentBy: row.CreatedBy, SentByName: row.SenderName, CreatedAt: row.CreatedAt,
+		})
+	}
+
+	return okResp(BroadcastHistoryResponse{TotalPages: utils.CalculatePagesize(totalRows), Messages: messages})
 }

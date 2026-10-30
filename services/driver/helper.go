@@ -26,6 +26,7 @@ func mapVehicleData(request VehicleRegistrationRequest, driverId string) postgre
 		NumberOfSeats: request.NumberOfSeats,
 		HasAC:         request.HasAC,
 		HasHeating:    request.HasHeating,
+		Picture:       request.Picture,
 		Status:        constants.Status_Active,
 	}
 }
@@ -1036,6 +1037,27 @@ func reserveBookings(orgCtx *gin.Context, driverId string, bookingIds []string) 
 		return tx.Model(&postgress.RideBooking{}).
 			Where("booking_id IN ?", eligible).
 			Updates(map[string]interface{}{"reserved": true, "updated_at": time.Now()}).Error
+	})
+
+	return
+}
+
+// swapVehiclePicture points a vehicle of this driver at a new picture and returns the
+// one it had, so the caller deletes that file only once the row has changed.
+func swapVehiclePicture(orgCtx *gin.Context, driverId, vehicleId, path string) (old string, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var vehicle postgress.Vehicle
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND driver_id = ?", vehicleId, driverId).Take(&vehicle).Error; err != nil {
+			return err
+		}
+
+		old = vehicle.Picture
+
+		return tx.Model(&postgress.Vehicle{}).Where("id = ?", vehicleId).Update("picture", path).Error
 	})
 
 	return

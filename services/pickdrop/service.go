@@ -898,3 +898,27 @@ func GetOwnerDashboard(ctx *gin.Context, sessionId, driverId string) (resp utils
 
 	return
 }
+
+// OpenService resolves a service's share link to the service, which is found for as
+// long as its owner offers it. Nothing but the id leaves here, what the service shows
+// is read, with the reader's own standing, by the calls the app makes once it opens.
+func OpenService(ctx *gin.Context, sessionId, shareCode string) (serviceId string, err error) {
+	logger.LogInfo("Request received in OpenService", sessionId)
+
+	if utils.IsStringEmpty(shareCode) {
+		return "", fmt.Errorf(constants.Not_Found, "service")
+	}
+
+	if serviceId, err = findOfferedServiceByCode(ctx, shareCode); err != nil {
+		logger.LogError(sessionId, "failed to open the service link error: "+err.Error())
+		return "", fmt.Errorf(constants.Failed_To_Do_Job, "open the service")
+	}
+
+	if serviceId == "" {
+		return "", fmt.Errorf(constants.Not_Found, "service")
+	}
+
+	logger.LogInfo("Response returned from OpenService", sessionId)
+
+	return
+}

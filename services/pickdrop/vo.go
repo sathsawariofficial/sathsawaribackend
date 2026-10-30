@@ -16,6 +16,7 @@ func enableServiceResp(serviceId string) utils.APIResponse {
 		Message: fmt.Sprintf(constants.Created_Successfully, "Pick & Drop service"),
 		Data: EnableServiceResponse{
 			ServiceId: serviceId,
+			OpenURL:   utils.CreateOpenRideLink(constants.LIKE_TYPE_PICKDROP_URL, utils.GenerateShortCode(serviceId)),
 		},
 	}
 }
@@ -56,8 +57,19 @@ func mapServiceSummary(details *postgress.PickDropServiceDetails) *ServiceSummar
 		OwnerName:     details.OwnerName,
 		OwnerMobile:   details.OwnerMobile,
 		Status:        details.Status,
+		OpenURL:       serviceLink(details.ShareCode, details.Status),
 		CreatedAt:     details.CreatedAt,
 	}
+}
+
+// serviceLink is the link that opens a service, which is its own for good. It is only
+// given out while the owner offers the service, a disabled one has nothing to open.
+func serviceLink(shareCode, status string) string {
+	if shareCode == "" || status != constants.Status_Active {
+		return ""
+	}
+
+	return utils.CreateOpenRideLink(constants.LIKE_TYPE_PICKDROP_URL, shareCode)
 }
 
 func mapMemberVehicles(rows []postgress.PickDropVehicleDetails) []MemberVehicle {
@@ -180,6 +192,7 @@ func serviceSearchResp(rows []postgress.PickDropServiceDetails, totalRows int64)
 			VehicleCount:   row.VehicleCount,
 			PassengerCount: row.PassengerCount,
 			MyStatus:       row.MyStatus,
+			OpenURL:        serviceLink(row.ShareCode, row.Status),
 			CreatedAt:      row.CreatedAt,
 		})
 	}

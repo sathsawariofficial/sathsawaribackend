@@ -31,11 +31,13 @@ type User struct {
 	// AccountType says what kind of account this is, standard unless they turned on a
 	// type that can have sub accounts. A sub account carries the type its parent's
 	// type gives it, and ParentID points at the account that manages it.
-	AccountType string    `json:"account_type" gorm:"index;not null;default:'standard'"`
-	ParentID    *string   `json:"parent_id" gorm:"index"`
-	UpdateBy    string    `json:"update_by"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	AccountType string  `json:"account_type" gorm:"index;not null;default:'standard'"`
+	ParentID    *string `json:"parent_id" gorm:"index"`
+	// ProfilePicture is the path of the picture under the media folder, empty for none
+	ProfilePicture string    `json:"profile_picture"`
+	UpdateBy       string    `json:"update_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // UserRole is one hat a user wears, and the only place that says they wear it. It
@@ -83,10 +85,100 @@ type PassengerProfile struct {
 // AdminProfile is what is only true of somebody while they are running the console:
 // the username they sign in with, which is theirs alone.
 type AdminProfile struct {
-	UserID    string    `json:"user_id" gorm:"primary_key"`
-	Username  string    `json:"username" gorm:"uniqueIndex;not null"`
+	UserID   string `json:"user_id" gorm:"primary_key"`
+	Username string `json:"username" gorm:"uniqueIndex;not null"`
+	// AdminRole is what they may do in the console, one of the fixed admin roles.
+	// Admins that existed before roles did are super admins, which the default gives them.
+	AdminRole string    `json:"admin_role" gorm:"not null;default:'super_admin'"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AuditLog is one thing an admin did, written after it succeeded and never changed.
+// It keeps the admin's id rather than a reference, so the trail outlives the admin.
+type AuditLog struct {
+	ID         string    `json:"id" gorm:"primary_key"`
+	AdminID    string    `json:"admin_id" gorm:"index;not null"`
+	Action     string    `json:"action" gorm:"index;not null"`
+	TargetType string    `json:"target_type" gorm:"index"`
+	TargetID   string    `json:"target_id" gorm:"index"`
+	Detail     string    `json:"detail"`
+	IP         string    `json:"ip"`
+	CreatedAt  time.Time `json:"created_at" gorm:"index"`
+}
+
+// AuditLogDetails is an audit row with the admin it belongs to.
+type AuditLogDetails struct {
+	AuditLog
+	AdminUsername string `json:"admin_username"`
+	AdminName     string `json:"admin_name"`
+}
+
+// Complaint is something a user told the platform. Its thread is ComplaintMessage.
+type Complaint struct {
+	ID         string     `json:"id" gorm:"primary_key"`
+	UserID     string     `json:"user_id" gorm:"index;not null"`
+	Role       string     `json:"role" gorm:"not null"`
+	Category   string     `json:"category" gorm:"index;not null"`
+	Subject    string     `json:"subject" gorm:"not null"`
+	Message    string     `json:"message" gorm:"not null"`
+	RideID     string     `json:"ride_id"`
+	Status     string     `json:"status" gorm:"index;not null"`
+	AssignedTo string     `json:"assigned_to" gorm:"index"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+	CreatedAt  time.Time  `json:"created_at" gorm:"index"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// ComplaintMessage is one entry in a complaint's thread: a follow up from the user,
+// a reply from an admin that the user sees, or an internal note that they never do.
+type ComplaintMessage struct {
+	ID          string    `json:"id" gorm:"primary_key"`
+	ComplaintID string    `json:"complaint_id" gorm:"index;not null"`
+	Kind        string    `json:"kind" gorm:"not null"`
+	AuthorID    string    `json:"author_id" gorm:"not null"`
+	Body        string    `json:"body" gorm:"not null"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// ComplaintDetails is a complaint read with the people on it.
+type ComplaintDetails struct {
+	Complaint
+	UserName       string `json:"user_name"`
+	UserMobile     string `json:"user_mobile"`
+	AssignedToName string `json:"assigned_to_name"`
+}
+
+// ComplaintMessageDetails is a thread entry with the name of whoever wrote it.
+type ComplaintMessageDetails struct {
+	ComplaintMessage
+	AuthorName string `json:"author_name"`
+}
+
+// AppSetting is one server side setting, its value kept as json so that numbers,
+// switches, text and lists share a table.
+type AppSetting struct {
+	Key       string    `json:"key" gorm:"primary_key"`
+	Value     string    `json:"value" gorm:"type:jsonb;not null"`
+	UpdatedBy string    `json:"updated_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// BroadcastHistoryItem is one message the console sent, a push broadcast or an
+// announcement, for the history list.
+type BroadcastHistoryItem struct {
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"`
+	Audience    string     `json:"audience"`
+	Type        string     `json:"type"`
+	Title       string     `json:"title"`
+	Message     string     `json:"message"`
+	Link        string     `json:"link"`
+	Processed   bool       `json:"processed"`
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	CreatedBy   string     `json:"created_by"`
+	SenderName  string     `json:"sender_name"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 type DELUser struct {
@@ -125,7 +217,8 @@ type UserAccount struct {
 	NumberOfVotes string `json:"number_of_votes"`
 	Verified      bool   `json:"verified"`
 	// the admin profile, left empty when the role read was not admin
-	Username string `json:"username"`
+	Username  string `json:"username"`
+	AdminRole string `json:"admin_role"`
 	// when the account was opened, which the console lists people by
 	CreatedAt time.Time `json:"created_at"`
 	// standard, parent or child, and for a sub account the parent that manages it
@@ -164,16 +257,18 @@ type UserFCM struct {
 // not counted. A vehicle registered before seats were recorded holds 0, which means
 // unknown: ride share keeps working on it, but it can never be put on a shift.
 type Vehicle struct {
-	ID            string    `json:"id" gorm:"primary_key"`
-	DriverId      string    `json:"driver_id" gorm:"not null"`
-	VehicleNumber string    `json:"vehicle_number" gorm:"unique;not null"`
-	VehicleInfo   string    `json:"vehicle_info" gorm:"not null"`
-	Status        string    `json:"status"`
-	NumberOfSeats int       `json:"number_of_seats" gorm:"not null;default:0"`
-	HasAC         bool      `json:"has_ac" gorm:"not null;default:false"`
-	HasHeating    bool      `json:"has_heating" gorm:"not null;default:false"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            string `json:"id" gorm:"primary_key"`
+	DriverId      string `json:"driver_id" gorm:"not null"`
+	VehicleNumber string `json:"vehicle_number" gorm:"unique;not null"`
+	VehicleInfo   string `json:"vehicle_info" gorm:"not null"`
+	Status        string `json:"status"`
+	NumberOfSeats int    `json:"number_of_seats" gorm:"not null;default:0"`
+	HasAC         bool   `json:"has_ac" gorm:"not null;default:false"`
+	HasHeating    bool   `json:"has_heating" gorm:"not null;default:false"`
+	// Picture is the path of the car's picture under the media folder, empty for none
+	Picture   string    `json:"picture"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type DELVehicle struct {
@@ -465,26 +560,32 @@ type MissingLocations struct {
 }
 
 type BroadcastNotificationRequests struct {
-	ID               string    `json:"id" gorm:"primary_key"`
-	UserType         string    `json:"user_type" gorm:"not null"`
-	Title            string    `json:"title"`
-	Message          string    `json:"message"`
-	NotificationType string    `json:"notification_request"`
-	Processed        bool      `json:"processed"`
-	Data             string    `json:"data"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string `json:"id" gorm:"primary_key"`
+	UserType         string `json:"user_type" gorm:"not null"`
+	Title            string `json:"title"`
+	Message          string `json:"message"`
+	NotificationType string `json:"notification_request"`
+	Processed        bool   `json:"processed"`
+	Data             string `json:"data"`
+	// ScheduledAt holds the message back until then, empty means send now
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 type AnnouncementRequests struct {
-	ID        string    `json:"id" gorm:"primary_key"`
-	Title     string    `json:"title"`
-	Message   string    `json:"message"`
-	Type      string    `json:"type"`
-	Link      string    `json:"link"`
-	Processed bool      `json:"processed"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string `json:"id" gorm:"primary_key"`
+	Title     string `json:"title"`
+	Message   string `json:"message"`
+	Type      string `json:"type"`
+	Link      string `json:"link"`
+	Processed bool   `json:"processed"`
+	// ScheduledAt keeps it off the public list until then, empty means now
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 type RideRequest struct {
@@ -527,14 +628,17 @@ type PlatformOverview struct {
 // It has exactly one owner, the driver who enabled it, and nobody else manages it.
 // It is never deleted, disabling it keeps its members, vehicles and shift history.
 type PickDropService struct {
-	ID            string     `json:"id" gorm:"primary_key"`
-	Name          string     `json:"name" gorm:"not null"`
-	Description   string     `json:"description"`
-	OwnerDriverID string     `json:"owner_driver_id" gorm:"index;not null"`
-	Status        string     `json:"status" gorm:"index;not null"`
-	DisabledAt    *time.Time `json:"disabled_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID            string `json:"id" gorm:"primary_key"`
+	Name          string `json:"name" gorm:"not null"`
+	Description   string `json:"description"`
+	OwnerDriverID string `json:"owner_driver_id" gorm:"index;not null"`
+	Status        string `json:"status" gorm:"index;not null"`
+	// the short code of the service's share link. It is the service's for good, it
+	// stops opening anything only while the owner is not offering the service.
+	ShareCode  string     `json:"share_code"`
+	DisabledAt *time.Time `json:"disabled_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // PickDropDriver is one request of a driver to join a service. A row is never
@@ -705,6 +809,7 @@ type PickDropServiceDetails struct {
 	OwnerName      string `json:"owner_name"`
 	OwnerMobile    string `json:"owner_mobile"`
 	Status         string `json:"status"`
+	ShareCode      string `json:"share_code"`
 	DriverCount    int64  `json:"driver_count"`
 	VehicleCount   int64  `json:"vehicle_count"`
 	PassengerCount int64  `json:"passenger_count"`

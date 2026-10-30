@@ -61,6 +61,27 @@ def call(label, method, path, token=None, body=None, expect=200, note="", header
     return parsed
 
 
+def open_link(label, link, lands_on, note=""):
+    """Opens a share link the way a browser does, one hop and no further: the link points at
+    the public site, the call goes to this server, and the redirect is what is recorded."""
+    import http.client
+    from urllib.parse import urlparse
+    conn = http.client.HTTPConnection(urlparse(BASE).netloc, timeout=25)
+    path = urlparse(link).path
+    conn.request("GET", path)
+    resp = conn.getresponse()
+    resp.read()
+    where = resp.getheader("Location") or ""
+    ok = resp.status == 302 and lands_on in where
+    RESULTS.append({"label": label, "method": "GET", "path": path, "request": None, "status": resp.status,
+                    "response": {"redirectsTo": where}, "expected": 302, "ok": ok, "note": note, "headers": {}})
+    print(f"{'OK ' if ok else '!! '}{resp.status:3} GET    {path[:58]:58} {label}")
+    if not ok:
+        FAILS.append((label, "GET", path, resp.status, 302, where))
+        print(f"      expected a redirect to {lands_on}, got {where}")
+    return where
+
+
 def check(label, condition, detail=""):
     """Asserts something about a response that the status code alone cannot prove."""
     CHECKS.append((label, bool(condition)))
@@ -1458,7 +1479,21 @@ check("The time window keeps the morning request and leaves out the later one",
       ENV["shift_request"] in found and ENV["shift_request_addressed"] not in found)
 r = call("My shift requests in a time window", "GET", "/api/v1/passenger/shift/requests?page=1&start_time=07:00&end_time=09:00", P3)
 check("A passenger's own list filters by time too", ENV["shift_request"] in ids_of(data(r, "requests"), "id"))
+r = call("Shift detail carries its link", "GET", f"/api/v1/shift/detail?shift_id={A}", OWNER)
+SHIFT_LINK = data(r, "shift", "openUrl")
+check("A live shift has a share link", bool(SHIFT_LINK) and "/s/" in (SHIFT_LINK or ""), str(SHIFT_LINK))
+r = call("My shift requests carry their links", "GET", "/api/v1/passenger/shift/requests?page=1", P3)
+REQUEST_LINK = next((x.get("openUrl") for x in (data(r, "requests") or []) if x.get("id") == ENV["shift_request"]), None)
+check("A shift request has a share link", bool(REQUEST_LINK) and "/sr/" in (REQUEST_LINK or ""), str(REQUEST_LINK))
+r = call("My Service carries its link", "GET", "/api/v1/pickdrop", OWNER)
+SERVICE_LINK = data(r, "service", "openUrl")
+check("A Pick & Drop service has a share link", bool(SERVICE_LINK) and "/p/" in (SERVICE_LINK or ""), str(SERVICE_LINK))
+open_link("Share · open a shift link", SHIFT_LINK, f"?page=shift&shift_id={A}")
+open_link("Share · open a shift request link", REQUEST_LINK, f"?page=shiftrequests&request_id={ENV['shift_request']}")
+open_link("Share · open a service link", SERVICE_LINK, f"?page=pickdrop&service_id={S}")
+open_link("Share · a code nobody owns", "https://sathsawari.com/s/doesnotexist", "?page=expired")
 call("Delete shift request", "DELETE", f"/api/v1/passenger/shift/request?request_id={ENV['shift_request']}", P3)
+open_link("Share · a taken back request link stops opening", REQUEST_LINK, "?page=expired")
 for i in range(5):
     call(f"Shift request number {i + 1}", "POST", "/api/v1/passenger/shift/request", P3,
          {"daysOfWeek": [1, 2, 3], "contactNumber": "+923001234567", "note": f"option {i + 1}",

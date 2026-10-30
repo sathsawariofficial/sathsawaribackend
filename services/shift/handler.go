@@ -6,6 +6,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
@@ -773,7 +774,7 @@ func CreateShiftRequestHandler(ctx *gin.Context) {
 		return
 	}
 
-	requestId, err := AddShiftRequest(ctx, sessionId, passengerId, request)
+	requestId, openURL, err := AddShiftRequest(ctx, sessionId, passengerId, request)
 	if err != nil {
 		logger.LogError(sessionId, "create shift request error: "+err.Error())
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
@@ -785,7 +786,7 @@ func CreateShiftRequestHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from CreateShiftRequestHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Created_Successfully, "Shift request"), ShiftRequestResponse{RequestId: requestId}))
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Created_Successfully, "Shift request"), ShiftRequestResponse{RequestId: requestId, OpenURL: openURL}))
 }
 
 // the calling passenger's own shift requests
@@ -1137,4 +1138,28 @@ func RateShiftTripHandler(ctx *gin.Context) {
 	logger.LogInfo("Response returned from RateShiftTripHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Added_Successfully, "Rating"), resp))
+}
+
+// GetOpenShiftHandler is what a shift's or a shift request's share link opens, served at
+// /s/:id and /sr/:id. It sends the browser on to the app, on the shift or request while
+// it is live and on the expired page after, and gives out nothing else.
+func GetOpenShiftHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetOpenShiftHandler", sessionId)
+
+	isShift := !strings.HasPrefix(ctx.Request.URL.Path, "/sr/")
+
+	id, err := OpenShift(ctx, sessionId, ctx.Param("id"), isShift)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		ctx.Redirect(http.StatusFound, constants.APP_BASE_URL+"?page=expired")
+		return
+	}
+
+	if isShift {
+		ctx.Redirect(http.StatusFound, fmt.Sprintf("%s?page=shift&shift_id=%s", constants.APP_BASE_URL, id))
+		return
+	}
+
+	ctx.Redirect(http.StatusFound, fmt.Sprintf("%s?page=shiftrequests&request_id=%s", constants.APP_BASE_URL, id))
 }

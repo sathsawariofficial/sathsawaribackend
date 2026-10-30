@@ -17,6 +17,11 @@ const (
 	APP_BASE_URL           = "https://sathsawari.com/"
 	RIDE_BASE_URL          = APP_BASE_URL + "r/"
 	RIDE_REQUEST_BASE_URL  = APP_BASE_URL + "rq/"
+	// shifts and shift requests are linked like rides, for as long as they are live. A
+	// Pick & Drop service's link is its own for as long as the owner offers the service.
+	SHIFT_BASE_URL         = APP_BASE_URL + "s/"
+	SHIFT_REQUEST_BASE_URL = APP_BASE_URL + "sr/"
+	PICKDROP_BASE_URL      = APP_BASE_URL + "p/"
 )
 
 // place alerts

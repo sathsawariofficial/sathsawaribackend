@@ -10,12 +10,13 @@ import (
 	"time"
 )
 
-func registerVehicleResp(vehicleId, otp string) utils.APIResponse {
+func registerVehicleResp(vehicleId, otp, picture string) utils.APIResponse {
 	return utils.APIResponse{
 		Code:    http.StatusOK,
 		Message: fmt.Sprintf(constants.Registered_Successfully, "Vehicle"),
 		Data: VehicleRegistrationResponse{
 			VehicleId: vehicleId,
+			Picture:   utils.MediaURL(picture),
 			OTP:       utils.ExposeOTP(otp),
 		},
 	}
@@ -73,6 +74,7 @@ func vehicleInfoResp(vehicles []postgress.Vehicle) utils.APIResponse {
 			HasAC:         val.HasAC,
 			HasHeating:    val.HasHeating,
 			Status:        val.Status,
+			Picture:       utils.MediaURL(val.Picture),
 		})
 	}
 

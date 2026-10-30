@@ -207,6 +207,13 @@ func VerifyOTP(ctx *gin.Context, sessionId string, request VerifyOTPRequest) (re
 			return
 		}
 		replyMessage = "Your password was updated successfully"
+	case constants.UPDATE_MOBILE_OPERATION:
+		err = updateMobile(ctx, sessionId, request.MobileNumber)
+		if err != nil {
+			logger.LogError(sessionId, "update mobile error: "+err.Error())
+			return
+		}
+		replyMessage = "Your mobile number was updated successfully"
 	case constants.FORGOT_PIN_OPERATION:
 		err = updateForgottonPin(ctx, sessionId, request.MobileNumber, request.Pin)
 		if err != nil {

@@ -8,13 +8,18 @@ import (
 // VehicleRegistrationRequest carries the seating details a fleet needs. They stay
 // optional so a carpool only vehicle can still be registered without them, but a
 // vehicle cannot join a group until it says how many seats it has.
+// VehicleRegistrationRequest is sent as JSON, or as a multipart form when the car's
+// picture goes with it in the field picture, which is how the app registers a car it
+// has just photographed.
 type VehicleRegistrationRequest struct {
-	VehicleNumber string `json:"vehicleNumber"`
-	VehicleInfo   string `json:"vehicleInfo"`
-	NumberOfSeats int    `json:"numberOfSeats"`
-	HasAC         bool   `json:"hasAC"`
-	HasHeating    bool   `json:"hasHeating"`
-	Pin           string `json:"pin"`
+	VehicleNumber string `json:"vehicleNumber" form:"vehicleNumber"`
+	VehicleInfo   string `json:"vehicleInfo" form:"vehicleInfo"`
+	NumberOfSeats int    `json:"numberOfSeats" form:"numberOfSeats"`
+	HasAC         bool   `json:"hasAC" form:"hasAC"`
+	HasHeating    bool   `json:"hasHeating" form:"hasHeating"`
+	Pin           string `json:"pin" form:"pin"`
+	// Picture is the stored path of the picture that came with the request
+	Picture string `json:"-" form:"-"`
 }
 
 // VehicleUpdateRequest takes the two comfort flags as pointers so that leaving them
@@ -32,7 +37,9 @@ type VehicleUpdateRequest struct {
 
 type VehicleRegistrationResponse struct {
 	VehicleId string `json:"vehicleId"`
-	OTP       string `json:"tempOTP"`
+	// Picture is the address of the picture sent with the registration, if there was one
+	Picture string `json:"picture"`
+	OTP     string `json:"tempOTP"`
 }
 
 type VehicleUpdateResponse struct {
@@ -73,6 +80,8 @@ type Vehicles struct {
 	HasAC         bool   `json:"hasAC"`
 	HasHeating    bool   `json:"hasHeating"`
 	Status        string `json:"status"`
+	// Picture is the address of the car's picture, empty when it has none
+	Picture string `json:"picture"`
 }
 
 // carries the pin in the body so it never shows up in a url or access log

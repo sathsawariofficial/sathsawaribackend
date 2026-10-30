@@ -1515,3 +1515,20 @@ func GetOwnerDashboardHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, resp)
 }
+
+// GetOpenServiceHandler is what a service's share link opens. It sends the browser on
+// to the app, on the service when the owner still offers it and on the expired page
+// when not, and gives out nothing else.
+func GetOpenServiceHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetOpenServiceHandler", sessionId)
+
+	serviceId, err := OpenService(ctx, sessionId, ctx.Param("id"))
+	if err != nil {
+		logger.LogError(sessionId, err)
+		ctx.Redirect(http.StatusFound, constants.APP_BASE_URL+"?page=expired")
+		return
+	}
+
+	ctx.Redirect(http.StatusFound, fmt.Sprintf("%s?page=pickdrop&service_id=%s", constants.APP_BASE_URL, serviceId))
+}

@@ -45,7 +45,10 @@ const (
 	NOTIFICATION_TYPE_BACKUP_SMS_TO_SERVICE = "sms_to_backup_service"
 	NOTIFICATION_TYPE_INFORMATION           = "information"
 	NOTIFICATION_TYPE_VERIFICATION          = "verification_decision"
-	NOTIFICATION_TYPE_MARKETING             = "marketing"
+	NOTIFICATION_TYPE_COMPLAINT_REPLY       = "complaint_reply"
+	// a rider with a seat is told the driver moved the ride's time or places
+	NOTIFICATION_TYPE_RIDE_UPDATED = "ride_updated"
+	NOTIFICATION_TYPE_MARKETING    = "marketing"
 	// a rider who booked a seat is told their ride is on hold when its driver stops driving
 	NOTIFICATION_TYPE_RIDE_ON_HOLD = "ride_on_hold"
 	// a driver is told when wrong codes have paused booking their ride with its code
@@ -135,7 +138,9 @@ func IsUserNotificationType(notificationType string) bool {
 		NOTIFICATION_TYPE_SHIFT_ANNOUNCEMENT,
 		NOTIFICATION_TYPE_PICKDROP_FEE,
 		NOTIFICATION_TYPE_PICKDROP_DRIVER_PAYMENT,
-		NOTIFICATION_TYPE_VERIFICATION:
+		NOTIFICATION_TYPE_VERIFICATION,
+		NOTIFICATION_TYPE_COMPLAINT_REPLY,
+		NOTIFICATION_TYPE_RIDE_UPDATED:
 		return true
 	default:
 		return false

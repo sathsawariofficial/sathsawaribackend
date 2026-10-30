@@ -725,3 +725,127 @@ func checkRideDeletionGuards(ride postgress.Ride, now time.Time) (blocked bool, 
 
 	return false, "", ""
 }
+
+// applyRideEdit works out a time, place or route change against the ride as it stands
+// and writes what it settled on into updates. It runs inside the transaction that
+// holds the ride's row, so the 30 minute window is judged on the ride as it is.
+func applyRideEdit(tx *gorm.DB, sessionId string, ride postgress.Ride, request UpdateRideRequest, updates map[string]interface{}) (changed bool, err error) {
+	if !ride.IsActive {
+		return false, errors.New(constants.Ride_Edit_Closed)
+	}
+
+	now := time.Now()
+
+	currentStart, err := time.ParseInLocation(constants.DateTimeLayout, ride.StartDatetime, constants.Business_Location)
+	if err != nil {
+		return false, fmt.Errorf(constants.Invalid_Data, "ride dates")
+	}
+
+	// until 30 minutes before it starts, then the ride is as good as under way
+	window := time.Duration(constants.Ride_Edit_Min_Minutes_Before_Start) * time.Minute
+	if !now.Add(window).Before(currentStart) {
+		return false, fmt.Errorf(constants.Ride_Edit_Too_Late, constants.Ride_Edit_Min_Minutes_Before_Start)
+	}
+
+	start := currentStart
+	end, err := time.ParseInLocation(constants.DateTimeLayout, ride.EstimatedEndDatetime, constants.Business_Location)
+	if err != nil {
+		return false, fmt.Errorf(constants.Invalid_Data, "ride dates")
+	}
+
+	timeChanged := false
+	if request.StartDatetime != nil {
+		if start, err = time.ParseInLocation(constants.DateTimeLayout, *request.StartDatetime, constants.Business_Location); err != nil {
+			return false, errors.New("invalid start date")
+		}
+		timeChanged = true
+	}
+	if request.EstimatedEndDatetime != nil {
+		if end, err = time.ParseInLocation(constants.DateTimeLayout, *request.EstimatedEndDatetime, constants.Business_Location); err != nil {
+			return false, errors.New("invalid estimated end date")
+		}
+		timeChanged = true
+	}
+
+	if timeChanged {
+		switch {
+		case start.Before(now):
+			return false, errors.New("start date cannot be in the past")
+		case end.Before(start):
+			return false, errors.New("estimated end date cannot be before start date")
+		case start.After(now.AddDate(0, 0, constants.Max_Start_Date_Gap)):
+			return false, fmt.Errorf("startDate cannot be more than %d days from now", constants.Max_Start_Date_Gap)
+		case end.After(start.AddDate(0, 0, constants.Max_End_Date_Gap)):
+			return false, fmt.Errorf("endDate cannot be more than %d hours from start date", constants.Max_End_Date_Gap*24)
+		}
+
+		// the driver and the vehicle may have taken on something else at the new time
+		if err = database.LockShiftResources(tx, []string{ride.DriverID}, []string{ride.VehicleID}, nil); err != nil {
+			return false, errors.New(constants.General_Error)
+		}
+
+		clash, clashErr := database.FindRideScheduleClash(tx, ride.DriverID, ride.VehicleID, []database.RideSlot{{Start: start, End: end}}, ride.ID)
+		if clashErr != nil {
+			logger.LogError(sessionId, clashErr)
+			return false, errors.New(constants.General_Error)
+		}
+		if clash != nil {
+			return false, errors.New(clash.RideMessage())
+		}
+
+		updates["start_datetime"] = start.Format(constants.DateTimeLayout)
+		updates["estimated_end_datetime"] = end.Format(constants.DateTimeLayout)
+	}
+
+	startLocation, endLocation := ride.StartLocation, ride.EndLocation
+	if request.StartLocation != nil {
+		startLocation = *request.StartLocation
+		updates["start_location"] = startLocation
+	}
+	if request.EndLocation != nil {
+		endLocation = *request.EndLocation
+		updates["end_location"] = endLocation
+	}
+
+	// a ride has to go somewhere, whichever of the two was changed
+	if utils.NormalizePlace(startLocation) == utils.NormalizePlace(endLocation) {
+		return false, errors.New(constants.Same_Start_End_Location)
+	}
+
+	if request.RoutePoints != nil {
+		updates["route_points"] = pq.StringArray(*request.RoutePoints)
+	}
+	if request.RouteDetails != nil {
+		updates["route_details"] = *request.RouteDetails
+	}
+
+	return true, nil
+}
+
+// notifyRideChanged tells every rider with an account who holds a seat that the ride
+// moved, once the change has committed. A rider who booked by number alone has no app
+// to be told on.
+func notifyRideChanged(ctx *gin.Context, sessionId, rideId string, updates map[string]interface{}, ride postgress.Ride) {
+	riders, err := database.RideRiders(database.DatabaseConn.Postgres.WithContext(ctx), rideId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	start, from, to := ride.StartDatetime, ride.StartLocation, ride.EndLocation
+	if value, ok := updates["start_datetime"].(string); ok {
+		start = value
+	}
+	if value, ok := updates["start_location"].(string); ok {
+		from = value
+	}
+	if value, ok := updates["end_location"].(string); ok {
+		to = value
+	}
+
+	message := fmt.Sprintf("Your ride from %s to %s now starts %s", from, to, utils.DisplayDateTime(start))
+	for _, rider := range riders {
+		utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_UPDATED, rider, constants.Role_Passenger,
+			"Your ride was changed", message, map[string]string{"rideId": rideId})
+	}
+}

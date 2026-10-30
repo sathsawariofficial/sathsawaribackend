@@ -1,6 +1,7 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
@@ -331,4 +332,168 @@ func ForgotPasswordHandler(ctx *gin.Context) {
 	logger.LogInfo("Response returned from ForgotPasswordHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, otpResponse(constants.SENT_OTP_Successfully, otp))
+}
+
+////////////////////////////// COMPLAINTS //////////////////////////////
+
+func complaintReject(ctx *gin.Context, sessionId string, status int, err error) {
+	logger.LogError(sessionId, err)
+	ctx.JSON(status, utils.APIResponse{Code: status, Message: err.Error()})
+}
+
+func CreateComplaintHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request CreateComplaintRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.General_Error))
+		return
+	}
+
+	if err := ValidateComplaint(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	complaintId, err := CreateComplaint(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Created_Successfully, "Complaint"),
+		Data: map[string]string{"id": complaintId}})
+}
+
+func GetMyComplaintsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	page, _ := utils.GetPageNumber(ctx)
+	complaints, totalRows, err := GetMyComplaints(ctx, sessionId, ctx.GetString(constants.User_KEY), page)
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusInternalServerError, fmt.Errorf(constants.Unable_To_Do_Job, "list complaints"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, complaintsResp(complaints, totalRows))
+}
+
+func GetMyComplaintHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	complaintId := ctx.Query(constants.Complaint_Key)
+	if err := utils.ValidateId(complaintId); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	complaint, thread, err := GetMyComplaint(ctx, sessionId, ctx.GetString(constants.User_KEY), complaintId)
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusNotFound, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, complaintDetailResp(complaint, thread))
+}
+
+func ComplaintFollowUpHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	complaintId := ctx.Query(constants.Complaint_Key)
+	var request ComplaintFollowUpRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.General_Error))
+		return
+	}
+
+	if err := ValidateComplaintFollowUp(complaintId, &request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := AddComplaintFollowUp(ctx, sessionId, ctx.GetString(constants.User_KEY), complaintId, request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Created_Successfully, "Message")))
+}
+
+////////////////////////////// PROFILE EDITS //////////////////////////////
+
+func UpdateProfileHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request UpdateProfileRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.General_Error))
+		return
+	}
+
+	if err := ValidateProfileUpdate(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	info, err := UpdateProfile(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, profileResponse(fmt.Sprintf(constants.Updated_Successfully, "Profile"), info))
+}
+
+func ChangeMobileHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	var request ChangeMobileRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.General_Error))
+		return
+	}
+
+	if err := ValidateChangeMobile(&request); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	otp, err := ChangeMobile(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		complaintReject(ctx, sessionId, utils.ErrorStatus(err, http.StatusBadRequest), err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, otpResponse(constants.SENT_OTP_Successfully, otp))
+}
+
+// UploadProfilePictureHandler takes the picture as a multipart form, in the field picture
+func UploadProfilePictureHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	header, err := ctx.FormFile("picture")
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, errors.New(constants.Image_Required))
+		return
+	}
+
+	picture, err := SetProfilePicture(ctx, sessionId, ctx.GetString(constants.User_KEY), header)
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Updated_Successfully, "Profile picture"),
+		Data: PictureResponse{ProfilePicture: picture}})
+}
+
+func RemoveProfilePictureHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	if err := RemoveProfilePicture(ctx, sessionId, ctx.GetString(constants.User_KEY)); err != nil {
+		complaintReject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Profile picture")))
 }

@@ -441,3 +441,134 @@ func setSession(encryptedUserId, token string) error {
 func deleteSession(encryptedUserId string) error {
 	return redis.DeleteRedisValue(database.DatabaseConn.RedisConn, encryptedUserId)
 }
+
+////////////////////////////// COMPLAINTS //////////////////////////////
+
+func createComplaint(orgCtx *gin.Context, userId, role string, request CreateComplaintRequest) (complaintId string, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	if role != constants.Role_Driver {
+		role = constants.Role_Passenger
+	}
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var waiting int64
+		if err := tx.Model(&postgress.Complaint{}).
+			Where("user_id = ? AND status <> ?", userId, constants.Complaint_Status_Done).Count(&waiting).Error; err != nil {
+			return err
+		}
+		if waiting >= constants.Max_Open_Complaints {
+			return fmt.Errorf(constants.Complaint_Too_Many_Open, constants.Max_Open_Complaints)
+		}
+
+		complaintId = database.GenerateUUID()
+
+		return tx.Create(&postgress.Complaint{
+			ID:       complaintId,
+			UserID:   userId,
+			Role:     role,
+			Category: request.Category,
+			Subject:  request.Subject,
+			Message:  request.Message,
+			RideID:   request.RideId,
+			Status:   constants.Complaint_Status_Open,
+		}).Error
+	})
+
+	return
+}
+
+func getMyComplaints(orgCtx *gin.Context, userId string, page int) (complaints []postgress.Complaint, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := configuration.ConfigurationData.PageSize
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.Complaint{}).Where("user_id = ?", userId)
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.Order("created_at desc, id").Limit(pageSize).Offset((page - 1) * pageSize).Find(&complaints).Error
+
+	return
+}
+
+// getMyComplaint reads a complaint only when it is the user's own, with the thread
+// minus the internal notes
+func getMyComplaint(orgCtx *gin.Context, userId, complaintId string) (complaint postgress.Complaint, thread []postgress.ComplaintMessage, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if err = db.Where("id = ? AND user_id = ?", complaintId, userId).Take(&complaint).Error; err != nil {
+		return
+	}
+
+	err = db.Where("complaint_id = ? AND kind <> ?", complaintId, constants.Complaint_Msg_Note).
+		Order("created_at, id").Find(&thread).Error
+
+	return
+}
+
+// addComplaintFollowUp adds the user's own message, and reopens a resolved complaint
+// since they are saying it is not
+func addComplaintFollowUp(orgCtx *gin.Context, userId, complaintId, body string) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&postgress.ComplaintMessage{
+			ID:          database.GenerateUUID(),
+			ComplaintID: complaintId,
+			Kind:        constants.Complaint_Msg_User,
+			AuthorID:    userId,
+			Body:        body,
+		}).Error; err != nil {
+			return err
+		}
+
+		return tx.Model(&postgress.Complaint{}).Where("id = ? AND status = ?", complaintId, constants.Complaint_Status_Done).
+			Updates(map[string]any{"status": constants.Complaint_Status_Open, "resolved_at": nil}).Error
+	})
+}
+
+////////////////////////////// PROFILE EDITS //////////////////////////////
+
+func updateProfile(orgCtx *gin.Context, userId string, request UpdateProfileRequest) error {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	changes := map[string]any{"update_by": userId}
+	if request.Name != nil {
+		changes["name"] = *request.Name
+	}
+	if request.Gender != nil {
+		changes["gender"] = request.Gender.String()
+	}
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.User{}).Where("id = ?", userId).Updates(changes).Error
+}
+
+// swapProfilePicture points the account at a new picture, or at none, and returns the
+// one it had so the caller can delete the file once the row has changed.
+func swapProfilePicture(orgCtx *gin.Context, userId, path string) (old string, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user postgress.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userId).Take(&user).Error; err != nil {
+			return err
+		}
+
+		old = user.ProfilePicture
+
+		return tx.Model(&postgress.User{}).Where("id = ?", userId).
+			Updates(map[string]any{"profile_picture": path, "update_by": userId}).Error
+	})
+
+	return
+}

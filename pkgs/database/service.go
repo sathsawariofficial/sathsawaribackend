@@ -2,11 +2,13 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/logger"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +41,7 @@ func UserAccountQuery(db *gorm.DB, role string) *gorm.DB {
 			COALESCE(driver_profiles.number_of_votes, '') AS number_of_votes,
 			COALESCE(driver_profiles.verified, false) AS verified,
 			COALESCE(admin_profiles.username, '') AS username,
+			COALESCE(admin_profiles.admin_role, '') AS admin_role,
 			users.created_at AS created_at,
 			users.account_type AS account_type,
 			COALESCE(users.parent_id, '') AS parent_id`).
@@ -398,7 +401,8 @@ func GetAnnouncements(orgCtx *gin.Context, page int) (announcements []postgress.
 	defer cancel()
 
 	baseQuery := DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.AnnouncementRequests{})
+		Model(&postgress.AnnouncementRequests{}).
+		Where("scheduled_at IS NULL OR scheduled_at <= ?", time.Now())
 
 	// Count total rows BEFORE applying limit/offset
 	err = baseQuery.Count(&totalRows).Error
@@ -2471,6 +2475,103 @@ func DecideVerificationRequest(orgCtx context.Context, adminId, requestId, actio
 
 		return syncRoleVerified(tx, request.UserID, request.Role)
 	})
+
+	return
+}
+
+////////////////////////////// ADMIN CONSOLE //////////////////////////////
+
+// GetAdminRole reads the console role an admin holds, empty when they have none.
+func GetAdminRole(orgCtx context.Context, userId string) (role string, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	var profile postgress.AdminProfile
+	err = DatabaseConn.Postgres.WithContext(ctx).Where("user_id = ?", userId).Take(&profile).Error
+	role = profile.AdminRole
+
+	return
+}
+
+// RecordAudit writes one line of the audit trail. It never fails the action it
+// describes, the trail losing a line is logged and nothing more.
+func RecordAudit(orgCtx context.Context, adminId, action, targetType, targetId, detail, ip string) {
+	if len(detail) > constants.Audit_Detail_Max_Length {
+		detail = detail[:constants.Audit_Detail_Max_Length]
+	}
+
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err := DatabaseConn.Postgres.WithContext(ctx).Create(&postgress.AuditLog{
+		ID:         GenerateUUID(),
+		AdminID:    adminId,
+		Action:     action,
+		TargetType: targetType,
+		TargetID:   targetId,
+		Detail:     detail,
+		IP:         ip,
+	}).Error
+	if err != nil {
+		logger.LogError("audit", err)
+	}
+}
+
+// GetAppSettings is every setting with its value, the default where nobody set one.
+func GetAppSettings(orgCtx context.Context) (values map[string]any, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	var rows []postgress.AppSetting
+	if err = DatabaseConn.Postgres.WithContext(ctx).Find(&rows).Error; err != nil {
+		return
+	}
+
+	values = make(map[string]any, len(constants.Settings))
+	for _, def := range constants.Settings {
+		values[def.Key] = def.Default
+	}
+
+	for _, row := range rows {
+		var value any
+		if _, known := values[row.Key]; known && json.Unmarshal([]byte(row.Value), &value) == nil {
+			values[row.Key] = value
+		}
+	}
+
+	return
+}
+
+////////////////////////////// PROFILE, PICTURES, RIDE EDITS //////////////////////////////
+
+// SetUserMobile moves an account to a new number. The number is unique, so a number
+// somebody took in the meantime is refused here whatever was checked before.
+func SetUserMobile(orgCtx context.Context, userId, mobile string) error {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := DatabaseConn.Postgres.WithContext(ctx).Model(&postgress.User{}).Where("id = ?", userId).
+		Updates(map[string]any{"mobile": mobile, "updated_at": time.Now()})
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
+}
+
+// RideRiders are the accounts holding a seat on a ride, found by the number they
+// booked with. A rider who booked by number alone has no account and no app to tell.
+func RideRiders(tx *gorm.DB, rideId string) (userIds []string, err error) {
+	err = tx.Table("ride_bookings").
+		Distinct("riders.id").
+		Joins("JOIN users AS riders ON riders.mobile = ride_bookings.mobile_number").
+		Where("ride_bookings.ride_id = ?", rideId).
+		Where("riders.status = ?", constants.Status_Active).
+		Pluck("riders.id", &userIds).Error
 
 	return
 }

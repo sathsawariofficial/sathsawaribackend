@@ -10,6 +10,7 @@ import (
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/middleware"
 	"rideshare/pkgs/monitoring"
+	"rideshare/pkgs/utils"
 	"rideshare/services/admin"
 	"rideshare/services/driver"
 	general "rideshare/services/general/rest"
@@ -57,8 +58,20 @@ func main() {
 	router.GET("/", general_rest.GetHomePage)
 	router.GET("/terms", general_rest.GetTermsAndConditions)
 	router.GET("/privacy-policy", general_rest.GetPrivacyPolicy)
+	// uploaded pictures. The names are random and the files never change, so they are
+	// cached for good and a listing of the folder is never offered.
+	media := router.Group("/media")
+	media.Use(func(ctx *gin.Context) {
+		ctx.Header("Cache-Control", "public, max-age=31536000, immutable")
+		ctx.Header("X-Content-Type-Options", "nosniff")
+	})
+	media.StaticFS("/", gin.Dir(utils.MediaDir(), false))
+
 	router.GET("/r/:id", ride.GetOpenRideHandler)
 	router.GET("/rq/:id", ride.GetOpenRideHandler)
+	router.GET("/s/:id", shift.GetOpenShiftHandler)
+	router.GET("/sr/:id", shift.GetOpenShiftHandler)
+	router.GET("/p/:id", pickdrop.GetOpenServiceHandler)
 
 	v1 := router.Group(constants.Api_Prefix)
 	{
@@ -70,6 +83,7 @@ func main() {
 			public.GET("/account/delete", general_rest.GetDeletePage)
 			public.POST("/approach", general.CreateApprochHandler)
 			public.GET("/announcements", general_rest.GetAnnouncementsHandler)
+			public.GET("/app/config", general_rest.GetAppConfigHandler)
 
 			// TODO: this is a temp open api it will be moved to admin later
 			public.POST("/sms/partner", general_rest.SaveSMSFCMHandler)
@@ -133,38 +147,73 @@ func main() {
 			adminProtected := protected.Group("/admin")
 			adminProtected.Use(middleware.RequireRole(constants.Role_Admin))
 			{
-				adminProtected.GET("/rides", admin.GetRidesHandler)
-				adminProtected.GET("/vehicles", admin.GetVehiclesHandler)
-				adminProtected.GET("/drivers", admin.GetDriverDetailsHandler)
-				adminProtected.DELETE("/driver", admin.DeleteDriverHandler)
-				adminProtected.POST("/broadcast", admin.AdminBroadcastHandler)
-				adminProtected.GET("/approch", admin.GetApprochRequestsHandler)
-				adminProtected.POST("/announcement", admin.AnnouncementHandler)
+				perm := middleware.RequirePermission
+
+				// who the signed in admin is and what they may do, and their own password
+				adminProtected.GET("/me", admin.GetAdminMeHandler)
+				adminProtected.POST("/password", admin.ChangeOwnPasswordHandler)
+
+				// each route below names the permission it needs, and the admin's role
+				// either has it or does not
+				adminProtected.GET("/rides", perm(constants.Perm_Rides_View), admin.GetRidesHandler)
+				adminProtected.GET("/vehicles", perm(constants.Perm_Rides_View), admin.GetVehiclesHandler)
+				adminProtected.GET("/drivers", perm(constants.Perm_Users_View), admin.GetDriverDetailsHandler)
+				adminProtected.DELETE("/driver", perm(constants.Perm_Users_Manage), admin.DeleteDriverHandler)
+				adminProtected.POST("/broadcast", perm(constants.Perm_Broadcast_Send), admin.AdminBroadcastHandler)
+				adminProtected.GET("/approch", perm(constants.Perm_Complaints_View), admin.GetApprochRequestsHandler)
+				adminProtected.POST("/announcement", perm(constants.Perm_Broadcast_Send), admin.AnnouncementHandler)
+
+				// what was sent before, and taking a message back or changing it
+				adminProtected.GET("/broadcasts", perm(constants.Perm_Broadcast_View), admin.GetBroadcastHistoryHandler)
+				adminProtected.PATCH("/announcement", perm(constants.Perm_Broadcast_Send), admin.UpdateAnnouncementHandler)
+				adminProtected.DELETE("/announcement", perm(constants.Perm_Broadcast_Send), admin.DeleteAnnouncementHandler)
+				adminProtected.DELETE("/broadcast", perm(constants.Perm_Broadcast_Send), admin.DeleteBroadcastHandler)
 
 				// the whole platform at a glance
-				adminProtected.GET("/overview", admin.GetOverviewHandler)
+				adminProtected.GET("/overview", perm(constants.Perm_Overview_View), admin.GetOverviewHandler)
 
 				// moderation: switch an account off rather than destroying it
-				adminProtected.PATCH("/driver/status", admin.UpdateDriverStatusHandler)
+				adminProtected.PATCH("/driver/status", perm(constants.Perm_Users_Manage), admin.UpdateDriverStatusHandler)
 
 				// the verified badge: requests waiting, and approving, rejecting or
 				// revoking one
-				adminProtected.GET("/verifications", admin.GetVerificationsHandler)
-				adminProtected.PATCH("/verification", admin.DecideVerificationHandler)
+				adminProtected.GET("/verifications", perm(constants.Perm_Verifications), admin.GetVerificationsHandler)
+				adminProtected.PATCH("/verification", perm(constants.Perm_Verifications), admin.DecideVerificationHandler)
 
 				// passenger accounts
-				adminProtected.GET("/passengers", admin.GetPassengersHandler)
-				adminProtected.GET("/passenger", admin.GetPassengerProfileHandler)
-				adminProtected.PATCH("/passenger/status", admin.UpdatePassengerStatusHandler)
-				adminProtected.DELETE("/passenger", admin.DeletePassengerHandler)
+				adminProtected.GET("/passengers", perm(constants.Perm_Users_View), admin.GetPassengersHandler)
+				adminProtected.GET("/passenger", perm(constants.Perm_Users_View), admin.GetPassengerProfileHandler)
+				adminProtected.PATCH("/passenger/status", perm(constants.Perm_Users_Manage), admin.UpdatePassengerStatusHandler)
+				adminProtected.DELETE("/passenger", perm(constants.Perm_Users_Manage), admin.DeletePassengerHandler)
 
 				// Pick & Drop is still run by each service's own owner, the admin
 				// console only ever looks
-				adminProtected.GET("/pickdrop/services", admin.GetPickDropServicesHandler)
-				adminProtected.GET("/pickdrop/service", admin.GetPickDropServiceDetailHandler)
-				adminProtected.GET("/pickdrop/advertisements", admin.GetAdvertisementsHandler)
-				adminProtected.GET("/shifts", admin.GetShiftsHandler)
-				adminProtected.GET("/shift/requests", admin.GetShiftRequestsHandler)
+				adminProtected.GET("/pickdrop/services", perm(constants.Perm_Users_View), admin.GetPickDropServicesHandler)
+				adminProtected.GET("/pickdrop/service", perm(constants.Perm_Users_View), admin.GetPickDropServiceDetailHandler)
+				adminProtected.GET("/pickdrop/advertisements", perm(constants.Perm_Users_View), admin.GetAdvertisementsHandler)
+				adminProtected.GET("/shifts", perm(constants.Perm_Rides_View), admin.GetShiftsHandler)
+				adminProtected.GET("/shift/requests", perm(constants.Perm_Rides_View), admin.GetShiftRequestsHandler)
+
+				// admin accounts and the roles they hold
+				adminProtected.GET("/admins", perm(constants.Perm_Admins_Manage), admin.GetAdminsHandler)
+				adminProtected.POST("/admin", perm(constants.Perm_Admins_Manage), admin.CreateAdminHandler)
+				adminProtected.PATCH("/admin", perm(constants.Perm_Admins_Manage), admin.UpdateAdminHandler)
+				adminProtected.DELETE("/admin", perm(constants.Perm_Admins_Manage), admin.DeleteAdminHandler)
+				adminProtected.POST("/password/reset", perm(constants.Perm_Admins_Manage), admin.ResetAdminPasswordHandler)
+
+				// who did what, and when
+				adminProtected.GET("/audit", perm(constants.Perm_Audit_View), admin.GetAuditLogHandler)
+
+				// complaints from drivers and passengers: assign, note, reply, resolve
+				adminProtected.GET("/complaints", perm(constants.Perm_Complaints_View), admin.GetComplaintsHandler)
+				adminProtected.GET("/complaint", perm(constants.Perm_Complaints_View), admin.GetComplaintDetailHandler)
+				adminProtected.PATCH("/complaint", perm(constants.Perm_Complaints_Manage), admin.UpdateComplaintHandler)
+				adminProtected.POST("/complaint/note", perm(constants.Perm_Complaints_Manage), admin.ComplaintNoteHandler)
+				adminProtected.POST("/complaint/reply", perm(constants.Perm_Complaints_Manage), admin.ComplaintReplyHandler)
+
+				// pricing, commission, otp rules, app versions and maintenance mode
+				adminProtected.GET("/settings", perm(constants.Perm_Settings_View), admin.GetSettingsHandler)
+				adminProtected.PUT("/settings", perm(constants.Perm_Settings_Manage), admin.UpdateSettingsHandler)
 			}
 
 			// what somebody can only do while they are driving. Everything about the
@@ -216,6 +265,7 @@ func main() {
 				vehicleProtected.GET("/", driver.GetVehicleHandler)
 				vehicleProtected.PATCH("/update", driver.UpdateVehicleHandler)
 				vehicleProtected.POST("/register", driver.RegisterVehicleHandler)
+				vehicleProtected.POST("/picture", driver.UploadVehiclePictureHandler)
 			}
 
 			rideProtected := protected.Group("/ride")
@@ -383,6 +433,19 @@ func main() {
 
 				// picking up another role, and switching one off without giving it up
 				userProtected.GET("/roles", user.GetRolesHandler)
+
+				// their own basic info, their picture, and moving to a new number, which
+				// is confirmed through POST /otp/verify with operation UPDATE_MOBILE
+				userProtected.PATCH("/info", user.UpdateProfileHandler)
+				userProtected.POST("/picture", user.UploadProfilePictureHandler)
+				userProtected.DELETE("/picture", user.RemoveProfilePictureHandler)
+				userProtected.POST("/mobile", user.ChangeMobileHandler)
+
+				// what a driver or passenger tells the platform, and what comes back
+				userProtected.POST("/complaint", user.CreateComplaintHandler)
+				userProtected.GET("/complaints", user.GetMyComplaintsHandler)
+				userProtected.GET("/complaint", user.GetMyComplaintHandler)
+				userProtected.POST("/complaint/message", user.ComplaintFollowUpHandler)
 				userProtected.POST("/role", user.AddRoleHandler)
 				userProtected.PATCH("/role/status", user.UpdateRoleStatusHandler)
 			}

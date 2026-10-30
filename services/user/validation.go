@@ -126,3 +126,104 @@ func ValidateUserId(userId string) error {
 
 	return nil
 }
+
+func ValidateComplaint(request *CreateComplaintRequest) error {
+	request.Subject = utils.CleanName(request.Subject)
+	request.Message = strings.TrimSpace(request.Message)
+
+	var errMessage string
+	if utils.IsStringEmptyWithKey(request.Subject, "Subject", &errMessage) ||
+		utils.IsStringEmptyWithKey(request.Message, "Message", &errMessage) {
+		return fmt.Errorf(constants.Missing_Data, errMessage)
+	}
+
+	if !constants.NewComplaintCategory(request.Category) {
+		return fmt.Errorf(constants.Invalid_Data, "category")
+	}
+
+	if utf8.RuneCountInString(request.Subject) > constants.Complaint_Subject_Max ||
+		utf8.RuneCountInString(request.Message) > constants.Complaint_Message_Max {
+		return fmt.Errorf("the subject can be %d characters and the message %d", constants.Complaint_Subject_Max, constants.Complaint_Message_Max)
+	}
+
+	if request.RideId != "" {
+		if err := utils.ValidateId(request.RideId); err != nil {
+			return err
+		}
+	}
+
+	if err := utils.RefuseMarkup("Subject", request.Subject); err != nil {
+		return err
+	}
+
+	return utils.RefuseMarkup("Message", request.Message)
+}
+
+func ValidateComplaintFollowUp(complaintId string, request *ComplaintFollowUpRequest) error {
+	if err := utils.ValidateId(complaintId); err != nil {
+		return err
+	}
+
+	request.Body = strings.TrimSpace(request.Body)
+	if request.Body == "" {
+		return fmt.Errorf(constants.Missing_Data, "Message")
+	}
+
+	if utf8.RuneCountInString(request.Body) > constants.Complaint_Message_Max {
+		return fmt.Errorf("the message can be %d characters", constants.Complaint_Message_Max)
+	}
+
+	return utils.RefuseMarkup("Message", request.Body)
+}
+
+////////////////////////////// PROFILE EDITS //////////////////////////////
+
+func ValidateProfileUpdate(request *UpdateProfileRequest) error {
+	if request.Name == nil && request.Gender == nil {
+		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.Name != nil {
+		name := utils.CleanName(*request.Name)
+		request.Name = &name
+
+		if utils.IsStringEmpty(name) {
+			return fmt.Errorf(constants.Missing_Data, "Name")
+		}
+
+		nameLen := utf8.RuneCountInString(name)
+		if !(nameLen >= constants.Name_Min_Len && nameLen <= constants.Name_Max_Len) {
+			return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
+		}
+
+		if err := utils.RefuseMarkup("Name", name); err != nil {
+			return err
+		}
+	}
+
+	if request.Gender != nil && !request.Gender.IsValid() {
+		return fmt.Errorf(constants.Invalid_Data, "gender")
+	}
+
+	return nil
+}
+
+func ValidateChangeMobile(request *ChangeMobileRequest) error {
+	request.NewMobileNumber = utils.HandleMobileNumberInQuery(request.NewMobileNumber)
+
+	var errMessage string
+	if utils.IsStringEmptyWithKey(request.NewMobileNumber, "New mobile number", &errMessage) ||
+		utils.IsStringEmptyWithKey(request.Password, "Password", &errMessage) {
+		return fmt.Errorf(constants.Missing_Data, errMessage)
+	}
+
+	if err := utils.IsValidMobileNumber(request.NewMobileNumber); err != nil {
+		return err
+	}
+
+	if !strings.HasPrefix(request.NewMobileNumber, constants.Registration_Dial_Code) {
+		return errors.New(constants.Not_Pakistani_Number)
+	}
+
+	return nil
+}

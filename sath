@@ -281,6 +281,49 @@ VERIFICATION — the verified badge, built to grow into kyc:
   The driver is pushed verification_decision, which must stay in
   constants.IsUserNotificationType or the push is silently dropped.
 
+SHARE LINKS — anything a user can pass on has a link, and the API hands it out as openUrl:
+- Rides (/r/), ride requests (/rq/), shifts (/s/) and shift requests (/sr/) are
+  TEMPORARY: the code is utils.GenerateShortCode(id), redis only remembers which id it
+  stands for, and it stops opening once the thing is over. Shift codes are keyed
+  "<URL type>:<code>" (shift.shareKey) so one kind of link opened at another's address
+  can never delete it. Opening re-checks the database (shift.resolveShareLink) and
+  cleans a dead code up, so a shift retired by the clock or a request that went with
+  its account needs no hook of its own.
+- A Pick & Drop service (/p/) is PERSISTENT: pick_drop_services.share_code, set when
+  the service is made, backfilled at startup for older ones, never changed, never
+  removed. It opens the service while status is active and goes to ?page=expired while
+  the owner has it disabled. Never put it in redis, a wiped cache must not break it.
+- A link handler only redirects to the app (?page=...&..._id=) and gives out nothing
+  else. A new kind of link: a base URL in constants, a LIKE_TYPE_ in consts.go, a case in
+  utils.CreateOpenRideLink, a route in main.go beside /r/, and openUrl on the DTOs.
+
+ADMIN CONSOLE (roles, audit, complaints, settings):
+- An admin holds ONE fixed role (admin_profiles.admin_role: super_admin, operations,
+  support, finance), kept in constants.adminRolePermissions. Routes name a permission
+  with middleware.RequirePermission(constants.Perm_...) after RequireRole(admin); the
+  role is read from the database on every request, so a change applies at once. A new
+  admin route always gets a permission, never only RequireRole.
+- Every admin action that changes something writes an audit line after it succeeds:
+  auditAdmin(ctx, "thing.verb", targetType, targetId, detail) in the handler. A new
+  admin action without one is incomplete. The trail only ever grows.
+- Nobody changes their own admin role or status, or deletes themselves. Changing a
+  role, suspending, deleting or resetting a password ends that admin's session.
+- Complaint internal notes (kind note) must never reach a user endpoint. Settings are
+  declared in constants.Settings (kind, limits, default) and validated against it; the
+  apps only ever read /app/config, never pricing. tools/admin_console_test.py records
+  labelled calls ("Console · ...") the Postman folder 15 is built from.
+
+PICTURES (profile and vehicle):
+- Never accept an upload any other way than utils.SaveImage: it judges the bytes (JPEG,
+  PNG, WebP, 5 MB, 8000 px), names the file itself and returns the stored path. Store
+  only that path, hand out utils.MediaURL(path), never build an address by hand.
+- Whoever swaps a picture deletes the old file AFTER the row changed, and deletes the new
+  file if the row never pointed at it (utils.DeleteImage). A refused request leaves
+  nothing behind in the media folder. The folder (general.media_path) must be a volume.
+- A mobile number changes only through POST /user/mobile (password) then POST /otp/verify
+  with UPDATE_MOBILE on the NEW number, never through PATCH /user/info. A ride's time
+  and places change only until Ride_Edit_Min_Minutes_Before_Start before it starts.
+
 PERFORMANCE:
 - No N+1 queries. One joined query or one IN (...) query, never one per item.
 - Bulk endpoints use bulk inserts and grouped updates.
@@ -428,7 +471,7 @@ cmd_identity() {
   local suffix; suffix="$(date +%H%M)"
   local failed=0
 
-  for suite in identity integrity clash alerts trips verification; do
+  for suite in identity integrity clash alerts trips verification share admin_console profile; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \

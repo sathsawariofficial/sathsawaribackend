@@ -39,8 +39,11 @@ type SMS struct {
 }
 
 type General struct {
-	DocsPath string  `json:"docs_path"`
-	Tickers  Tickers `json:"tickers"`
+	DocsPath string `json:"docs_path"`
+	// MediaPath is the folder uploaded pictures are kept in, ./media when empty. It has
+	// to be a volume that outlives the process.
+	MediaPath string  `json:"media_path"`
+	Tickers   Tickers `json:"tickers"`
 }
 
 type Tickers struct {

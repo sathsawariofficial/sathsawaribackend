@@ -30,6 +30,7 @@ type CreateShiftRequest struct {
 type CreateShiftResponse struct {
 	ShiftId string   `json:"shiftId"`
 	Seats   SeatInfo `json:"seats"`
+	OpenURL string   `json:"openUrl"`
 }
 
 // UpdateShiftRequest edits a shift. Every field but the shift is optional and a
@@ -102,17 +103,19 @@ type ShiftSummary struct {
 	VehicleInfo     string `json:"vehicleInfo"`
 	// the driver who brought the vehicle, a member who joined with vehicles only is
 	// never the driver of their own vehicle's shift
-	VehicleOwnerId   string    `json:"vehicleOwnerId"`
-	VehicleOwnerName string    `json:"vehicleOwnerName"`
-	DaysOfWeek       []int     `json:"daysOfWeek"`
-	StartDate        string    `json:"startDate"`
-	EndDate          string    `json:"endDate"`
-	StartTime        string    `json:"startTime"`
-	EndTime          string    `json:"endTime"`
-	Seats            SeatInfo  `json:"seats"`
-	Status           string    `json:"status"`
-	NextOccurrence   string    `json:"nextOccurrence"`
-	CreatedAt        time.Time `json:"createdAt"`
+	VehicleOwnerId   string   `json:"vehicleOwnerId"`
+	VehicleOwnerName string   `json:"vehicleOwnerName"`
+	DaysOfWeek       []int    `json:"daysOfWeek"`
+	StartDate        string   `json:"startDate"`
+	EndDate          string   `json:"endDate"`
+	StartTime        string   `json:"startTime"`
+	EndTime          string   `json:"endTime"`
+	Seats            SeatInfo `json:"seats"`
+	Status           string   `json:"status"`
+	NextOccurrence   string   `json:"nextOccurrence"`
+	// the shift's share link, given while the shift is active
+	OpenURL   string    `json:"openUrl,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // ShiftDetailResponse is a shift with its route, its passengers and its newest
@@ -331,6 +334,7 @@ type ShiftRequestInput struct {
 
 type ShiftRequestResponse struct {
 	RequestId string `json:"requestId"`
+	OpenURL   string `json:"openUrl"`
 }
 
 type ShiftRequestItem struct {
@@ -344,6 +348,7 @@ type ShiftRequestItem struct {
 	StartTime     string                `json:"startTime"`
 	EndTime       string                `json:"endTime"`
 	Locations     []utils.RouteLocation `json:"locations"`
+	OpenURL       string                `json:"openUrl"`
 	CreatedAt     time.Time             `json:"createdAt"`
 }
 

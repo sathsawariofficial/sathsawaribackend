@@ -295,6 +295,16 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 		updates["is_active"] = true
 	}
 
+	edited := false
+	if request.EditsRide() {
+		var err error
+		if edited, err = applyRideEdit(tx, sessionId, ride, request, updates); err != nil {
+			tx.Rollback()
+			logger.LogError(sessionId, err)
+			return err
+		}
+	}
+
 	if request.NumberOfSeats > 0 {
 		// a ride cannot drop below the seats already booked on it
 		if request.NumberOfSeats < ride.SeatsTaken {
@@ -334,6 +344,10 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 	if err := tx.Commit().Error; err != nil {
 		logger.LogError(sessionId, err)
 		return errors.New(constants.Unknown_Error)
+	}
+
+	if edited && ride.SeatsTaken > 0 {
+		notifyRideChanged(orgCtx, sessionId, ride.ID, updates, ride)
 	}
 
 	logger.LogInfo("Response returned from UpdateRide", sessionId)

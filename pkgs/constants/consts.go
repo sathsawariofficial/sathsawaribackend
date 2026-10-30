@@ -38,6 +38,7 @@ const (
 	General_Error           = "Error occured please, try again later"
 	Unknown_Error           = "Unknown error"
 	Operation_Not_Permitted = "Operation is not permitted"
+	Permission_Denied       = "Your admin role is not allowed to do this"
 	Unverified_Driver       = "Unverified driver"
 	Perform_this_operation  = "Perform this operation"
 	General_Unknown         = "Unknown %s"
@@ -60,6 +61,14 @@ const (
 	Ride_Clash                = "%s already has a ride from %s to %s"
 	Ride_Series_Overlap       = "The rides of this series would overlap each other on %s, each ride has to end before the next one starts"
 	Ride_Has_Ended            = "This ride has already ended and cannot be made active again"
+	Ride_Edit_Too_Late        = "A ride can only be changed until %d minutes before it starts"
+	Ride_Edit_Closed          = "A closed ride cannot be changed"
+	Image_Required            = "A picture is required"
+	Image_Too_Large           = "The picture can be at most %d MB"
+	Image_Invalid             = "The picture must be a JPEG, PNG or WebP image"
+	Mobile_Same_As_Current    = "That is already your mobile number"
+	Mobile_Change_Sub_Account = "A sub account uses its parent's mobile number"
+	Mobile_Change_Expired     = "This mobile number change has expired, ask for a new code"
 	Rides_Have_Bookings       = "%s %d upcoming ride(s) with seats booked, unbook those riders or let the rides finish first"
 	Ride_Template_Not_Found   = "Ride template not found"
 	Ride_Not_Bookable         = "This ride cannot be booked, it is full, no longer available or the code is wrong"
@@ -171,6 +180,8 @@ const (
 	Encrypted_User_KEY = "encrypted_user_id"
 	Roles_KEY          = "roles"
 	Acting_Role_KEY    = "acting_role"
+	// Admin_Role_KEY is the console role of the admin making the request
+	Admin_Role_KEY = "admin_role"
 	// Parent_User_KEY is the signed in parent while they act as one of their sub
 	// accounts, in which case User_KEY holds the sub account
 	Parent_User_KEY        = "parent_user_id"
@@ -203,6 +214,11 @@ const (
 	Exclude_Shift_Key      = "exclude_shift_id"
 	Driver_Key             = "driver_id"
 	Passenger_Key          = "passenger_id"
+	Admin_Key              = "admin_id"
+	Vehicle_Key            = "vehicle_id"
+	Complaint_Key          = "complaint_id"
+	Announcement_Key       = "announcement_id"
+	Broadcast_Key          = "broadcast_id"
 	Month_Key              = "month"
 	Payment_Key            = "payment_id"
 )
@@ -437,6 +453,11 @@ const (
 	Max_Monthly_Frequency     = 3
 
 	Ride_Cancel_Min_Hours_Before_Start = 2
+	// a driver may change a ride's time or places until this long before it starts
+	Ride_Edit_Min_Minutes_Before_Start = 30
+	// largest picture accepted, in megabytes, and the longest side in pixels
+	Image_Max_MB     = 5
+	Image_Max_Pixels = 8000
 
 	// pick & drop and shift limits
 	Service_Name_Min_Len            = 3
@@ -800,6 +821,9 @@ const (
 
 	// there is one password for a person now, whatever roles they hold, so the
 	// password operations are no longer written once per kind of account
+	// UPDATE_MOBILE_OPERATION confirms a new mobile number: the code goes to the new
+	// number, so only somebody holding it can move the account there
+	UPDATE_MOBILE_OPERATION      = "UPDATE_MOBILE"
 	ACTIVATE_DRIVER_OPERATION    = ACTIVATE_ROLE_OPERATION + "DRIVER"
 	ACTIVATE_PASSENGER_OPERATION = ACTIVATE_ROLE_OPERATION + "PASSENGER"
 )
@@ -826,8 +850,11 @@ const (
 
 // deep linking url types
 const (
-	LIKE_TYPE_RIDE_URL         = "RIDE_URL"
-	LIKE_TYPE_RIDE_REQUEST_URL = "RIDE_REQUEST_URL"
+	LIKE_TYPE_RIDE_URL          = "RIDE_URL"
+	LIKE_TYPE_RIDE_REQUEST_URL  = "RIDE_REQUEST_URL"
+	LIKE_TYPE_SHIFT_URL         = "SHIFT_URL"
+	LIKE_TYPE_SHIFT_REQUEST_URL = "SHIFT_REQUEST_URL"
+	LIKE_TYPE_PICKDROP_URL      = "PICKDROP_URL"
 )
 
 // place notifications: a passenger follows places to hear about the rides taking them
@@ -875,4 +902,142 @@ const (
 	NOTIFICATION_MESSAGE_SHIFT_PASSENGER_STOPPED   = "%s switched riding off and has been taken off the shift %s"
 	Rejoin_Cooldown                                = "Your last request to this service was %s, you can ask again from %s"
 	Nothing_Waiting_On_OTP                         = "Nothing is waiting on a code for this number, start again"
+)
+
+////////////////////////////// ADMIN CONSOLE //////////////////////////////
+
+// The roles an admin can hold inside the console. They are fixed rather than editable:
+// each one is a built-in set of permissions, below. An admin holds exactly one, kept on
+// their admin profile, and the first admin ever created is a super admin.
+const (
+	Admin_Role_Super      = "super_admin"
+	Admin_Role_Operations = "operations"
+	Admin_Role_Support    = "support"
+	Admin_Role_Finance    = "finance"
+)
+
+// What a console route can ask for. A route names the permission it needs and the
+// admin's role either has it or does not.
+const (
+	Perm_Overview_View       = "overview.view"
+	Perm_Users_View          = "users.view"
+	Perm_Users_Manage        = "users.manage"
+	Perm_Verifications       = "verifications.manage"
+	Perm_Rides_View          = "rides.view"
+	Perm_Broadcast_View      = "broadcast.view"
+	Perm_Broadcast_Send      = "broadcast.send"
+	Perm_Complaints_View     = "complaints.view"
+	Perm_Complaints_Manage   = "complaints.manage"
+	Perm_Settings_View       = "settings.view"
+	Perm_Settings_Manage     = "settings.manage"
+	Perm_Admins_Manage       = "admins.manage"
+	Perm_Audit_View          = "audit.view"
+	Admin_Role_Not_Found     = "Unknown admin"
+	Admin_Last_Super         = "You cannot do this to your own account, ask another super admin"
+	Admin_Username_Taken     = "That username is already taken"
+	Admin_Current_Password   = "The current password is wrong"
+	Complaint_Not_Found      = "Complaint not found"
+	Complaint_Too_Many_Open  = "You already have %d complaints waiting for an answer, wait for a reply before sending another"
+	Setting_Unknown          = "Unknown setting %s"
+	Broadcast_Already_Sent   = "This message has already gone out and cannot be changed"
+	Announcement_Not_Found   = "Announcement not found"
+	Broadcast_Not_Found      = "Broadcast not found"
+	Max_Open_Complaints      = 5
+	Complaint_Subject_Max    = 120
+	Complaint_Message_Max    = 2000
+	Audit_Detail_Max_Length  = 1000
+	Complaint_Status_Open    = "open"
+	Complaint_Status_Working = "in_progress"
+	Complaint_Status_Done    = "resolved"
+	Complaint_Status_All     = "all"
+	Complaint_Msg_User       = "user"
+	Complaint_Msg_Reply      = "reply"
+	Complaint_Msg_Note       = "note"
+)
+
+var adminRolePermissions = map[string][]string{
+	Admin_Role_Super: {
+		Perm_Overview_View, Perm_Users_View, Perm_Users_Manage, Perm_Verifications, Perm_Rides_View,
+		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
+		Perm_Settings_View, Perm_Settings_Manage, Perm_Admins_Manage, Perm_Audit_View,
+	},
+	Admin_Role_Operations: {
+		Perm_Overview_View, Perm_Users_View, Perm_Users_Manage, Perm_Verifications, Perm_Rides_View,
+		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View,
+	},
+	Admin_Role_Support: {
+		Perm_Overview_View, Perm_Users_View, Perm_Rides_View,
+		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
+	},
+	Admin_Role_Finance: {
+		Perm_Overview_View, Perm_Users_View, Perm_Rides_View, Perm_Settings_View, Perm_Settings_Manage,
+	},
+}
+
+func NewAdminRole(role string) bool {
+	_, ok := adminRolePermissions[role]
+	return ok
+}
+
+// AdminPermissions is what a role may do, in a stable order, for the console to show
+// and hide its own menus by.
+func AdminPermissions(role string) []string {
+	return append([]string{}, adminRolePermissions[role]...)
+}
+
+func AdminCan(role, permission string) bool {
+	for _, allowed := range adminRolePermissions[role] {
+		if allowed == permission {
+			return true
+		}
+	}
+
+	return false
+}
+
+func NewComplaintStatus(status string) bool {
+	switch status {
+	case Complaint_Status_Open, Complaint_Status_Working, Complaint_Status_Done:
+		return true
+	default:
+		return false
+	}
+}
+
+func NewComplaintCategory(category string) bool {
+	switch category {
+	case "ride", "payment", "driver", "passenger", "safety", "app", "other":
+		return true
+	default:
+		return false
+	}
+}
+
+// SettingDef describes one server side setting the console edits. Number settings are
+// bounded by Min and Max, and a list setting holds up to Max short strings.
+type SettingDef struct {
+	Key     string
+	Kind    string // number, int, bool, text, list
+	Default any
+	Min     float64
+	Max     float64
+}
+
+var Settings = []SettingDef{
+	{"farePerKm", "number", 0.0, 0, 10000},
+	{"baseFare", "number", 0.0, 0, 100000},
+	{"commissionPercent", "number", 0.0, 0, 100},
+	{"serviceAreas", "list", []string{}, 0, 100},
+	{"otpExpirySeconds", "int", 120, 30, 900},
+	{"otpMaxAttempts", "int", 5, 1, 10},
+	{"minAppVersion", "text", "", 0, 20},
+	{"latestAppVersion", "text", "", 0, 20},
+	{"maintenanceMode", "bool", false, 0, 0},
+	{"maintenanceMessage", "text", "", 0, 300},
+}
+
+// the folders under the media folder, one for each thing a picture can be of
+const (
+	Media_Profiles = "profiles"
+	Media_Vehicles = "vehicles"
 )

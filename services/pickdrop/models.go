@@ -16,6 +16,7 @@ type EnableServiceRequest struct {
 
 type EnableServiceResponse struct {
 	ServiceId string `json:"serviceId"`
+	OpenURL   string `json:"openUrl"`
 }
 
 // RenameServiceRequest is an owner giving their Pick & Drop service a new name.
@@ -81,14 +82,16 @@ type DecideRequestsResponse struct {
 }
 
 type ServiceSummary struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	OwnerDriverId string    `json:"ownerDriverId"`
-	OwnerName     string    `json:"ownerName"`
-	OwnerMobile   string    `json:"ownerMobile"`
-	Status        string    `json:"status"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	OwnerDriverId string `json:"ownerDriverId"`
+	OwnerName     string `json:"ownerName"`
+	OwnerMobile   string `json:"ownerMobile"`
+	Status        string `json:"status"`
+	// the service's share link, which keeps opening it for as long as the owner offers it
+	OpenURL   string    `json:"openUrl,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // ServiceCounts is the owner's dashboard of their service. The advertisement limit
@@ -183,6 +186,7 @@ type ServiceSearchItem struct {
 	VehicleCount   int64     `json:"vehicleCount"`
 	PassengerCount int64     `json:"passengerCount"`
 	MyStatus       string    `json:"myStatus"`
+	OpenURL        string    `json:"openUrl,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
