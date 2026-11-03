@@ -319,11 +319,67 @@ func runShiftSchedule(ginCtx *gin.Context, sessionId string) {
 		logger.LogError(sessionId, "failed to retire the finished shifts error: "+err.Error())
 	}
 
+	// a seat nobody decided before the shift ended can no longer be given
+	if err := db.Model(&postgress.ShiftJoinRequest{}).
+		Where("status = ?", constants.Join_Request_Pending).
+		Where("shift_id IN (SELECT id FROM shifts WHERE status <> ?)", constants.Shift_Status_Active).
+		Updates(map[string]interface{}{"status": constants.Join_Request_Cancelled, "updated_at": time.Now()}).Error; err != nil {
+		logger.LogError(sessionId, "failed to close the join requests of finished shifts error: "+err.Error())
+	}
+
+	warnEndingShifts(ginCtx, sessionId, today)
+
 	closeOverdueTrips(ginCtx, sessionId)
 
 	sendShiftReminders(ginCtx, sessionId)
 
 	logger.LogInfo("Response returned from runShiftSchedule", sessionId)
+}
+
+// warnEndingShifts tells the owner of a term shift that it ends within the notice
+// window. The warning is claimed on the shift row by the end date it was given for, so
+// it is sent once however often this runs, and extending the shift, which moves the end
+// date, arms it again for the new one.
+func warnEndingShifts(ginCtx *gin.Context, sessionId, today string) {
+	type endingShift struct {
+		ID            string
+		Name          string
+		ServiceID     string
+		ServiceName   string
+		EndDate       string
+		OccupiedSeats int
+		OwnerID       string
+	}
+
+	var ending []endingShift
+
+	if err := database.DatabaseConn.Postgres.Raw(`
+		UPDATE shifts
+		SET ending_notice_for = end_date
+		WHERE term AND status = ?
+		  AND end_date <> '' AND end_date >= ? AND end_date <= ?
+		  AND ending_notice_for <> end_date
+		RETURNING id, name, service_id, end_date, occupied_seats,
+			COALESCE((SELECT name FROM pick_drop_services WHERE pick_drop_services.id = shifts.service_id), '') AS service_name,
+			COALESCE((SELECT owner_driver_id FROM pick_drop_services WHERE pick_drop_services.id = shifts.service_id), '') AS owner_id`,
+		constants.Shift_Status_Active, today, database.AddDays(today, constants.Shift_Ending_Notice_Days)).Scan(&ending).Error; err != nil {
+		logger.LogError(sessionId, "failed to find the ending shifts error: "+err.Error())
+		return
+	}
+
+	for _, shift := range ending {
+		if shift.OwnerID == "" {
+			continue
+		}
+
+		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_SHIFT_ENDING, shift.OwnerID, constants.Role_Driver,
+			constants.NOTIFICATION_TITLE_SHIFT_ENDING,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_ENDING, shiftLabel(shift.Name), shift.ServiceName, shift.EndDate, shift.OccupiedSeats),
+			map[string]string{
+				constants.NOTIFICATION_KEY_SHIFT_ID:   shift.ID,
+				constants.NOTIFICATION_KEY_SERVICE_ID: shift.ServiceID,
+			})
+	}
 }
 
 // shiftLabel names a shift in a message, a shift with no name still reads as one.

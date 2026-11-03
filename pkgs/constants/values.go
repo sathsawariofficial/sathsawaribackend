@@ -64,6 +64,10 @@ const (
 	NOTIFICATION_TYPE_SHIFT_PASSENGER   = "shift_passenger"
 	NOTIFICATION_TYPE_SHIFT_ABSENCE     = "shift_absence"
 	NOTIFICATION_TYPE_SHIFT_REMINDER    = "shift_reminder"
+	// a term shift nearing its end, and a passenger asking for a seat on one
+	NOTIFICATION_TYPE_SHIFT_ENDING        = "shift_ending"
+	NOTIFICATION_TYPE_SHIFT_JOIN_REQUEST  = "shift_join_request"
+	NOTIFICATION_TYPE_SHIFT_JOIN_DECISION = "shift_join_decision"
 
 	// a trip as it is driven, and what the owner and the driver tell a shift
 	NOTIFICATION_TYPE_SHIFT_TRIP_STARTED   = "shift_trip_started"
@@ -130,6 +134,9 @@ func IsUserNotificationType(notificationType string) bool {
 		NOTIFICATION_TYPE_SHIFT_PASSENGER,
 		NOTIFICATION_TYPE_SHIFT_ABSENCE,
 		NOTIFICATION_TYPE_SHIFT_REMINDER,
+		NOTIFICATION_TYPE_SHIFT_ENDING,
+		NOTIFICATION_TYPE_SHIFT_JOIN_REQUEST,
+		NOTIFICATION_TYPE_SHIFT_JOIN_DECISION,
 		NOTIFICATION_TYPE_SHIFT_TRIP_STARTED,
 		NOTIFICATION_TYPE_SHIFT_STOP_NEXT,
 		NOTIFICATION_TYPE_SHIFT_STOP_REACHED,

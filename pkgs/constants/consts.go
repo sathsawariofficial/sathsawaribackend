@@ -132,6 +132,7 @@ const (
 	Trip_Completed      = "This trip is already completed"
 	Trip_Missed         = "This trip was never started and has been closed as missed"
 	Trip_Too_Early      = "This trip can be started from %s"
+	Replacement_Busy    = "%s is on another trip that is under way, so it cannot take over this one"
 	Trip_Driver_Busy    = "You are still on the trip of the shift %s, finish it first"
 	Trip_Vehicle_Busy   = "Vehicle %s is still on the trip of the shift %s, it has to be finished first"
 	Trip_Date_Too_Far   = "Trips can be looked up at most %d days ahead"
@@ -145,6 +146,16 @@ const (
 	Rating_Not_On_Ride           = "You did not book a seat on this ride"
 	Rating_Not_Travelled         = "Only a passenger who travelled on this trip can rate its driver"
 	Rating_Driver_Gone           = "The driver of this trip is no longer available to be rated"
+	Term_Shift_Needs_End_Date    = "A term shift needs an end date"
+	Term_Shift_Too_Long          = "A term shift cannot run more than %d days from today"
+	Not_A_Term_Shift             = "Only a term shift can be extended or asked to join"
+	Extend_Not_Later             = "The new end date has to be later than the current one, %s"
+	Term_Cannot_Be_Open_Ended    = "A term shift always has an end date"
+	Not_Shift_Service_Member     = "You are not a member of this shift's service"
+	Join_Already_Pending         = "You already have a request waiting on this shift"
+	Join_Shift_Full              = "This shift has no free seat"
+	Join_Request_Not_Found       = "Join request not found"
+	Join_Request_Decided         = "This request was already %s"
 	Shift_In_The_Past            = "A shift cannot start in the past"
 	Shift_Not_Active             = "This shift is %s and can no longer be changed"
 	Passenger_Not_On_Shift       = "Passenger %s is not on this shift"
@@ -256,6 +267,13 @@ const (
 	NOTIFICATION_TITLE_SHIFT_ABSENCE     = "Passenger Attendance"
 	NOTIFICATION_TITLE_SHIFT_REMINDER    = "Shift Starting Soon"
 
+	NOTIFICATION_TITLE_SHIFT_ENDING        = "Shift Ending Soon"
+	NOTIFICATION_TITLE_SHIFT_EXTENDED      = "Shift Extended"
+	NOTIFICATION_TITLE_TRIP_TAKEOVER       = "Take Over A Trip"
+	NOTIFICATION_TITLE_TRIP_HANDED_OVER    = "Your Trip Has A New Driver"
+	NOTIFICATION_TITLE_SHIFT_JOIN_REQUEST  = "New Shift Join Request"
+	NOTIFICATION_TITLE_SHIFT_JOIN_DECISION = "Shift Join Request Update"
+
 	NOTIFICATION_TITLE_SHIFT_TRIP_STARTED   = "Trip Started"
 	NOTIFICATION_TITLE_SHIFT_STOP_NEXT      = "Driver On The Way"
 	NOTIFICATION_TITLE_SHIFT_STOP_REACHED   = "Driver Has Arrived"
@@ -307,6 +325,13 @@ const (
 	NOTIFICATION_MESSAGE_SHIFT_PASSENGER_MOVED    = "Your stop on the shift %s of %s is now %s at %s."
 	NOTIFICATION_MESSAGE_SHIFT_DRIVER_ASSIGNED    = "You are driving the shift %s of %s (%s) from %s to %s with vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_DRIVER_UNASSIGNED  = "You are no longer driving the shift %s of %s."
+	NOTIFICATION_MESSAGE_SHIFT_ENDING             = "The shift %s of %s ends on %s with %d passenger(s) on it. Extend it to keep it running."
+	NOTIFICATION_MESSAGE_TRIP_TAKEOVER            = "The trip of the shift %s of %s is under way and has been handed to you, vehicle %s. Open it to carry on marking the stops."
+	NOTIFICATION_MESSAGE_TRIP_HANDED_OVER         = "Your trip on the shift %s of %s carries on with driver %s (%s) in vehicle %s."
+	NOTIFICATION_MESSAGE_TRIP_RELEASED            = "You are no longer driving the trip of the shift %s of %s, it has been handed to someone else."
+	NOTIFICATION_MESSAGE_SHIFT_EXTENDED           = "The shift %s of %s now runs until %s instead of %s."
+	NOTIFICATION_MESSAGE_SHIFT_JOIN_REQUEST       = "%s asked for a seat on the shift %s of %s, boarding at %s at %s."
+	NOTIFICATION_MESSAGE_SHIFT_JOIN_REJECTED      = "Your request for a seat on the shift %s of %s was declined."
 	NOTIFICATION_MESSAGE_SHIFT_UPDATED            = "The shift %s of %s now runs %s from %s to %s. Driver %s, vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_PASSENGERS_CHANGE  = "The passengers of the shift %s of %s have changed, %d of %d seat(s) are now taken."
 	NOTIFICATION_MESSAGE_SHIFT_DELETED            = "The shift %s of %s has been cancelled."
@@ -658,6 +683,17 @@ const (
 	Shift_Status_Completed = "completed"
 	Shift_Status_Deleted   = "deleted"
 	Shift_Status_All       = "all"
+
+	// the longest a term shift can be set to run in one go, from today
+	Term_Shift_Max_Days = 366
+	// the owner of a term shift is warned this many days before it ends
+	Shift_Ending_Notice_Days = 7
+
+	Join_Request_Pending   = "pending"
+	Join_Request_Approved  = "approved"
+	Join_Request_Rejected  = "rejected"
+	Join_Request_Withdrawn = "withdrawn"
+	Join_Request_Cancelled = "cancelled"
 
 	Shift_Passenger_Active  = "active"
 	Shift_Passenger_Removed = "removed"

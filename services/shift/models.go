@@ -25,6 +25,10 @@ type CreateShiftRequest struct {
 	EndDate    string                `json:"endDate"`
 	Locations  []utils.RouteLocation `json:"locations"`
 	Passengers []ShiftPassengerInput `json:"passengers"`
+	// a term shift is the long running kind, monthly or whatever the dates make it. It
+	// needs an end date, its owner is warned as that nears and can extend it, and
+	// passengers of the service can ask for a seat on it.
+	Term bool `json:"term"`
 }
 
 type CreateShiftResponse struct {
@@ -44,6 +48,77 @@ type UpdateShiftRequest struct {
 	StartDate  *string               `json:"startDate"`
 	EndDate    *string               `json:"endDate"`
 	Locations  []utils.RouteLocation `json:"locations"`
+
+	// set by ExtendShift, which may only move the end of a term shift later
+	extendOnly bool
+}
+
+// ExtendShiftRequest gives a term shift a later end date.
+type ExtendShiftRequest struct {
+	ShiftId string `json:"shiftId"`
+	EndDate string `json:"endDate"`
+}
+
+// ShiftJoinInput is a passenger asking for a seat on a term shift, boarding at the stop
+// of its route with this sequence number.
+type ShiftJoinInput struct {
+	ShiftId          string `json:"shiftId"`
+	LocationSequence int    `json:"locationSequence"`
+	Note             string `json:"note"`
+}
+
+type ShiftJoinResponse struct {
+	RequestId string `json:"requestId"`
+}
+
+// ShiftJoinDecision approves or rejects one join request, a reason may go with a
+// rejection.
+type ShiftJoinDecision struct {
+	RequestId string `json:"requestId"`
+	Approve   bool   `json:"approve"`
+	Reason    string `json:"reason"`
+}
+
+type DecideShiftJoinsRequest struct {
+	Decisions []ShiftJoinDecision `json:"decisions"`
+}
+
+type ShiftJoinResult struct {
+	RequestId string `json:"requestId"`
+	Approved  bool   `json:"approved"`
+	Applied   bool   `json:"applied"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+type DecideShiftJoinsResponse struct {
+	Applied []ShiftJoinResult `json:"applied"`
+	Skipped []ShiftJoinResult `json:"skipped"`
+}
+
+type ShiftJoinItem struct {
+	ID               string     `json:"id"`
+	ShiftId          string     `json:"shiftId"`
+	ShiftName        string     `json:"shiftName"`
+	ShiftStatus      string     `json:"shiftStatus"`
+	ServiceId        string     `json:"serviceId"`
+	ServiceName      string     `json:"serviceName"`
+	PassengerId      string     `json:"passengerId"`
+	PassengerName    string     `json:"passengerName"`
+	PassengerMobile  string     `json:"passengerMobile,omitempty"`
+	LocationSequence int        `json:"locationSequence"`
+	Location         string     `json:"location"`
+	Time             string     `json:"time"`
+	Note             string     `json:"note"`
+	Status           string     `json:"status"`
+	Seats            SeatInfo   `json:"seats"`
+	RequestedAt      time.Time  `json:"requestedAt"`
+	DecidedAt        *time.Time `json:"decidedAt,omitempty"`
+	DecisionNote     string     `json:"decisionNote,omitempty"`
+}
+
+type ShiftJoinsResponse struct {
+	TotalPages int             `json:"totalPages"`
+	Requests   []ShiftJoinItem `json:"requests"`
 }
 
 // UpdateShiftPassengersRequest adds, moves and removes passengers in one call, all
@@ -112,7 +187,16 @@ type ShiftSummary struct {
 	EndTime          string   `json:"endTime"`
 	Seats            SeatInfo `json:"seats"`
 	Status           string   `json:"status"`
-	NextOccurrence   string   `json:"nextOccurrence"`
+	// a long running shift: it has an end date, can be extended and takes join requests
+	Term bool `json:"term"`
+	// a term shift whose end is within the warning window, the owner should extend it
+	EndingSoon bool `json:"endingSoon"`
+	// how the passenger reading stands with it: "on_shift" or "request_pending", empty
+	// when neither. canRequestSeat says they may ask for a seat right now. Both are
+	// given to a passenger only.
+	MyStatus       string `json:"myStatus,omitempty"`
+	CanRequestSeat bool   `json:"canRequestSeat,omitempty"`
+	NextOccurrence string `json:"nextOccurrence"`
 	// the shift's share link, given while the shift is active
 	OpenURL   string    `json:"openUrl,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -375,6 +459,10 @@ type shiftContext struct {
 	Locations  []postgress.ShiftLocation
 	Passengers []postgress.ShiftPassenger
 	Names      map[string]string
+	// the driver or the vehicle was swapped while a trip of the shift was under way,
+	// LiveRiders are the passengers travelling on that trip
+	LiveTrip   bool
+	LiveRiders []string
 }
 
 type passengerChange struct {
@@ -428,6 +516,8 @@ type shiftListFilter struct {
 	Search    string
 	StartTime string
 	EndTime   string
+	// "true" keeps term shifts only, "false" the others, empty both
+	Term string
 }
 
 // tripFilter narrows a trip list by status, all of them when none is asked for, by

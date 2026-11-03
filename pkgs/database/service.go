@@ -1130,6 +1130,17 @@ func CountActiveShiftAssignments(db *gorm.DB, driverId string, vehicleIds []stri
 // never include them, and the seats are given back. Attendance of trips already
 // travelled is left exactly as it is.
 func RemovePassengerFromActiveShifts(tx *gorm.DB, passengerId, serviceId, reason, removedBy string) (shiftIds []string, err error) {
+	// whatever they were still waiting to join goes with them
+	waiting := tx.Model(&postgress.ShiftJoinRequest{}).
+		Where("passenger_id = ?", passengerId).
+		Where("status = ?", constants.Join_Request_Pending)
+	if serviceId != "" {
+		waiting = waiting.Where("service_id = ?", serviceId)
+	}
+	if err = waiting.Updates(map[string]interface{}{"status": constants.Join_Request_Cancelled, "updated_at": time.Now()}).Error; err != nil {
+		return
+	}
+
 	query := tx.Model(&postgress.ShiftPassenger{}).
 		Joins("JOIN shifts ON shifts.id = shift_passengers.shift_id AND shifts.status = ?", constants.Shift_Status_Active).
 		Where("shift_passengers.passenger_id = ?", passengerId).

@@ -51,6 +51,104 @@ func validateEndDate(value *string, startDate string) error {
 	return nil
 }
 
+// validateTermEnd holds a term shift to an end date that is no further off than a
+// year, so a typo cannot park a shift for decades.
+func validateTermEnd(endDate string) error {
+	if utils.IsStringEmpty(endDate) {
+		return errors.New(constants.Term_Shift_Needs_End_Date)
+	}
+
+	if endDate > database.AddDays(database.BusinessToday(), constants.Term_Shift_Max_Days) {
+		return fmt.Errorf(constants.Term_Shift_Too_Long, constants.Term_Shift_Max_Days)
+	}
+
+	return nil
+}
+
+// ValidateExtendShift checks the shape of an extension, the service judges it against
+// the end date the shift has now.
+func ValidateExtendShift(request *ExtendShiftRequest) error {
+	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if utils.IsStringEmpty(request.EndDate) {
+		return fmt.Errorf(constants.Missing_Data, "End date")
+	}
+
+	if err := validateEndDate(&request.EndDate, ""); err != nil {
+		return err
+	}
+
+	return validateTermEnd(request.EndDate)
+}
+
+func ValidateShiftJoin(request *ShiftJoinInput) error {
+	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if request.LocationSequence < 1 || request.LocationSequence > constants.Shift_Locations_Max_Len {
+		return fmt.Errorf(constants.Invalid_Data, "location sequence, the number of the stop you board at")
+	}
+
+	request.Note = strings.TrimSpace(request.Note)
+	if len(request.Note) > constants.General_Max_Len {
+		return fmt.Errorf("length of the note should not be more than %v characters", constants.General_Max_Len)
+	}
+
+	return utils.RefuseMarkup("note", request.Note)
+}
+
+func ValidateDecideShiftJoins(request *DecideShiftJoinsRequest) error {
+	if len(request.Decisions) == 0 {
+		return fmt.Errorf(constants.Missing_Data, "Decisions")
+	}
+
+	if len(request.Decisions) > constants.Number_Of_Seats_Max_Value {
+		return fmt.Errorf("no more than %v requests can be decided in one call", constants.Number_Of_Seats_Max_Value)
+	}
+
+	seen := map[string]bool{}
+	for index := range request.Decisions {
+		decision := &request.Decisions[index]
+
+		if err := ValidateId(decision.RequestId, "request id"); err != nil {
+			return err
+		}
+
+		if seen[decision.RequestId] {
+			return fmt.Errorf(constants.Invalid_Data, "decisions, a request is listed twice")
+		}
+		seen[decision.RequestId] = true
+
+		decision.Reason = strings.TrimSpace(decision.Reason)
+		if len(decision.Reason) > constants.General_Max_Len {
+			return fmt.Errorf("length of the reason should not be more than %v characters", constants.General_Max_Len)
+		}
+
+		if err := utils.RefuseMarkup("reason", decision.Reason); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// ParseTermFilter reads the term query: true, false or nothing.
+func ParseTermFilter(value string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return "", nil
+	case "true":
+		return "true", nil
+	case "false":
+		return "false", nil
+	}
+
+	return "", fmt.Errorf(constants.Invalid_Data, "term, use true or false")
+}
+
 // validatePassengerInputs checks passengers placed on stops. stops is the length of
 // the route when it is known, otherwise only the lower bound can be checked here.
 func validatePassengerInputs(passengers []ShiftPassengerInput, stops int, seen map[string]bool) error {
@@ -99,6 +197,12 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 
 	if err = validateEndDate(&request.EndDate, request.StartDate); err != nil {
 		return
+	}
+
+	if request.Term {
+		if err = validateTermEnd(request.EndDate); err != nil {
+			return
+		}
 	}
 
 	if request.Locations, err = utils.ValidateRouteLocations(request.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len, true); err != nil {
@@ -439,4 +543,18 @@ func refuseFarStart(startDate string) error {
 	}
 
 	return nil
+}
+
+// ParseJoinStatus reads the status of a join request list, falling back to the given
+// default when none is asked for.
+func ParseJoinStatus(value, fallback string) (string, error) {
+	switch value {
+	case "":
+		return fallback, nil
+	case constants.Join_Request_Pending, constants.Join_Request_Approved, constants.Join_Request_Rejected,
+		constants.Join_Request_Withdrawn, constants.Join_Request_Cancelled, constants.Shift_Status_All:
+		return value, nil
+	}
+
+	return "", fmt.Errorf(constants.Invalid_Data, "status, use pending, approved, rejected, withdrawn, cancelled or all")
 }

@@ -524,6 +524,7 @@ func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateS
 			SeatCapacity:  vehicle.NumberOfSeats,
 			OccupiedSeats: len(passengerIds),
 			Status:        constants.Shift_Status_Active,
+			Term:          request.Term,
 			CreatedBy:     ownerId,
 		}
 
@@ -633,8 +634,24 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 			updated.StartDate = *request.StartDate
 		}
 
+		if request.extendOnly {
+			if !shift.Term {
+				return utils.Refuse(constants.Not_A_Term_Shift)
+			}
+
+			if request.EndDate == nil || *request.EndDate <= shift.EndDate {
+				return utils.Refuse(fmt.Sprintf(constants.Extend_Not_Later, shift.EndDate))
+			}
+		}
+
 		if request.EndDate != nil {
 			updated.EndDate = *request.EndDate
+
+			if shift.Term {
+				if e = validateTermEnd(updated.EndDate); e != nil {
+					return utils.Refuse(e.Error())
+				}
+			}
 		}
 
 		if updated.EndDate != "" && updated.EndDate < updated.StartDate {
@@ -734,6 +751,42 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 			return e
 		}
 
+		// a trip under way is handed over, not left with a driver or vehicle that is gone:
+		// a breakdown, a replacement van, a driver who cannot go on. Whoever takes it over
+		// must not be on another trip under way.
+		var liveTrips []postgress.ShiftOccurrence
+		if driverChanged || vehicleChanged {
+			if e = tx.Where("shift_id = ?", shift.ID).Where("status = ?", constants.Occurrence_Status_In_Transit).Find(&liveTrips).Error; e != nil {
+				return e
+			}
+		}
+
+		var liveRiders []string
+		if len(liveTrips) > 0 {
+			var busy postgress.ShiftOccurrence
+			e = tx.Where("status = ?", constants.Occurrence_Status_In_Transit).
+				Where("shift_id <> ?", shift.ID).
+				Where("(driver_id = ? OR vehicle_id = ?)", updated.DriverID, updated.VehicleID).
+				First(&busy).Error
+			if e == nil {
+				name := driver.Name
+				if busy.VehicleID == updated.VehicleID && vehicleChanged {
+					name = vehicle.VehicleNumber
+				}
+				return utils.Refuse(fmt.Sprintf(constants.Replacement_Busy, name))
+			}
+			if !isNotFound(e) {
+				return e
+			}
+
+			if e = tx.Model(&postgress.ShiftAttendance{}).
+				Where("occurrence_id IN ?", occurrenceIds(liveTrips)).
+				Where("status <> ?", constants.Attendance_Absent).
+				Pluck("passenger_id", &liveRiders).Error; e != nil {
+				return e
+			}
+		}
+
 		if e = tx.Model(&postgress.Shift{}).Where("id = ?", shift.ID).Updates(map[string]interface{}{
 			"name":          updated.Name,
 			"driver_id":     updated.DriverID,
@@ -778,7 +831,8 @@ func updateShift(orgCtx *gin.Context, sessionId, ownerId string, request UpdateS
 		}
 
 		before = shiftContext{Shift: shift, Service: service, Vehicle: previousVehicle, Locations: locations, Passengers: passengers, Names: names}
-		after = shiftContext{Shift: updated, Service: service, Driver: driver, Vehicle: vehicle, Locations: newLocations, Passengers: passengers, Names: names}
+		after = shiftContext{Shift: updated, Service: service, Driver: driver, Vehicle: vehicle, Locations: newLocations, Passengers: passengers, Names: names,
+			LiveTrip: len(liveTrips) > 0, LiveRiders: liveRiders}
 
 		return nil
 	})
@@ -939,9 +993,34 @@ func syncUpcomingOccurrences(tx *gorm.DB, shift postgress.Shift, locations []pos
 		return err
 	}
 
+	// a trip under way, or one that is due but its driver has not started, goes to the
+	// new driver and vehicle too. Its route and times stay as they were frozen.
+	if err := tx.Exec(`
+		UPDATE shift_occurrences
+		SET driver_id = ?, vehicle_id = ?,
+			driver_name = ?, driver_mobile = ?, vehicle_number = ?, updated_at = ?
+		WHERE shift_id = ?
+		  AND (status = ? OR (status = ? AND starts_at <= ?))
+	`,
+		shift.DriverID, shift.VehicleID,
+		driver.Name, driver.Mobile, vehicle.VehicleNumber, time.Now(),
+		shift.ID, constants.Occurrence_Status_In_Transit, constants.Occurrence_Status_Scheduled, now,
+	).Error; err != nil {
+		return err
+	}
+
 	today := database.BusinessToday()
 
 	return database.MaterializeOccurrences(tx, today, database.AddDays(today, constants.Occurrence_Horizon_Days), shift.ID)
+}
+
+func occurrenceIds(trips []postgress.ShiftOccurrence) []string {
+	ids := make([]string, 0, len(trips))
+	for _, trip := range trips {
+		ids = append(ids, trip.ID)
+	}
+
+	return ids
 }
 
 // updateShiftPassengers applies additions, moves and removals as one change. The seat
@@ -955,200 +1034,206 @@ func updateShiftPassengers(orgCtx *gin.Context, sessionId, ownerId string, reque
 	defer cancel()
 
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		shift, service, e := lockOwnedShift(tx, ownerId, request.ShiftId, true)
-		if e != nil {
-			return e
-		}
-
-		var locations []postgress.ShiftLocation
-		if e = tx.Where("shift_id = ?", shift.ID).Order("sequence ASC").Find(&locations).Error; e != nil {
-			return e
-		}
-
-		var current []postgress.ShiftPassenger
-		if e = tx.Where("shift_id = ?", shift.ID).Where("status = ?", constants.Shift_Passenger_Active).Find(&current).Error; e != nil {
-			return e
-		}
-
-		onShift := map[string]postgress.ShiftPassenger{}
-		for _, row := range current {
-			onShift[row.PassengerID] = row
-		}
-
-		for _, passengerId := range request.Remove {
-			if _, found := onShift[passengerId]; !found {
-				return utils.Refuse(fmt.Sprintf(constants.Passenger_Not_On_Shift, passengerId))
-			}
-		}
-
-		for _, move := range request.Move {
-			if _, found := onShift[move.PassengerId]; !found {
-				return utils.Refuse(fmt.Sprintf(constants.Passenger_Not_On_Shift, move.PassengerId))
-			}
-
-			if move.LocationSequence > len(locations) {
-				return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("location sequence of passenger %s, the route has %d stop(s)", move.PassengerId, len(locations))))
-			}
-		}
-
-		addIds := make([]string, 0, len(request.Add))
-		for _, add := range request.Add {
-			if _, found := onShift[add.PassengerId]; found {
-				return utils.Refuse(fmt.Sprintf(constants.Passenger_Already_On, "Passenger "+add.PassengerId))
-			}
-
-			if add.LocationSequence > len(locations) {
-				return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("location sequence of passenger %s, the route has %d stop(s)", add.PassengerId, len(locations))))
-			}
-
-			addIds = append(addIds, add.PassengerId)
-		}
-
-		if e = database.LockShiftResources(tx, nil, nil, addIds); e != nil {
-			return e
-		}
-
-		passengers, e := loadEligiblePassengers(tx, service.ID, addIds)
-		if e != nil {
-			return e
-		}
-
-		finalCount := len(current) - len(request.Remove) + len(request.Add)
-		if finalCount > shift.SeatCapacity {
-			return utils.Refuse(fmt.Sprintf(constants.Vehicle_Capacity_Exceeded, vehicleNumberOf(tx, shift.VehicleID), shift.SeatCapacity, finalCount))
-		}
-
-		if len(addIds) > 0 {
-			if e = refuseDriverAsPassenger(tx, shift.DriverID, addIds); e != nil {
-				return e
-			}
-
-			if e = checkClashes(tx, windowOf(shift), nil, nil, addIds, shift.ID); e != nil {
-				return e
-			}
-		}
-
-		now := time.Now()
-		nowMinute := database.BusinessNowMinute()
-
-		if len(request.Remove) > 0 {
-			if e = tx.Model(&postgress.ShiftPassenger{}).
-				Where("shift_id = ?", shift.ID).
-				Where("status = ?", constants.Shift_Passenger_Active).
-				Where("passenger_id IN ?", request.Remove).
-				Updates(map[string]interface{}{
-					"status":         constants.Shift_Passenger_Removed,
-					"removed_by":     ownerId,
-					"removed_at":     &now,
-					"removal_reason": constants.Removal_Reason_Owner,
-				}).Error; e != nil {
-				return e
-			}
-
-			if e = database.DeleteUpcomingAttendance(tx, []string{shift.ID}, request.Remove); e != nil {
-				return e
-			}
-
-			for _, passengerId := range request.Remove {
-				change.Removed = append(change.Removed, onShift[passengerId])
-			}
-		}
-
-		for _, move := range request.Move {
-			stop := locationBySequence(locations, move.LocationSequence)
-			row := onShift[move.PassengerId]
-
-			if e = tx.Model(&postgress.ShiftPassenger{}).Where("id = ?", row.ID).Update("location_sequence", move.LocationSequence).Error; e != nil {
-				return e
-			}
-
-			if e = tx.Exec(`
-				UPDATE shift_attendances
-				SET location_sequence = ?, location = ?, location_time = ?, updated_at = ?
-				WHERE shift_id = ?
-				  AND passenger_id = ?
-				  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND status = ? AND starts_at > ?)
-			`, move.LocationSequence, stop.Location, stop.Time, now, shift.ID, move.PassengerId, shift.ID, constants.Occurrence_Status_Scheduled, nowMinute).Error; e != nil {
-				return e
-			}
-
-			row.LocationSequence = move.LocationSequence
-			change.Moved = append(change.Moved, row)
-		}
-
-		if len(request.Add) > 0 {
-			rows := make([]postgress.ShiftPassenger, 0, len(request.Add))
-			for _, add := range request.Add {
-				rows = append(rows, postgress.ShiftPassenger{
-					ID:               database.GenerateUUID(),
-					ShiftID:          shift.ID,
-					ServiceID:        service.ID,
-					PassengerID:      add.PassengerId,
-					LocationSequence: add.LocationSequence,
-					Status:           constants.Shift_Passenger_Active,
-					AddedBy:          ownerId,
-					AddedAt:          now,
-				})
-			}
-
-			if e = tx.Create(&rows).Error; e != nil {
-				return e
-			}
-			change.Added = rows
-
-			// trips already written ahead pick the new passengers up straight away
-			if e = database.FillOccurrenceAttendance(tx, database.BusinessToday(), "9999-12-31", shift.ID); e != nil {
-				return e
-			}
-		}
-
-		if e = database.SyncOccupiedSeats(tx, []string{shift.ID}); e != nil {
-			return e
-		}
-
-		if e = tx.Where("id = ?", shift.ID).First(&shift).Error; e != nil {
-			return e
-		}
-
-		lookup := append(append([]string{}, request.Remove...), addIds...)
-		for _, move := range request.Move {
-			lookup = append(lookup, move.PassengerId)
-		}
-
-		names, e := passengerNames(tx, lookup)
-		if e != nil {
-			return e
-		}
-
-		for passengerId, passenger := range passengers {
-			names[passengerId] = passenger.Name
-		}
-
-		var driver postgress.UserAccount
-		if driver, e = readAccount(tx, shift.DriverID, constants.Role_Driver); e != nil {
-			return e
-		}
-
-		var vehicle postgress.Vehicle
-		if e = tx.Where("id = ?", shift.VehicleID).Take(&vehicle).Error; e != nil && !isNotFound(e) {
-			return e
-		}
-
-		change.shiftContext = shiftContext{
-			Shift:     shift,
-			Service:   service,
-			Driver:    driver,
-			Vehicle:   vehicle,
-			Locations: locations,
-			Names:     names,
-		}
-
-		return nil
+		return applyPassengerChange(tx, ownerId, request, &change)
 	})
 
 	logger.LogInfo("Response returned from updateShiftPassengers", sessionId)
 
 	return
+}
+
+// applyPassengerChange is the body of a passenger change, run inside the caller's
+// transaction so an approved join request can be written in the same one.
+func applyPassengerChange(tx *gorm.DB, ownerId string, request UpdateShiftPassengersRequest, change *passengerChange) error {
+	shift, service, e := lockOwnedShift(tx, ownerId, request.ShiftId, true)
+	if e != nil {
+		return e
+	}
+
+	var locations []postgress.ShiftLocation
+	if e = tx.Where("shift_id = ?", shift.ID).Order("sequence ASC").Find(&locations).Error; e != nil {
+		return e
+	}
+
+	var current []postgress.ShiftPassenger
+	if e = tx.Where("shift_id = ?", shift.ID).Where("status = ?", constants.Shift_Passenger_Active).Find(&current).Error; e != nil {
+		return e
+	}
+
+	onShift := map[string]postgress.ShiftPassenger{}
+	for _, row := range current {
+		onShift[row.PassengerID] = row
+	}
+
+	for _, passengerId := range request.Remove {
+		if _, found := onShift[passengerId]; !found {
+			return utils.Refuse(fmt.Sprintf(constants.Passenger_Not_On_Shift, passengerId))
+		}
+	}
+
+	for _, move := range request.Move {
+		if _, found := onShift[move.PassengerId]; !found {
+			return utils.Refuse(fmt.Sprintf(constants.Passenger_Not_On_Shift, move.PassengerId))
+		}
+
+		if move.LocationSequence > len(locations) {
+			return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("location sequence of passenger %s, the route has %d stop(s)", move.PassengerId, len(locations))))
+		}
+	}
+
+	addIds := make([]string, 0, len(request.Add))
+	for _, add := range request.Add {
+		if _, found := onShift[add.PassengerId]; found {
+			return utils.Refuse(fmt.Sprintf(constants.Passenger_Already_On, "Passenger "+add.PassengerId))
+		}
+
+		if add.LocationSequence > len(locations) {
+			return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("location sequence of passenger %s, the route has %d stop(s)", add.PassengerId, len(locations))))
+		}
+
+		addIds = append(addIds, add.PassengerId)
+	}
+
+	if e = database.LockShiftResources(tx, nil, nil, addIds); e != nil {
+		return e
+	}
+
+	passengers, e := loadEligiblePassengers(tx, service.ID, addIds)
+	if e != nil {
+		return e
+	}
+
+	finalCount := len(current) - len(request.Remove) + len(request.Add)
+	if finalCount > shift.SeatCapacity {
+		return utils.Refuse(fmt.Sprintf(constants.Vehicle_Capacity_Exceeded, vehicleNumberOf(tx, shift.VehicleID), shift.SeatCapacity, finalCount))
+	}
+
+	if len(addIds) > 0 {
+		if e = refuseDriverAsPassenger(tx, shift.DriverID, addIds); e != nil {
+			return e
+		}
+
+		if e = checkClashes(tx, windowOf(shift), nil, nil, addIds, shift.ID); e != nil {
+			return e
+		}
+	}
+
+	now := time.Now()
+	nowMinute := database.BusinessNowMinute()
+
+	if len(request.Remove) > 0 {
+		if e = tx.Model(&postgress.ShiftPassenger{}).
+			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Shift_Passenger_Active).
+			Where("passenger_id IN ?", request.Remove).
+			Updates(map[string]interface{}{
+				"status":         constants.Shift_Passenger_Removed,
+				"removed_by":     ownerId,
+				"removed_at":     &now,
+				"removal_reason": constants.Removal_Reason_Owner,
+			}).Error; e != nil {
+			return e
+		}
+
+		if e = database.DeleteUpcomingAttendance(tx, []string{shift.ID}, request.Remove); e != nil {
+			return e
+		}
+
+		for _, passengerId := range request.Remove {
+			change.Removed = append(change.Removed, onShift[passengerId])
+		}
+	}
+
+	for _, move := range request.Move {
+		stop := locationBySequence(locations, move.LocationSequence)
+		row := onShift[move.PassengerId]
+
+		if e = tx.Model(&postgress.ShiftPassenger{}).Where("id = ?", row.ID).Update("location_sequence", move.LocationSequence).Error; e != nil {
+			return e
+		}
+
+		if e = tx.Exec(`
+			UPDATE shift_attendances
+			SET location_sequence = ?, location = ?, location_time = ?, updated_at = ?
+			WHERE shift_id = ?
+			  AND passenger_id = ?
+			  AND occurrence_id IN (SELECT id FROM shift_occurrences WHERE shift_id = ? AND status = ? AND starts_at > ?)
+		`, move.LocationSequence, stop.Location, stop.Time, now, shift.ID, move.PassengerId, shift.ID, constants.Occurrence_Status_Scheduled, nowMinute).Error; e != nil {
+			return e
+		}
+
+		row.LocationSequence = move.LocationSequence
+		change.Moved = append(change.Moved, row)
+	}
+
+	if len(request.Add) > 0 {
+		rows := make([]postgress.ShiftPassenger, 0, len(request.Add))
+		for _, add := range request.Add {
+			rows = append(rows, postgress.ShiftPassenger{
+				ID:               database.GenerateUUID(),
+				ShiftID:          shift.ID,
+				ServiceID:        service.ID,
+				PassengerID:      add.PassengerId,
+				LocationSequence: add.LocationSequence,
+				Status:           constants.Shift_Passenger_Active,
+				AddedBy:          ownerId,
+				AddedAt:          now,
+			})
+		}
+
+		if e = tx.Create(&rows).Error; e != nil {
+			return e
+		}
+		change.Added = rows
+
+		// trips already written ahead pick the new passengers up straight away
+		if e = database.FillOccurrenceAttendance(tx, database.BusinessToday(), "9999-12-31", shift.ID); e != nil {
+			return e
+		}
+	}
+
+	if e = database.SyncOccupiedSeats(tx, []string{shift.ID}); e != nil {
+		return e
+	}
+
+	if e = tx.Where("id = ?", shift.ID).First(&shift).Error; e != nil {
+		return e
+	}
+
+	lookup := append(append([]string{}, request.Remove...), addIds...)
+	for _, move := range request.Move {
+		lookup = append(lookup, move.PassengerId)
+	}
+
+	names, e := passengerNames(tx, lookup)
+	if e != nil {
+		return e
+	}
+
+	for passengerId, passenger := range passengers {
+		names[passengerId] = passenger.Name
+	}
+
+	var driver postgress.UserAccount
+	if driver, e = readAccount(tx, shift.DriverID, constants.Role_Driver); e != nil {
+		return e
+	}
+
+	var vehicle postgress.Vehicle
+	if e = tx.Where("id = ?", shift.VehicleID).Take(&vehicle).Error; e != nil && !isNotFound(e) {
+		return e
+	}
+
+	change.shiftContext = shiftContext{
+		Shift:     shift,
+		Service:   service,
+		Driver:    driver,
+		Vehicle:   vehicle,
+		Locations: locations,
+		Names:     names,
+	}
+
+	return nil
 }
 
 func vehicleNumberOf(tx *gorm.DB, vehicleId string) string {
@@ -1276,6 +1361,13 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 			return e
 		}
 
+		if e = tx.Model(&postgress.ShiftJoinRequest{}).
+			Where("shift_id = ?", shift.ID).
+			Where("status = ?", constants.Join_Request_Pending).
+			Updates(map[string]interface{}{"status": constants.Join_Request_Cancelled, "updated_at": now}).Error; e != nil {
+			return e
+		}
+
 		if e = tx.Where("shift_id = ?", shift.ID).Delete(&postgress.ShiftLocation{}).Error; e != nil {
 			return e
 		}
@@ -1332,6 +1424,7 @@ const shiftColumns = `
 	shifts.seat_capacity,
 	shifts.occupied_seats,
 	shifts.status,
+	shifts.term,
 	shifts.created_at,
 	shifts.updated_at`
 
@@ -1414,6 +1507,13 @@ func applyShiftListFilter(query *gorm.DB, filter shiftListFilter) *gorm.DB {
 
 	if filter.DayOfWeek > 0 {
 		query = query.Where("? = ANY(shifts.days_of_week)", filter.DayOfWeek)
+	}
+
+	switch filter.Term {
+	case "true":
+		query = query.Where("shifts.term")
+	case "false":
+		query = query.Where("NOT shifts.term")
 	}
 
 	if !utils.IsStringEmpty(filter.Search) {
@@ -2623,6 +2723,27 @@ func notifyShiftUpdated(ctx *gin.Context, sessionId, actorId string, before, aft
 			constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_SHIFT_UPDATED, updated)...)
 	}
 
+	// a trip under way was handed over: the new driver is told to carry on, the old
+	// one that it is no longer theirs, and the people travelling who is driving now
+	if after.LiveTrip {
+		if before.Shift.DriverID != after.Shift.DriverID {
+			if after.Shift.DriverID != actorId {
+				notices = append(notices, driverNotice(after.Shift.DriverID, constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED, constants.NOTIFICATION_TITLE_TRIP_TAKEOVER,
+					fmt.Sprintf(constants.NOTIFICATION_MESSAGE_TRIP_TAKEOVER, name, after.Service.Name, after.Vehicle.VehicleNumber)))
+			}
+
+			if before.Shift.DriverID != actorId {
+				notices = append(notices, driverNotice(before.Shift.DriverID, constants.NOTIFICATION_TYPE_SHIFT_ASSIGNED, constants.NOTIFICATION_TITLE_SHIFT_ASSIGNED,
+					fmt.Sprintf(constants.NOTIFICATION_MESSAGE_TRIP_RELEASED, name, after.Service.Name)))
+			}
+		}
+
+		for _, passengerId := range after.LiveRiders {
+			notices = append(notices, passengerNotice(passengerId, constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_TRIP_HANDED_OVER,
+				fmt.Sprintf(constants.NOTIFICATION_MESSAGE_TRIP_HANDED_OVER, name, after.Service.Name, after.Driver.Name, after.Driver.Mobile, after.Vehicle.VehicleNumber)))
+		}
+	}
+
 	sendNotices(ctx, sessionId, shiftData(after.Shift.ID, after.Service.ID), notices)
 }
 
@@ -2878,4 +2999,422 @@ func resolveShareLink(orgCtx *gin.Context, sessionId, code string, isShift bool)
 	}
 
 	return found, nil
+}
+
+////////////////////////////// PASSENGER BROWSING //////////////////////////////
+
+// isServiceMember is whether the passenger belongs to the service, approved.
+func isServiceMember(db *gorm.DB, serviceId, passengerId string) (bool, error) {
+	var count int64
+	err := db.Model(&postgress.PickDropPassenger{}).
+		Where("service_id = ?", serviceId).
+		Where("passenger_id = ?", passengerId).
+		Where("status = ?", constants.Membership_Status_Approved).
+		Count(&count).Error
+
+	return count > 0, err
+}
+
+// passengerStanding says which of the shifts the passenger is on and which they have a
+// request waiting on.
+func passengerStanding(orgCtx *gin.Context, passengerId string, shiftIds []string) (riding, pending map[string]bool, err error) {
+	riding, pending = map[string]bool{}, map[string]bool{}
+
+	if len(shiftIds) == 0 {
+		return
+	}
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var onIds []string
+	if err = db.Model(&postgress.ShiftPassenger{}).
+		Where("passenger_id = ?", passengerId).
+		Where("status = ?", constants.Shift_Passenger_Active).
+		Where("shift_id IN ?", shiftIds).
+		Pluck("shift_id", &onIds).Error; err != nil {
+		return
+	}
+
+	var waitingIds []string
+	if err = db.Model(&postgress.ShiftJoinRequest{}).
+		Where("passenger_id = ?", passengerId).
+		Where("status = ?", constants.Join_Request_Pending).
+		Where("shift_id IN ?", shiftIds).
+		Pluck("shift_id", &waitingIds).Error; err != nil {
+		return
+	}
+
+	for _, id := range onIds {
+		riding[id] = true
+	}
+
+	for _, id := range waitingIds {
+		pending[id] = true
+	}
+
+	return
+}
+
+// markStanding tells a passenger how they stand with a shift, and what they may do.
+func markStanding(summary *ShiftSummary, riding, pending bool) {
+	switch {
+	case riding:
+		summary.MyStatus = "on_shift"
+	case pending:
+		summary.MyStatus = "request_pending"
+	}
+
+	summary.CanRequestSeat = !riding && !pending && summary.Term &&
+		summary.Status == constants.Shift_Status_Active && summary.Seats.RemainingSeats > 0
+
+	// the driver's number is for the people riding with them
+	if !riding {
+		summary.DriverMobile = ""
+	}
+}
+
+////////////////////////////// JOIN REQUESTS //////////////////////////////
+
+type joinContext struct {
+	Request   postgress.ShiftJoinRequest
+	Shift     postgress.Shift
+	Service   postgress.PickDropService
+	Stop      postgress.ShiftLocation
+	Passenger string
+}
+
+// createShiftJoin writes a passenger's request for a seat on a term shift. The shift row
+// is held while it is written, so two requests cannot both pass a check the other is
+// changing, and the seat is checked again when the owner approves it.
+func createShiftJoin(orgCtx *gin.Context, sessionId, passengerId string, request ShiftJoinInput) (result joinContext, err error) {
+	logger.LogInfo("Request received in createShiftJoin", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var shift postgress.Shift
+		e := forUpdate(tx).Where("id = ?", request.ShiftId).First(&shift).Error
+		if isNotFound(e) {
+			return utils.Refuse(constants.Shift_Not_Found)
+		}
+		if e != nil {
+			return e
+		}
+
+		member, e := isServiceMember(tx, shift.ServiceID, passengerId)
+		if e != nil {
+			return e
+		}
+		if !member {
+			// a shift of a service they are not in does not exist as far as they know
+			return utils.Refuse(constants.Shift_Not_Found)
+		}
+
+		if shift.Status != constants.Shift_Status_Active {
+			return utils.Refuse(fmt.Sprintf(constants.Shift_Not_Active, shift.Status))
+		}
+
+		if !shift.Term {
+			return utils.Refuse(constants.Not_A_Term_Shift)
+		}
+
+		var locations []postgress.ShiftLocation
+		if e = tx.Where("shift_id = ?", shift.ID).Order("sequence ASC").Find(&locations).Error; e != nil {
+			return e
+		}
+
+		if request.LocationSequence > len(locations) {
+			return utils.Refuse(fmt.Sprintf(constants.Invalid_Data, fmt.Sprintf("location sequence, the route has %d stop(s)", len(locations))))
+		}
+
+		var riding int64
+		if e = tx.Model(&postgress.ShiftPassenger{}).
+			Where("shift_id = ?", shift.ID).
+			Where("passenger_id = ?", passengerId).
+			Where("status = ?", constants.Shift_Passenger_Active).
+			Count(&riding).Error; e != nil {
+			return e
+		}
+		if riding > 0 {
+			return utils.Refuse(fmt.Sprintf(constants.Passenger_Already_On, "You are"))
+		}
+
+		var waiting int64
+		if e = tx.Model(&postgress.ShiftJoinRequest{}).
+			Where("shift_id = ?", shift.ID).
+			Where("passenger_id = ?", passengerId).
+			Where("status = ?", constants.Join_Request_Pending).
+			Count(&waiting).Error; e != nil {
+			return e
+		}
+		if waiting > 0 {
+			return utils.Refuse(constants.Join_Already_Pending)
+		}
+
+		if shift.OccupiedSeats >= shift.SeatCapacity {
+			return utils.Refuse(constants.Join_Shift_Full)
+		}
+
+		// a driver cannot take a seat on the shift they drive
+		if e = refuseDriverAsPassenger(tx, shift.DriverID, []string{passengerId}); e != nil {
+			return e
+		}
+
+		var service postgress.PickDropService
+		if e = tx.Where("id = ?", shift.ServiceID).First(&service).Error; e != nil {
+			return e
+		}
+
+		now := time.Now()
+		row := postgress.ShiftJoinRequest{
+			ID:               database.GenerateUUID(),
+			ShiftID:          shift.ID,
+			ServiceID:        shift.ServiceID,
+			PassengerID:      passengerId,
+			LocationSequence: request.LocationSequence,
+			Note:             request.Note,
+			Status:           constants.Join_Request_Pending,
+			RequestedAt:      now,
+		}
+
+		if e = tx.Create(&row).Error; e != nil {
+			return e
+		}
+
+		names, e := passengerNames(tx, []string{passengerId})
+		if e != nil {
+			return e
+		}
+
+		result = joinContext{
+			Request:   row,
+			Shift:     shift,
+			Service:   service,
+			Stop:      locationBySequence(locations, request.LocationSequence),
+			Passenger: names[passengerId],
+		}
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from createShiftJoin", sessionId)
+
+	return
+}
+
+// withdrawShiftJoin takes back a request nobody has decided yet.
+func withdrawShiftJoin(orgCtx *gin.Context, sessionId, passengerId, requestId string) (err error) {
+	logger.LogInfo("Request received in withdrawShiftJoin", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row postgress.ShiftJoinRequest
+		e := forUpdate(tx).Where("id = ?", requestId).Where("passenger_id = ?", passengerId).First(&row).Error
+		if isNotFound(e) {
+			return utils.Refuse(constants.Join_Request_Not_Found)
+		}
+		if e != nil {
+			return e
+		}
+
+		if row.Status != constants.Join_Request_Pending {
+			return utils.Refuse(fmt.Sprintf(constants.Join_Request_Decided, row.Status))
+		}
+
+		return tx.Model(&row).Updates(map[string]interface{}{
+			"status":     constants.Join_Request_Withdrawn,
+			"decided_at": time.Now(),
+			"decided_by": passengerId,
+		}).Error
+	})
+
+	logger.LogInfo("Response returned from withdrawShiftJoin", sessionId)
+
+	return
+}
+
+// getShiftJoins pages through join requests within a scope: a passenger's own, or
+// those of the owner's service.
+func getShiftJoins(orgCtx *gin.Context, scope func(*gorm.DB) *gorm.DB, status string, page int) (rows []postgress.ShiftJoinRequestDetails, totalRows int64, err error) {
+	limit, offset := pageBounds(page)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	query := scope(database.DatabaseConn.Postgres.WithContext(ctx).Table("shift_join_requests").
+		Joins("JOIN shifts ON shifts.id = shift_join_requests.shift_id").
+		Joins("LEFT JOIN pick_drop_services ON pick_drop_services.id = shift_join_requests.service_id").
+		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_join_requests.passenger_id").
+		Joins("LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id").
+		Joins("LEFT JOIN shift_locations ON shift_locations.shift_id = shift_join_requests.shift_id AND shift_locations.sequence = shift_join_requests.location_sequence"))
+
+	if status != constants.Shift_Status_All {
+		query = query.Where("shift_join_requests.status = ?", status)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	order := "shift_join_requests.requested_at DESC"
+	if status == constants.Join_Request_Pending {
+		order = "shift_join_requests.requested_at ASC"
+	}
+
+	err = query.Select(`
+			shift_join_requests.id,
+			shift_join_requests.shift_id,
+			shifts.name AS shift_name,
+			shifts.status AS shift_status,
+			shift_join_requests.service_id,
+			COALESCE(pick_drop_services.name, '') AS service_name,
+			shift_join_requests.passenger_id,
+			COALESCE(passengers.name, '') AS passenger_name,
+			COALESCE(passengers.mobile, passenger_parents.mobile, '') AS passenger_mobile,
+			shift_join_requests.location_sequence,
+			COALESCE(shift_locations.location, '') AS location,
+			COALESCE(shift_locations.time, '') AS location_time,
+			shift_join_requests.note,
+			shift_join_requests.status,
+			shifts.seat_capacity,
+			shifts.occupied_seats,
+			shift_join_requests.requested_at,
+			shift_join_requests.decided_at,
+			shift_join_requests.decision_note`).
+		Order(order).
+		Limit(limit).
+		Offset(offset).
+		Scan(&rows).Error
+
+	return
+}
+
+// decidedJoin is what a decision leaves behind for its notifications: the passenger
+// change an approval made, or the shift a rejection was about.
+type decidedJoin struct {
+	Approved bool
+	Change   passengerChange
+	Request  postgress.ShiftJoinRequest
+	Shift    postgress.Shift
+	Service  postgress.PickDropService
+	Reason   string
+}
+
+// decideShiftJoin approves or rejects one request. An approval puts the passenger on the
+// shift through the very code the owner's own add uses, in the same transaction, so a
+// seat that cannot be given, a clash, a full vehicle, refuses the approval and leaves
+// the request waiting.
+func decideShiftJoin(orgCtx *gin.Context, sessionId, ownerId string, decision ShiftJoinDecision) (result decidedJoin, err error) {
+	logger.LogInfo("Request received in decideShiftJoin", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		service, e := getOwnedActiveService(tx, ownerId)
+		if e != nil {
+			return e
+		}
+
+		var row postgress.ShiftJoinRequest
+		e = forUpdate(tx).Where("id = ?", decision.RequestId).Where("service_id = ?", service.ID).First(&row).Error
+		if isNotFound(e) {
+			return utils.Refuse(constants.Join_Request_Not_Found)
+		}
+		if e != nil {
+			return e
+		}
+
+		if row.Status != constants.Join_Request_Pending {
+			return utils.Refuse(fmt.Sprintf(constants.Join_Request_Decided, row.Status))
+		}
+
+		now := time.Now()
+		update := map[string]interface{}{
+			"decided_by":    ownerId,
+			"decided_at":    &now,
+			"decision_note": decision.Reason,
+		}
+
+		result = decidedJoin{Approved: decision.Approve, Request: row, Service: service, Reason: decision.Reason}
+
+		if decision.Approve {
+			update["status"] = constants.Join_Request_Approved
+
+			if e = applyPassengerChange(tx, ownerId, UpdateShiftPassengersRequest{
+				ShiftId: row.ShiftID,
+				Add:     []ShiftPassengerInput{{PassengerId: row.PassengerID, LocationSequence: row.LocationSequence}},
+			}, &result.Change); e != nil {
+				return e
+			}
+
+			result.Shift = result.Change.Shift
+		} else {
+			update["status"] = constants.Join_Request_Rejected
+
+			if e = tx.Where("id = ?", row.ShiftID).First(&result.Shift).Error; e != nil {
+				return e
+			}
+		}
+
+		return tx.Model(&postgress.ShiftJoinRequest{}).Where("id = ?", row.ID).Updates(update).Error
+	})
+
+	logger.LogInfo("Response returned from decideShiftJoin", sessionId)
+
+	return
+}
+
+////////////////////////////// TERM SHIFT NOTIFICATIONS //////////////////////////////
+
+func notifyShiftExtended(ctx *gin.Context, sessionId, actorId string, before, after shiftContext) {
+	name := displayName(after.Shift.Name)
+	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_EXTENDED, name, after.Service.Name, after.Shift.EndDate, before.Shift.EndDate)
+
+	var notices []notice
+
+	if after.Shift.DriverID != actorId {
+		notices = append(notices, driverNotice(after.Shift.DriverID, constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_SHIFT_EXTENDED, message))
+	}
+
+	for _, passenger := range after.Passengers {
+		notices = append(notices, passengerNotice(passenger.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_SHIFT_EXTENDED, message))
+	}
+
+	notices = append(notices, vehicleOwnerNotices(after.Vehicle, after.Shift.DriverID, actorId,
+		constants.NOTIFICATION_TYPE_SHIFT_UPDATED, constants.NOTIFICATION_TITLE_SHIFT_EXTENDED, message)...)
+
+	sendNotices(ctx, sessionId, shiftData(after.Shift.ID, after.Service.ID), notices)
+}
+
+func notifyJoinRequested(ctx *gin.Context, sessionId string, result joinContext) {
+	owner := driverNotice(result.Service.OwnerDriverID, constants.NOTIFICATION_TYPE_SHIFT_JOIN_REQUEST, constants.NOTIFICATION_TITLE_SHIFT_JOIN_REQUEST,
+		fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_JOIN_REQUEST, displayName(result.Passenger), displayName(result.Shift.Name),
+			result.Service.Name, result.Stop.Location, result.Stop.Time))
+
+	sendNotices(ctx, sessionId, shiftData(result.Shift.ID, result.Service.ID), []notice{owner})
+}
+
+// notifyJoinDecided tells the passenger a request was declined. An approval is told by
+// the passenger change itself, the same message an owner's own add sends.
+func notifyJoinDecided(ctx *gin.Context, sessionId, actorId string, decided decidedJoin) {
+	if decided.Approved {
+		notifyPassengersChanged(ctx, sessionId, actorId, decided.Change)
+		return
+	}
+
+	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SHIFT_JOIN_REJECTED, displayName(decided.Shift.Name), decided.Service.Name)
+	if !utils.IsStringEmpty(decided.Reason) {
+		message += " " + decided.Reason
+	}
+
+	sendNotices(ctx, sessionId, shiftData(decided.Shift.ID, decided.Service.ID), []notice{
+		passengerNotice(decided.Request.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_JOIN_DECISION, constants.NOTIFICATION_TITLE_SHIFT_JOIN_DECISION, message),
+	})
 }

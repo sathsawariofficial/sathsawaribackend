@@ -343,6 +343,10 @@ func main() {
 				shiftProtected.PATCH("", shift.UpdateShiftHandler)
 				shiftProtected.DELETE("", shift.DeleteShiftHandler)
 				shiftProtected.PUT("/passengers", shift.UpdateShiftPassengersHandler)
+				// a term shift's later end date, and the passengers asking to join it
+				shiftProtected.PATCH("/extend", shift.ExtendShiftHandler)
+				shiftProtected.GET("/joins", shift.GetShiftJoinsHandler)
+				shiftProtected.PATCH("/joins", shift.DecideShiftJoinsHandler)
 				shiftProtected.GET("", shift.GetServiceShiftsHandler)
 				shiftProtected.GET("/detail", shift.GetShiftHandler)
 				shiftProtected.GET("/mine", shift.GetDriverShiftsHandler)
@@ -405,6 +409,12 @@ func main() {
 				// their attendance
 				passengerActing.GET("/shifts", shift.GetPassengerShiftsHandler)
 				passengerActing.GET("/shift/detail", shift.GetPassengerShiftHandler)
+				// every shift of the services they belong to, theirs or not, and asking
+				// for a seat on a term shift
+				passengerActing.GET("/pickdrop/shifts", shift.GetServiceShiftsForPassengerHandler)
+				passengerActing.POST("/shift/join", shift.RequestShiftSeatHandler)
+				passengerActing.DELETE("/shift/join", shift.WithdrawShiftSeatRequestHandler)
+				passengerActing.GET("/shift/joins", shift.GetMyShiftJoinsHandler)
 				passengerActing.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
 				passengerActing.GET("/shift/trips", shift.GetPassengerTripsHandler)
 				passengerActing.GET("/shift/trip", shift.GetPassengerTripHandler)

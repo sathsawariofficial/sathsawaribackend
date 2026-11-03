@@ -692,7 +692,8 @@ shift_body = {
 shifts_owner = {"name": "5 · Shifts · Owner", "item": [
     req("Create Shift", "POST", "/api/v1/shift", "owner_session", body=shift_body,
         tests=save("shift_id", "r.data.shiftId") + ['pm.environment.set("shift_code", r.data.openUrl.split("/").pop());'],
-        desc=("One recurring shift, named after its vehicle's number: the days it runs, from startDate until endDate (empty runs until changed), "
+        desc=("One recurring shift, named after its vehicle's number (send term: true for a long running term shift, "
+              "which needs an end date, see folder 17): the days it runs, from startDate until endDate (empty runs until changed), "
               "and a route of 2 to 20 places reached one after another. The trip lasts from the first place's "
               "time to the last. Each passenger waits at the place with their locationSequence.\n\n"
               "Only the owner creates shifts. The driver is the owner or an approved driver, the vehicle an "
@@ -2001,6 +2002,106 @@ verification = {"name": "13 · Verified Badge", "description": (
                   "Verification · the badge on the console's drivers"]),
 ]}
 
+term_shifts = {"name": "17 · Term Shifts, Seat Requests & Browsing", "description": (
+    "THE PASSENGER SEES THE SERVICE'S SHIFTS. GET /passenger/pickdrop/shifts lists every shift of the services the "
+    "passenger belongs to, the ones they ride and the ones they do not. Each carries myStatus (on_shift, "
+    "request_pending or empty) and canRequestSeat. The driver's mobile and the other riders are shown only to "
+    "somebody riding. GET /passenger/shift/detail opens any shift of their service, not only their own.\n\n"
+    "THE OWNER MAY CHANGE A SHIFT THAT HAS STARTED. Driver, vehicle, route, days and passengers can all be edited "
+    "(folder 5) while the shift runs. Trips already started keep what they froze, trips still ahead follow the edit, "
+    "and the driver, the riders and the owner of the vehicle are pushed what changed.\n\n"
+    "TERM SHIFTS. A shift created with term: true is the long running kind, monthly or whatever the dates make it. "
+    "It always has an end date (at most 366 days from today). Seven days before it ends the owner is pushed "
+    "shift_ending, once per end date, and PATCH /shift/extend moves the end later, which tells everybody on it and "
+    "arms the warning again for the new date. term=true or term=false narrows every shift list.\n\n"
+    "SEAT REQUESTS. A member of the service asks for a seat on a term shift at one of its stops. The owner approves "
+    "or rejects in bulk. An approval puts the passenger on the shift the way the owner's own add does, so clashes "
+    "and the vehicle's seats still apply; one that cannot be given is skipped with the reason and the request keeps "
+    "waiting. A passenger withdraws until it is decided. Requests are cancelled when the shift is deleted or ends, "
+    "or the passenger leaves the service.\n\n"
+    "Run it with owner_session, passenger_session (Ayesha) and passenger2_session (Bilal)."), "item": [
+    req("Create A Term Shift", "POST", "/api/v1/shift", "owner_session",
+        body={"driverId": "{{driver2_id}}", "vehicleId": "{{vehicle2_id}}", "daysOfWeek": [1, 2, 3, 4, 5, 6, 7],
+              "startDate": "{{start_date}}", "endDate": "{{end_date}}", "term": True,
+              "locations": [at(*G11, "21:00"), at(*BLUE, "21:45")], "passengers": []},
+        tests=save("term_shift_id", "r.data.shiftId"),
+        desc="Same body as Create Shift plus term: true, which requires endDate. Past a year, or without an end date, it is refused.",
+        examples=["Create a term shift", "Term shift without an end date (refused)", "Term shift past a year (refused)"]),
+
+    req("Term Shifts Only", "GET", "/api/v1/shift", "owner_session",
+        query=[q("term", "true"), q("page", "1")],
+        desc="term=true keeps term shifts, term=false the others. Works on every shift list.",
+        examples=["Term shifts only"]),
+
+    req("Shifts Of My Services", "GET", "/api/v1/passenger/pickdrop/shifts", "passenger_session",
+        query=[q("page", "1"), q("service_id", "{{service_id}}", True), q("term", "true", True), q("status", "", True),
+               q("day_of_week", "", True), q("search", "", True), q("start_time", "", True), q("end_time", "", True)],
+        desc=("Every shift of the services the passenger belongs to. service_id narrows to one (a service they are not in "
+              "is refused). myStatus and canRequestSeat say where they stand."),
+        examples=["Passenger lists the shifts of their services", "Passenger lists one service's term shifts",
+                  "Outsider lists a service's shifts (refused)"]),
+
+    req("Open A Shift Of My Service", "GET", "/api/v1/passenger/shift/detail", "passenger_session",
+        query=[q("shift_id", "{{term_shift_id}}")],
+        desc="A member may open a shift they are not on: route, seats and driver, not who rides it nor the riders' announcements.",
+        examples=["Passenger opens a shift they are not on", "Outsider opens a service's shift (refused)"]),
+
+    req("Ask For A Seat", "POST", "/api/v1/passenger/shift/join", "passenger_session",
+        body={"shiftId": "{{term_shift_id}}", "locationSequence": 1, "note": "near the market"},
+        tests=save("shift_join_id", "r.data.requestId"),
+        desc=("Only on a term shift of a service the passenger belongs to, at one of its stops, while it has a free seat. "
+              "One waiting request per shift. The owner is pushed shift_join_request."),
+        examples=["Ask for a seat on a term shift", "Ask for a seat on a term shift (second passenger)",
+                  "Ask for a seat on a shift that is not a term shift (refused)",
+                  "Ask for a stop the route does not have (refused)", "Outsider asks for a seat (refused)",
+                  "Ask twice (refused)"]),
+
+    req("My Seat Requests", "GET", "/api/v1/passenger/shift/joins", "passenger_session",
+        query=[q("page", "1"), q("status", "", True)],
+        desc="status is pending, approved, rejected, withdrawn, cancelled or all (default).",
+        examples=["My seat requests"]),
+
+    req("Withdraw A Seat Request", "DELETE", "/api/v1/passenger/shift/join", "passenger2_session",
+        query=[q("request_id", "{{shift_join_id}}")],
+        desc="Until it is decided. After that it is refused.",
+        examples=["Withdraw a seat request", "Withdraw it again (refused)"]),
+
+    req("Seat Requests (Owner)", "GET", "/api/v1/shift/joins", "owner_session",
+        query=[q("page", "1"), q("status", "", True), q("shift_id", "{{term_shift_id}}", True)],
+        desc="The waiting ones by default, oldest first, with who asked, which stop and how many seats are left.",
+        examples=["Owner lists the seat requests"]),
+
+    req("Decide Seat Requests", "PATCH", "/api/v1/shift/joins", "owner_session",
+        body={"decisions": [{"requestId": "{{shift_join_id}}", "approve": True},
+                            {"requestId": "{{shift_join_id}}", "approve": False, "reason": "no room at that stop"}]},
+        desc=("Up to 80 in one call, each in its own transaction. approve true puts the passenger on the shift and tells "
+              "them and the driver; false pushes shift_join_decision with the reason. A request that cannot be decided "
+              "(already decided, shift full, a clash) comes back in skipped with why."),
+        examples=["Owner approves a seat request", "Owner rejects a seat request", "Term shift with its new rider"]),
+
+    req("Extend A Term Shift", "PATCH", "/api/v1/shift/extend", "owner_session",
+        body={"shiftId": "{{term_shift_id}}", "endDate": "{{end_date}}"},
+        desc=("Only the owner, only a term shift that is still active, only to a later date than it has (at most 366 days "
+              "from today). Runs the clash checks over the longer run. Everybody on the shift is pushed."),
+        examples=["Extend a term shift", "Extend a shift that is not a term shift (refused)", "Extend to an earlier date (refused)"]),
+
+    req("Hand Over A Trip Under Way", "PATCH", "/api/v1/shift", "owner_session",
+        body={"shiftId": "{{shift_today_id}}", "driverId": "{{owner_id}}"},
+        desc=("The car broke down, a replacement is sent, or the driver cannot go on: replace driverId and/or vehicleId "
+              "while the trip is in_transit. The trip is handed over as it stands: the same route, the stops already "
+              "reached, the same riders. From then on only the new driver can mark its stops. Pushes: the new driver "
+              "'Take Over A Trip', the old driver that the trip is no longer theirs, each rider on the trip 'Your Trip "
+              "Has A New Driver' with the driver and vehicle. A replacement who is on another trip under way "
+              "(driver or vehicle) is refused. A trip that is due but not started goes to the replacement as well."),
+        examples=["Hand a trip under way to another driver", "The old driver marks a stop of the handed over trip (refused)",
+                  "Hand it back to the first driver"]),
+
+    req("Change A Running Shift", "PATCH", "/api/v1/shift", "owner_session",
+        body={"shiftId": "{{term_shift_id}}", "driverId": "{{owner_id}}"},
+        desc="Driver, vehicle, route, days and passengers stay editable after a shift has started. Everybody involved is told.",
+        examples=["Change a running shift's driver"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -2037,7 +2138,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

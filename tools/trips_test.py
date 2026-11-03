@@ -223,13 +223,51 @@ check("B3 they join the shift but not the trip already driven",
       sql(f"SELECT count(*) FROM shift_attendances a JOIN shift_occurrences o ON o.id = a.occurrence_id "
           f"WHERE o.shift_id='{X}' AND o.occurrence_date='{TODAY}' AND a.passenger_id='{PC_ID}'") == "0")
 
+# the trip is under way and its van breaks down, or its driver cannot go on: the owner hands it over
+import time as _t
+before_d3 = int(sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{D3_ID}'") or 0)
+st, r = call("PATCH", "/shift", OWNER, {"shiftId": X, "driverId": D3_ID})
+check("B6 the owner replaces the driver while the trip is under way", st == 200 and d(r, "shift", "driverId") == D3_ID, (st, r))
+check("B6 the trip is now the new driver's", occurrence(X, "driver_id") == D3_ID, occurrence(X, "driver_id"))
+check("B6 with their name on it", occurrence(X, "driver_name") == "Trip Driver Three", occurrence(X, "driver_name"))
+check("B6 still under way, route untouched", occurrence(X, "status") == "in_transit" and occurrence(X, "route") == route_before)
+st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 2})
+check("B7 the old driver can no longer mark its stops", st == 400, (st, r))
+st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 4})
+check("B7 the new driver is the one answered about the stops, not refused as a stranger",
+      st == 400 and "Stop X2" in str(r.get("message")), (st, r))
+st, r = call("GET", f"/shift/trip?shift_id={X}&date={TODAY}", D3)
+check("B7 and sees the trip", st == 200, (st, r))
+_t.sleep(1.5)
+check("B8 the new driver was told to take over",
+      sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{D3_ID}' AND title='Take Over A Trip'") == "1")
+check("B8 the old driver was told it is no longer theirs",
+      sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{D2_ID}' AND message LIKE 'You are no longer driving the trip%'") == "1")
+check("B8 the passenger on the trip was told who drives now",
+      sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{PA_ID}' AND title='Your Trip Has A New Driver'") == "1")
+
+# somebody already driving another trip, or a van already out, cannot take this one over
+sql(f"UPDATE shift_occurrences SET status='in_transit', started_at=now() WHERE shift_id='{P}' AND occurrence_date='{TODAY}'")
+check("B9 (setup) the owner's trip in the van is under way", occurrence(P, "status") == "in_transit", occurrence(P, "status"))
+st, r = call("PATCH", "/shift", OWNER, {"shiftId": X, "driverId": OWNER_ID})
+check("B9 the owner, busy on another trip under way, cannot take this one over", st == 400 and "another trip" in str(r.get("message")), (st, r))
+st, r = call("PATCH", "/shift", OWNER, {"shiftId": X, "vehicleId": VO})
+check("B9 nor can the van that is out on that trip", st == 400 and "another trip" in str(r.get("message")), (st, r))
+check("B9 so the trip stays as it was", occurrence(X, "driver_id") == D3_ID and occurrence(X, "vehicle_id") != VO)
+sql(f"UPDATE shift_occurrences SET status='scheduled', started_at=NULL WHERE shift_id='{P}' AND occurrence_date='{TODAY}'")
+
+st, r = call("PATCH", "/shift", OWNER, {"shiftId": X, "vehicleId": VO})
+check("B11 the owner swaps the van too while it is under way", st == 200 and d(r, "shift", "vehicleId") == VO, (st, r))
+check("B11 the trip rides in the new van", occurrence(X, "vehicle_id") == VO)
+check("B11 and shows its number", occurrence(X, "vehicle_number") == sql(f"SELECT vehicle_number FROM vehicles WHERE id='{VO}'"))
+
 st, r = call("DELETE", f"/shift?shift_id={X}", OWNER)
 check("B4 the owner cannot delete the shift while its trip is under way", st == 400 and "under way" in str(r.get("message")), (st, r))
 check("B4 the trip carries on for its driver to finish", occurrence(X, "status") == "in_transit")
-st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 4})
+st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 4})
 check("B5 a stop somebody was still waiting at cannot be gone past", st == 400 and "Stop X2" in str(r.get("message")), (st, r))
-call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 2})
-st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": X, "sequence": 4})
+call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 2})
+st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 4})
 check("B5 the driver finishes the trip", st == 200 and d(r, "trip", "status") == "completed", (st, r))
 check("B5 every stop is accounted for",
       sql(f"SELECT string_agg(s.sequence || ':' || s.status, ',' ORDER BY s.sequence) FROM shift_occurrence_stops s "
@@ -255,7 +293,8 @@ check("C3 once the van is free the next trip starts", st == 200, (st, r))
 st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": Q, "sequence": 2})
 check("C4 a trip nobody travels on goes straight to its last stop", st == 200 and d(r, "trip", "status") == "completed", (st, r))
 st, r = call("GET", "/shift/trips?page=1", D3)
-check("C5 a driver's list holds only the trips they drive", [x["shiftId"] for x in (d(r, "trips") or [])] == [Q], (st, r))
+check("C5 a driver's list holds only the trips they drive, a handed over one included",
+      sorted(x["shiftId"] for x in (d(r, "trips") or [])) == sorted([Q, X]), (st, r))
 st, r = call("GET", f"/shift/trip?shift_id={P}&date={TODAY}", D3)
 check("C6 and they cannot read a trip they did not drive", st == 400, (st, r))
 

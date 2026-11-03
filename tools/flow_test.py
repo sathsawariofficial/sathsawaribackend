@@ -1394,6 +1394,12 @@ r = call("Skip a stop somebody travels from (refused)", "POST", "/api/v1/shift/t
 check("The refusal names the stop", "Gulberg Greens" in str(r.get("message")), str(r.get("message")))
 call("Mark a stop that is not on the route (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
      {"shiftId": T, "sequence": 9}, expect=400, note="this route has two stops")
+r = call("Hand a trip under way to another driver", "PATCH", "/api/v1/shift", OWNER, {"shiftId": T, "driverId": OWNER_ID},
+         note="the car broke down or the driver cannot go on: the owner replaces the driver (vehicleId works the same way) while the trip is under way. The trip keeps its route and the stops already reached, the new driver is pushed to take over, the old one that it is no longer theirs, the riders who is driving now")
+check("The shift has the new driver", data(r, "shift", "driverId") == OWNER_ID, str(data(r, "shift", "driverId")))
+call("The old driver marks a stop of the handed over trip (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
+     {"shiftId": T, "sequence": 1}, expect=400, note="the trip is the new driver's now")
+call("Hand it back to the first driver", "PATCH", "/api/v1/shift", OWNER, {"shiftId": T, "driverId": DRV2_ID})
 r = call("Reach the first stop", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T, "sequence": 1},
          note="its passengers are told the driver is there")
 check("The stop is reached and the trip heads for the last one",
@@ -1505,6 +1511,83 @@ check("The refusal names the cap", "at most 5" in str(r.get("message")), str(r.g
 call("Shift request from a place to itself (refused)", "POST", "/api/v1/passenger/shift/request", P1,
      {"daysOfWeek": [1], "contactNumber": "+923001234567", "note": "",
       "locations": [at(G11, "16:00"), at(G11, "16:45")]}, expect=400)
+
+section("TERM SHIFTS")
+# a term shift is the long running kind: it needs an end date, its owner is warned as it nears
+# and can extend it, and passengers of the service can ask for a seat on it. A passenger also
+# sees every shift of the services they belong to, not only the ones they ride.
+TERM_END = day(25)
+term_shift = {"driverId": DRV2_ID, "vehicleId": V2, "daysOfWeek": ALL_DAYS, "startDate": day(2), "endDate": TERM_END,
+              "term": True, "locations": [at(G11, "21:00"), at(BLUE, "21:45")], "passengers": []}
+call("Term shift without an end date (refused)", "POST", "/api/v1/shift", OWNER, {**term_shift, "endDate": ""},
+     expect=400, note="a term shift always has an end date")
+call("Term shift past a year (refused)", "POST", "/api/v1/shift", OWNER, {**term_shift, "endDate": day(500)},
+     expect=400, note="at most 366 days from today")
+r = call("Create a term shift", "POST", "/api/v1/shift", OWNER, term_shift)
+ENV["term_shift"] = data(r, "shiftId")
+TERM = ENV["term_shift"]
+call("Term shifts only", "GET", "/api/v1/shift?term=true&page=1", OWNER, note="term=true or term=false narrows any shift list")
+r = call("Passenger lists the shifts of their services", "GET", "/api/v1/passenger/pickdrop/shifts?page=1", P1,
+         note="every shift of the services they belong to; myStatus says on_shift or request_pending, canRequestSeat says whether they may ask")
+mine = {x["id"]: x for x in (data(r, "shifts") or [])}
+check("The term shift is offered to a member who is not on it", mine.get(TERM, {}).get("canRequestSeat") is True, json.dumps(mine.get(TERM)))
+check("A shift they ride shows it", mine.get(A, {}).get("myStatus") == "on_shift", json.dumps(mine.get(A)))
+call("Passenger lists one service's term shifts", "GET", f"/api/v1/passenger/pickdrop/shifts?service_id={S}&term=true&page=1", P1)
+call("Outsider lists a service's shifts (refused)", "GET", f"/api/v1/passenger/pickdrop/shifts?service_id={S}&page=1", P3,
+     expect=400, note="only members see a service's shifts")
+r = call("Passenger opens a shift they are not on", "GET", f"/api/v1/passenger/shift/detail?shift_id={TERM}", P1,
+         note="its route, seats and driver, not who rides it nor the riders' announcements")
+check("No riders are shown to somebody not on it", (data(r, "passengers") or []) == [], json.dumps(data(r, "passengers")))
+call("Outsider opens a service's shift (refused)", "GET", f"/api/v1/passenger/shift/detail?shift_id={TERM}", P3, expect=400)
+
+call("Ask for a seat on a shift that is not a term shift (refused)", "POST", "/api/v1/passenger/shift/join", P1,
+     {"shiftId": A, "locationSequence": 1, "note": ""}, expect=400, note="only a term shift takes requests")
+call("Ask for a stop the route does not have (refused)", "POST", "/api/v1/passenger/shift/join", P1,
+     {"shiftId": TERM, "locationSequence": 9, "note": ""}, expect=400)
+call("Outsider asks for a seat (refused)", "POST", "/api/v1/passenger/shift/join", P3,
+     {"shiftId": TERM, "locationSequence": 1, "note": ""}, expect=400, note="only members of the service")
+r = call("Ask for a seat on a term shift", "POST", "/api/v1/passenger/shift/join", P1,
+         {"shiftId": TERM, "locationSequence": 1, "note": "near the market"}, note="the owner is told")
+ENV["shift_join"] = data(r, "requestId")
+r = call("Ask for a seat on a term shift (second passenger)", "POST", "/api/v1/passenger/shift/join", P2,
+         {"shiftId": TERM, "locationSequence": 2, "note": ""})
+ENV["shift_join2"] = data(r, "requestId")
+call("Ask twice (refused)", "POST", "/api/v1/passenger/shift/join", P1,
+     {"shiftId": TERM, "locationSequence": 1, "note": ""}, expect=400, note="one waiting request per passenger per shift")
+call("My seat requests", "GET", "/api/v1/passenger/shift/joins?page=1", P1, note="status: pending, approved, rejected, withdrawn, cancelled or all (default)")
+r = call("Owner lists the seat requests", "GET", "/api/v1/shift/joins?page=1", OWNER,
+         note="waiting ones by default, oldest first; status=all and shift_id narrow it")
+check("Both requests are waiting", len(data(r, "requests") or []) >= 2, json.dumps(data(r, "requests"))[:200])
+call("Driver of the shift reads the owner's requests (refused as empty)", "GET", "/api/v1/shift/joins?page=1", DRV2,
+     note="only the owner of the service sees them")
+call("Withdraw a seat request", "DELETE", f"/api/v1/passenger/shift/join?request_id={ENV['shift_join2']}", P2,
+     note="a passenger takes a request back until it is decided")
+call("Withdraw it again (refused)", "DELETE", f"/api/v1/passenger/shift/join?request_id={ENV['shift_join2']}", P2, expect=400)
+r = call("Owner approves a seat request", "PATCH", "/api/v1/shift/joins", OWNER,
+         {"decisions": [{"requestId": ENV["shift_join"], "approve": True},
+                        {"requestId": ENV["shift_join2"], "approve": True}]},
+         note="each is decided on its own; an approval puts the passenger on the shift the way the owner's own add does, so clashes and seats still count. The withdrawn one is skipped")
+check("One approved, the withdrawn one skipped", len(data(r, "applied") or []) == 1 and len(data(r, "skipped") or []) == 1, json.dumps(data(r)))
+r = call("Ask again and be turned down", "POST", "/api/v1/passenger/shift/join", P2,
+         {"shiftId": TERM, "locationSequence": 2, "note": "please"})
+ENV["shift_join3"] = data(r, "requestId")
+call("Owner rejects a seat request", "PATCH", "/api/v1/shift/joins", OWNER,
+     {"decisions": [{"requestId": ENV["shift_join3"], "approve": False, "reason": "no room at that stop"}]},
+     note="the reason goes to the passenger")
+r = call("Term shift with its new rider", "GET", f"/api/v1/shift/detail?shift_id={TERM}", OWNER)
+check("The approved passenger is on it", [x.get("passengerId") for x in (data(r, "passengers") or [])] == [P1_ID], json.dumps(data(r, "passengers")))
+
+call("Extend a shift that is not a term shift (refused)", "PATCH", "/api/v1/shift/extend", OWNER,
+     {"shiftId": A, "endDate": TERM_END}, expect=400)
+call("Extend to an earlier date (refused)", "PATCH", "/api/v1/shift/extend", OWNER,
+     {"shiftId": TERM, "endDate": day(10)}, expect=400, note="the new end date has to be later than the current one")
+r = call("Extend a term shift", "PATCH", "/api/v1/shift/extend", OWNER, {"shiftId": TERM, "endDate": day(40)},
+         note="the driver, the riders and the vehicle's owner are told. The owner is warned seven days before the end (the worker sends shift_ending once per end date), and extending re-arms that warning")
+check("The end date moved", data(r, "shift", "endDate") == day(40), str(data(r, "shift", "endDate")))
+call("Change a running shift's driver", "PATCH", "/api/v1/shift", OWNER, {"shiftId": TERM, "driverId": OWNER_ID},
+     note="the owner may change driver, vehicle, route and passengers of a shift that has already started; everybody involved is told")
+call("Delete the term shift", "DELETE", f"/api/v1/shift?shift_id={TERM}", OWNER,
+     note="its waiting seat requests are cancelled with it")
 
 section("PLACE NOTIFICATIONS")
 # a driver follows places to hear about ride requests and a passenger device follows places to

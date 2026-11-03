@@ -1088,9 +1088,15 @@ type Shift struct {
 	SeatCapacity  int           `json:"seat_capacity" gorm:"not null"`
 	OccupiedSeats int           `json:"occupied_seats" gorm:"not null;default:0"`
 	Status        string        `json:"status" gorm:"index;not null"`
-	CreatedBy     string        `json:"created_by"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	// a term shift is a long running one, monthly or whatever the owner sets: it always
+	// has an end date, its owner is told as the end nears and can extend it, and
+	// passengers of the service may ask to join it. EndingNoticeFor is the end date the
+	// owner was last warned about, so an extension re-arms the warning.
+	Term            bool      `json:"term" gorm:"not null;default:false"`
+	EndingNoticeFor string    `json:"ending_notice_for" gorm:"not null;default:''"`
+	CreatedBy       string    `json:"created_by"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // ShiftLocation is one stop of a shift's route, in the order it is driven.
@@ -1121,6 +1127,25 @@ type ShiftPassenger struct {
 	RemovedBy        string     `json:"removed_by"`
 	RemovedAt        *time.Time `json:"removed_at"`
 	RemovalReason    string     `json:"removal_reason"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// ShiftJoinRequest is a passenger of the service asking for a seat on a term shift, at
+// one of the stops of its route. The owner decides it. Like the service join
+// requests it is never reused: asking again after a refusal writes a new row.
+type ShiftJoinRequest struct {
+	ID               string     `json:"id" gorm:"primary_key"`
+	ShiftID          string     `json:"shift_id" gorm:"index;not null"`
+	ServiceID        string     `json:"service_id" gorm:"index;not null"`
+	PassengerID      string     `json:"passenger_id" gorm:"index;not null"`
+	LocationSequence int        `json:"location_sequence" gorm:"not null"`
+	Note             string     `json:"note"`
+	Status           string     `json:"status" gorm:"index;not null"`
+	RequestedAt      time.Time  `json:"requested_at" gorm:"not null"`
+	DecidedBy        string     `json:"decided_by"`
+	DecidedAt        *time.Time `json:"decided_at"`
+	DecisionNote     string     `json:"decision_note"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
@@ -1281,8 +1306,33 @@ type ShiftDetails struct {
 	SeatCapacity     int           `json:"seat_capacity"`
 	OccupiedSeats    int           `json:"occupied_seats"`
 	Status           string        `json:"status"`
+	Term             bool          `json:"term"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+// ShiftJoinRequestDetails is a join request with who asked, for which shift and which
+// stop, and how full the shift is.
+type ShiftJoinRequestDetails struct {
+	ID               string     `json:"id"`
+	ShiftID          string     `json:"shift_id"`
+	ShiftName        string     `json:"shift_name"`
+	ShiftStatus      string     `json:"shift_status"`
+	ServiceID        string     `json:"service_id"`
+	ServiceName      string     `json:"service_name"`
+	PassengerID      string     `json:"passenger_id"`
+	PassengerName    string     `json:"passenger_name"`
+	PassengerMobile  string     `json:"passenger_mobile"`
+	LocationSequence int        `json:"location_sequence"`
+	Location         string     `json:"location"`
+	LocationTime     string     `json:"location_time"`
+	Note             string     `json:"note"`
+	Status           string     `json:"status"`
+	SeatCapacity     int        `json:"seat_capacity"`
+	OccupiedSeats    int        `json:"occupied_seats"`
+	RequestedAt      time.Time  `json:"requested_at"`
+	DecidedAt        *time.Time `json:"decided_at"`
+	DecisionNote     string     `json:"decision_note"`
 }
 
 type ShiftPassengerDetails struct {

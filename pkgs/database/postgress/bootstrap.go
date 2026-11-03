@@ -103,6 +103,7 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&Shift{},
 		&ShiftLocation{},
 		&ShiftPassenger{},
+		&ShiftJoinRequest{},
 		&ShiftOccurrence{},
 		&ShiftAttendance{},
 		&ShiftOccurrenceStop{},
@@ -388,6 +389,8 @@ func createPickDropConstraints(db *gorm.DB) error {
 			ON pick_drop_vehicles (vehicle_id) WHERE status IN ('pending', 'approved')`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_passengers_active
 			ON shift_passengers (shift_id, passenger_id) WHERE status = 'active'`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_join_requests_pending
+			ON shift_join_requests (shift_id, passenger_id) WHERE status = 'pending'`,
 		`CREATE INDEX IF NOT EXISTS idx_shifts_days_of_week ON shifts USING gin (days_of_week)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_occurrences_in_transit_driver
 			ON shift_occurrences (driver_id) WHERE status = 'in_transit'`,

@@ -205,13 +205,20 @@ func GetShiftHandler(ctx *gin.Context) {
 }
 
 func readShiftListFilter(ctx *gin.Context) (shiftListFilter, error) {
-	return ParseShiftListFilter(
+	filter, err := ParseShiftListFilter(
 		ctx.DefaultQuery(constants.Status_Key, ""),
 		ctx.DefaultQuery(constants.Day_Of_Week_Key, ""),
 		ctx.DefaultQuery(constants.Search_Loc_Key, ""),
 		ctx.DefaultQuery(constants.Start_Time_Key, ""),
 		ctx.DefaultQuery(constants.End_Time_Key, ""),
 	)
+	if err != nil {
+		return filter, err
+	}
+
+	filter.Term, err = ParseTermFilter(ctx.Query("term"))
+
+	return filter, err
 }
 
 // the shifts of the owner's service
@@ -1162,4 +1169,216 @@ func GetOpenShiftHandler(ctx *gin.Context) {
 	}
 
 	ctx.Redirect(http.StatusFound, fmt.Sprintf("%s?page=shiftrequests&request_id=%s", constants.APP_BASE_URL, id))
+}
+
+// refuse answers a request that cannot be served with the reason, which is already fit
+// for the caller to read.
+func refuse(ctx *gin.Context, sessionId, what string, err error) {
+	logger.LogError(sessionId, what+" error: "+err.Error())
+	ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+		Code:    http.StatusBadRequest,
+		Message: err.Error(),
+	})
+}
+
+// the owner gives a term shift a later end date
+func ExtendShiftHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in ExtendShiftHandler", sessionId)
+
+	var request ExtendShiftRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		refuse(ctx, sessionId, "binding", fmt.Errorf(constants.Update_Failed, "shift"))
+		return
+	}
+
+	if err := ValidateExtendShift(&request); err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	resp, err := ExtendShift(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		refuse(ctx, sessionId, "extend shift", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from ExtendShiftHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Updated_Successfully, "Shift"), resp))
+}
+
+// the shifts of the services the calling passenger belongs to, theirs or not
+func GetServiceShiftsForPassengerHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetServiceShiftsForPassengerHandler", sessionId)
+
+	serviceId := ctx.Query(constants.Service_Key)
+	if serviceId != "" {
+		if err := ValidateId(serviceId, "service id"); err != nil {
+			refuse(ctx, sessionId, "validation", err)
+			return
+		}
+	}
+
+	filter, err := readShiftListFilter(ctx)
+	if err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		refuse(ctx, sessionId, "page", fmt.Errorf(constants.Invalid_Data, "page"))
+		return
+	}
+
+	resp, err := GetServiceShiftsForPassenger(ctx, sessionId, ctx.GetString(constants.User_KEY), serviceId, filter, page)
+	if err != nil {
+		refuse(ctx, sessionId, "get shifts", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from GetServiceShiftsForPassengerHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// a passenger asks for a seat on a term shift of their service
+func RequestShiftSeatHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in RequestShiftSeatHandler", sessionId)
+
+	var request ShiftJoinInput
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		refuse(ctx, sessionId, "binding", fmt.Errorf(constants.Creation_Failed, "shift join request"))
+		return
+	}
+
+	if err := ValidateShiftJoin(&request); err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	resp, err := RequestShiftSeat(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		refuse(ctx, sessionId, "request shift seat", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from RequestShiftSeatHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Created_Successfully, "Shift join request"), resp))
+}
+
+// a passenger takes back a request nobody has decided yet
+func WithdrawShiftSeatRequestHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in WithdrawShiftSeatRequestHandler", sessionId)
+
+	requestId := ctx.Query(constants.Request_Key)
+	if err := ValidateId(requestId, "request id"); err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	if err := WithdrawShiftSeatRequest(ctx, sessionId, ctx.GetString(constants.User_KEY), requestId); err != nil {
+		refuse(ctx, sessionId, "withdraw shift join request", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawShiftSeatRequestHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Shift join request withdrawn")))
+}
+
+// the seats the calling passenger has asked for
+func GetMyShiftJoinsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetMyShiftJoinsHandler", sessionId)
+
+	status, err := ParseJoinStatus(ctx.Query(constants.Status_Key), constants.Shift_Status_All)
+	if err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		refuse(ctx, sessionId, "page", fmt.Errorf(constants.Invalid_Data, "page"))
+		return
+	}
+
+	resp, err := GetMyShiftJoins(ctx, sessionId, ctx.GetString(constants.User_KEY), status, page)
+	if err != nil {
+		refuse(ctx, sessionId, "get join requests", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from GetMyShiftJoinsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// the requests for seats on the owner's shifts, the waiting ones unless asked otherwise
+func GetShiftJoinsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetShiftJoinsHandler", sessionId)
+
+	shiftId := ctx.Query(constants.Shift_Key)
+	if shiftId != "" {
+		if err := ValidateId(shiftId, "shift id"); err != nil {
+			refuse(ctx, sessionId, "validation", err)
+			return
+		}
+	}
+
+	status, err := ParseJoinStatus(ctx.Query(constants.Status_Key), constants.Join_Request_Pending)
+	if err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	page, err := utils.GetPageNumber(ctx)
+	if err != nil {
+		refuse(ctx, sessionId, "page", fmt.Errorf(constants.Invalid_Data, "page"))
+		return
+	}
+
+	resp, err := GetShiftJoins(ctx, sessionId, ctx.GetString(constants.User_KEY), shiftId, status, page)
+	if err != nil {
+		refuse(ctx, sessionId, "get join requests", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from GetShiftJoinsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// the owner approves or rejects requests for seats
+func DecideShiftJoinsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in DecideShiftJoinsHandler", sessionId)
+
+	var request DecideShiftJoinsRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		refuse(ctx, sessionId, "binding", fmt.Errorf(constants.Update_Failed, "shift join requests"))
+		return
+	}
+
+	if err := ValidateDecideShiftJoins(&request); err != nil {
+		refuse(ctx, sessionId, "validation", err)
+		return
+	}
+
+	resp, err := DecideShiftJoins(ctx, sessionId, ctx.GetString(constants.User_KEY), request)
+	if err != nil {
+		refuse(ctx, sessionId, "decide shift join requests", err)
+		return
+	}
+
+	logger.LogInfo("Response returned from DecideShiftJoinsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Updated_Successfully, "Shift join requests"), resp))
 }

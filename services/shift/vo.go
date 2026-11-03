@@ -61,9 +61,12 @@ func mapShiftSummary(details postgress.ShiftDetails, now time.Time) ShiftSummary
 		EndTime:          details.EndTime,
 		Seats:            seatInfo(details.SeatCapacity, details.OccupiedSeats),
 		Status:           details.Status,
-		NextOccurrence:   next,
-		OpenURL:          openURL,
-		CreatedAt:        details.CreatedAt,
+		Term:             details.Term,
+		EndingSoon: details.Term && details.Status == constants.Shift_Status_Active && details.EndDate != "" &&
+			details.EndDate <= database.AddDays(database.BusinessToday(), constants.Shift_Ending_Notice_Days),
+		NextOccurrence: next,
+		OpenURL:        openURL,
+		CreatedAt:      details.CreatedAt,
 	}
 }
 
@@ -424,6 +427,42 @@ func shiftRequestsPage(rows []postgress.ShiftRequestDetails, locations []postgre
 	}
 
 	return ShiftRequestsResponse{
+		TotalPages: utils.CalculatePagesize(totalRows),
+		Requests:   requests,
+	}
+}
+
+func shiftJoinsPage(rows []postgress.ShiftJoinRequestDetails, totalRows int64, asOwner bool) ShiftJoinsResponse {
+	requests := []ShiftJoinItem{}
+	for _, row := range rows {
+		item := ShiftJoinItem{
+			ID:               row.ID,
+			ShiftId:          row.ShiftID,
+			ShiftName:        row.ShiftName,
+			ShiftStatus:      row.ShiftStatus,
+			ServiceId:        row.ServiceID,
+			ServiceName:      row.ServiceName,
+			PassengerId:      row.PassengerID,
+			PassengerName:    row.PassengerName,
+			LocationSequence: row.LocationSequence,
+			Location:         row.Location,
+			Time:             row.LocationTime,
+			Note:             row.Note,
+			Status:           row.Status,
+			Seats:            seatInfo(row.SeatCapacity, row.OccupiedSeats),
+			RequestedAt:      row.RequestedAt,
+			DecidedAt:        row.DecidedAt,
+			DecisionNote:     row.DecisionNote,
+		}
+
+		if asOwner {
+			item.PassengerMobile = row.PassengerMobile
+		}
+
+		requests = append(requests, item)
+	}
+
+	return ShiftJoinsResponse{
 		TotalPages: utils.CalculatePagesize(totalRows),
 		Requests:   requests,
 	}

@@ -1544,3 +1544,101 @@ New folder **16 · Profile, Pictures, Ride Edits** with real recorded responses,
 - [ ] Ride screen: edit time, places and route up to 30 minutes before the start; the 400 for too late is handled; riders see the `ride_updated` push.
 - [ ] Edit profile screen for name and gender.
 - [ ] Mobile change: password, code to the new number, resend, confirm; signs in with the new number afterwards; hidden for sub accounts.
+
+## 67. Part K: seeing a service's shifts, editing running shifts, term shifts, in one minute
+
+Four things, all on endpoints that already exist or sit next to them:
+
+1. A passenger sees **every shift of the services they belong to**, not only the ones they ride.
+2. The owner may change a shift **after it has started** (driver, vehicle, route, days, passengers). Everybody involved gets a push. This needed no new endpoint, only that the app stops hiding the edit screens once `startDate` is behind us.
+3. A **term shift** (`term: true`) is the long running kind, monthly or whatever dates the owner picks. It always has an `endDate`. The owner is warned a week before it ends and can **extend** it.
+4. A passenger can **ask for a seat** on a term shift. The owner approves or rejects.
+
+## 68. Seeing a service's shifts (passenger)
+
+| Call | What |
+|---|---|
+| `GET /passenger/pickdrop/shifts?page=` | Every shift of every service the passenger belongs to. Optional `service_id` (one service, refused if they are not in it), `term=true\|false`, and the same `status`, `day_of_week`, `search`, `start_time`, `end_time` as the other shift lists. |
+| `GET /passenger/shift/detail?shift_id=` | Now works for any shift of a service they belong to. |
+
+Every shift row (this list, `/passenger/shifts`, the detail) gained:
+
+| Field | Meaning |
+|---|---|
+| `term` | long running shift |
+| `endingSoon` | a term shift within seven days of its end (the owner sees this, riders do not need it) |
+| `myStatus` | `on_shift`, `request_pending`, or missing |
+| `canRequestSeat` | show the *Ask for a seat* button: a term shift, active, a free seat, and not already on it or waiting |
+
+What a passenger who is **not** riding does not get: the driver's mobile number, the list of riders, the shift's announcements. The route, seats and driver name are shown. A passenger who is not in the service gets a 400 on both calls.
+
+## 69. Changing a running shift (owner)
+
+`PATCH /shift` and `PUT /shift/passengers` are unchanged. They were never blocked once a shift started, only once it was completed or deleted. A trip still ahead follows the edit completely. A trip already under way keeps its route and times, but **its driver and vehicle can be replaced** (section 73). Pushes: `shift_updated` to the riders, the driver and the vehicle's owner (the old and the new driver, and the old and the new vehicle's owner, when those change), `shift_passenger` to a passenger added, moved or removed.
+
+## 70. Term shifts and extending them
+
+- `POST /shift` takes `term: true`. It then needs `endDate`, at most 366 days from today, otherwise 400. A term shift cannot be made open ended later.
+- `PATCH /shift/extend` with `{shiftId, endDate}`. Owner only, term shifts only, active only, and the new date must be later than the current one. It runs the clash checks over the longer run, so it can be refused because the driver, vehicle or a rider is busy. The response is the shift detail. Riders, the driver and the vehicle's owner get a `shift_updated` push titled *Shift Extended*.
+- Seven days before the end the **owner** gets a `shift_ending` push ("ends on … with N passenger(s) on it"). Once per end date: extending moves the end date and arms it again. Nobody else is pushed. On the owner's list use `endingSoon` to flag the row and offer *Extend*.
+- When the end date passes the shift becomes `completed` as before and can no longer be extended. The owner builds a new one.
+- `term=true|false` narrows `GET /shift`, `/shift/mine`, `/passenger/shifts`.
+
+## 71. Seat requests
+
+Passenger:
+
+| Call | Body / query | Notes |
+|---|---|---|
+| `POST /passenger/shift/join` | `{shiftId, locationSequence, note}` | `locationSequence` is the stop they board at, 1 to the route length. Only a term shift of a service they belong to, active, with a free seat, one waiting request per shift. Returns `{requestId}`. |
+| `DELETE /passenger/shift/join?request_id=` | | Withdraw until it is decided. |
+| `GET /passenger/shift/joins?status=&page=` | | `status`: `pending`, `approved`, `rejected`, `withdrawn`, `cancelled`, `all` (default). Each row has the shift, the stop and time, the seats left, `decisionNote`. |
+
+Owner:
+
+| Call | Body / query | Notes |
+|---|---|---|
+| `GET /shift/joins?status=&shift_id=&page=` | | Waiting by default, oldest first. Rows carry the passenger's name and mobile. |
+| `PATCH /shift/joins` | `{decisions: [{requestId, approve, reason}]}` | Up to 80, each its own transaction. Response `{applied: [], skipped: []}`; a skipped row has `reason` (shift full, a clash, already decided, the passenger left). A skipped request stays waiting unless it was already decided. |
+
+Approving puts the passenger on the shift exactly as the owner's own add does, so seat counts, clashes and the "driver cannot ride their own shift" rule all still apply. Pushes: `shift_join_request` to the owner on a new request; `shift_passenger` ("You have been added…") to the passenger on approval, `shift_join_decision` with the reason on rejection. Waiting requests become `cancelled` when the shift is deleted or ends, or the passenger leaves the service or stops riding.
+
+## 72. Postman and done when (Part K)
+
+New folder **17 · Term Shifts, Seat Requests & Browsing** with recorded responses for every call above, including the refusals. *Create Shift* in folder 5 mentions `term`.
+
+- [ ] Passenger home: a tab or section listing the service's shifts (`/passenger/pickdrop/shifts`), with a *Term* filter, using `myStatus` and `canRequestSeat`.
+- [ ] Shift detail for a shift the passenger is not on: route, seats, driver; no rider list.
+- [ ] *Ask for a seat*: pick a stop from the route, optional note; pending state; withdraw; list of my requests with the decision and its reason.
+- [ ] Owner: create a shift as *term* (end date required, 366 days at most); `endingSoon` badge and an *Extend* action; handle the 400 for a clash.
+- [ ] Owner: a seat requests screen (waiting by default) with approve/reject in bulk; show `skipped` reasons.
+- [ ] Edit screens stay available on a running shift.
+- [ ] Handle the new push types `shift_ending`, `shift_join_request`, `shift_join_decision`, each carrying `shift_id` and `service_id`.
+
+## 73. Handing over a trip that is under way
+
+A car breaks down and another is sent, or a driver cannot go on: the owner replaces the driver and/or the vehicle **while the trip is `in_transit`**. It is the same call as any other edit, `PATCH /shift` with `driverId` and/or `vehicleId` (section 69). Nothing new to call.
+
+What happens to the trip under way:
+
+- It keeps its route, its times, the stops already reached and the passengers on it. Only its driver and vehicle (name, mobile, number) change.
+- From that moment **only the new driver** can `POST /shift/trip/reached` for it. The old driver gets a 400 `You are not the driver of this shift`. The new driver sees it under `GET /shift/trips?status=in_transit` and `GET /shift/trip`.
+- A trip that is due but whose driver never started it goes to the replacement the same way.
+- The replacement must not be on another trip that is under way (their own, or the vehicle's). The call is refused with `... is on another trip that is under way, so it cannot take over this one`. Show it as is.
+- Seats, clashes and eligibility are checked as for any driver or vehicle change, so a vehicle that cannot seat the shift's passengers is refused.
+
+Pushes (all carry `shift_id` and `service_id`):
+
+| To | Type | Title | Meaning |
+|---|---|---|---|
+| New driver | `shift_assigned` | *Take Over A Trip* | open the trip and carry on marking stops |
+| Old driver | `shift_assigned` | *Shift Assigned* | "You are no longer driving the trip ..." |
+| Each passenger travelling on that trip (not those marked absent) | `shift_updated` | *Your Trip Has A New Driver* | the driver's name, mobile and the vehicle number |
+| The shift's other parties | `shift_updated` | *Shift Updated* | as for any edit |
+
+App work:
+
+- [ ] Owner: the shift edit screen stays available for a shift whose trip is under way; on it, offer *Replace driver* and *Replace vehicle* and say plainly that the trip carries on with the replacement.
+- [ ] Driver: when the push *Take Over A Trip* arrives, deep link to the trip detail (`GET /shift/trip?shift_id=&date=` with today's date). When the old driver opens a trip that is no longer theirs, handle the 400 by leaving the trip screen.
+- [ ] Passenger: on *Your Trip Has A New Driver* refresh the live trip and show the new driver and vehicle number.
+- [ ] Postman: folder **17**, request *Hand Over A Trip Under Way*, with the handover, the old driver's refusal and the hand back.

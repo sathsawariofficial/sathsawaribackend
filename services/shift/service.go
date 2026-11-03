@@ -83,6 +83,29 @@ func UpdateShift(ctx *gin.Context, sessionId, ownerId string, request UpdateShif
 	return
 }
 
+// ExtendShift gives a term shift a later end date and tells everybody on it.
+func ExtendShift(ctx *gin.Context, sessionId, ownerId string, request ExtendShiftRequest) (resp ShiftDetailResponse, err error) {
+	logger.LogInfo("Request received in ExtendShift", sessionId)
+
+	before, after, err := updateShift(ctx, sessionId, ownerId, UpdateShiftRequest{
+		ShiftId:    request.ShiftId,
+		EndDate:    &request.EndDate,
+		extendOnly: true,
+	})
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "shift"))
+		return
+	}
+
+	notifyShiftExtended(ctx, sessionId, ownerId, before, after)
+
+	resp, err = GetShift(ctx, sessionId, ownerId, after.Shift.ID)
+
+	logger.LogInfo("Response returned from ExtendShift", sessionId)
+
+	return
+}
+
 func UpdateShiftPassengers(ctx *gin.Context, sessionId, ownerId string, request UpdateShiftPassengersRequest) (resp UpdateShiftPassengersResponse, err error) {
 	logger.LogInfo("Request received in UpdateShiftPassengers", sessionId)
 
@@ -154,13 +177,39 @@ func GetPassengerShift(ctx *gin.Context, sessionId, passengerId, shiftId string)
 		return
 	}
 
-	if !onShift(view.Passengers, passengerId) {
-		err = errors.New(constants.Not_Shift_Passenger)
-		logger.LogError(sessionId, err)
-		return
+	riding := onShift(view.Passengers, passengerId)
+
+	// a member of the service may look at a shift they are not on: its route, its
+	// seats and who drives it, not who rides it nor what is announced to the riders
+	if !riding {
+		member, memberErr := passengerMember(ctx, view.Details.ServiceID, passengerId)
+		if memberErr != nil {
+			logger.LogError(sessionId, "failed to check the membership error: "+memberErr.Error())
+			err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shift")
+			return
+		}
+
+		if !member {
+			err = errors.New(constants.Not_Shift_Passenger)
+			logger.LogError(sessionId, err)
+			return
+		}
+
+		view.Passengers = nil
+		view.Announcements = nil
+		view.TotalAnnouncements = 0
 	}
 
 	resp = shiftDetailResp(view, passengerId, database.BusinessNow())
+
+	_, pending, err := passengerStanding(ctx, passengerId, []string{shiftId})
+	if err != nil {
+		logger.LogError(sessionId, "failed to read where the passenger stands error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shift")
+		return
+	}
+
+	markStanding(&resp.Shift, riding, pending[shiftId])
 
 	logger.LogInfo("Response returned from GetPassengerShift", sessionId)
 
@@ -303,9 +352,91 @@ func GetPassengerShifts(ctx *gin.Context, sessionId, passengerId string, filter 
 
 	resp = shiftsPage(rows, totalRows, database.BusinessNow())
 
+	if err = markShiftsForPassenger(ctx, passengerId, &resp); err != nil {
+		logger.LogError(sessionId, "failed to read where the passenger stands error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shifts")
+		return
+	}
+
 	logger.LogInfo("Response returned from GetPassengerShifts", sessionId)
 
 	return
+}
+
+// GetServiceShiftsForPassenger lists the shifts of the services the passenger belongs
+// to, theirs and the ones they are not on, with how they stand with each and whether
+// they can ask for a seat. One service when serviceId is given.
+func GetServiceShiftsForPassenger(ctx *gin.Context, sessionId, passengerId, serviceId string, filter shiftListFilter, page int) (resp ShiftsResponse, err error) {
+	logger.LogInfo("Request received in GetServiceShiftsForPassenger", sessionId)
+
+	if !utils.IsStringEmpty(serviceId) {
+		var member bool
+		if member, err = passengerMember(ctx, serviceId, passengerId); err != nil {
+			logger.LogError(sessionId, "failed to check the membership error: "+err.Error())
+			err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shifts")
+			return
+		}
+
+		if !member {
+			err = errors.New(constants.Not_Service_Member)
+			logger.LogError(sessionId, err)
+			return
+		}
+	}
+
+	rows, totalRows, err := listShifts(ctx, func(query *gorm.DB) *gorm.DB {
+		query = query.Where(`shifts.service_id IN (
+			SELECT service_id FROM pick_drop_passengers WHERE passenger_id = ? AND status = ?
+		)`, passengerId, constants.Membership_Status_Approved)
+
+		if !utils.IsStringEmpty(serviceId) {
+			query = query.Where("shifts.service_id = ?", serviceId)
+		}
+
+		return query
+	}, filter, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the shifts error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shifts")
+		return
+	}
+
+	resp = shiftsPage(rows, totalRows, database.BusinessNow())
+
+	if err = markShiftsForPassenger(ctx, passengerId, &resp); err != nil {
+		logger.LogError(sessionId, "failed to read where the passenger stands error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the shifts")
+		return
+	}
+
+	logger.LogInfo("Response returned from GetServiceShiftsForPassenger", sessionId)
+
+	return
+}
+
+func markShiftsForPassenger(ctx *gin.Context, passengerId string, resp *ShiftsResponse) error {
+	ids := make([]string, 0, len(resp.Shifts))
+	for _, summary := range resp.Shifts {
+		ids = append(ids, summary.ID)
+	}
+
+	riding, pending, err := passengerStanding(ctx, passengerId, ids)
+	if err != nil {
+		return err
+	}
+
+	for index := range resp.Shifts {
+		markStanding(&resp.Shifts[index], riding[resp.Shifts[index].ID], pending[resp.Shifts[index].ID])
+	}
+
+	return nil
+}
+
+func passengerMember(ctx *gin.Context, serviceId, passengerId string) (bool, error) {
+	reqCtx, cancel := withTimeout(ctx)
+	defer cancel()
+
+	return isServiceMember(database.DatabaseConn.Postgres.WithContext(reqCtx), serviceId, passengerId)
 }
 
 // GetShiftHistory lists every shift the owner's service ever ran, deleted ones included.
@@ -656,6 +787,113 @@ func OpenShift(ctx *gin.Context, sessionId, code string, isShift bool) (id strin
 	}
 
 	logger.LogInfo("Response returned from OpenShift", sessionId)
+
+	return
+}
+
+// RequestShiftSeat is a passenger asking for a seat on a term shift of their service.
+func RequestShiftSeat(ctx *gin.Context, sessionId, passengerId string, request ShiftJoinInput) (resp ShiftJoinResponse, err error) {
+	logger.LogInfo("Request received in RequestShiftSeat", sessionId)
+
+	result, err := createShiftJoin(ctx, sessionId, passengerId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "shift join request"))
+		return
+	}
+
+	notifyJoinRequested(ctx, sessionId, result)
+
+	resp = ShiftJoinResponse{RequestId: result.Request.ID}
+
+	logger.LogInfo("Response returned from RequestShiftSeat", sessionId)
+
+	return
+}
+
+func WithdrawShiftSeatRequest(ctx *gin.Context, sessionId, passengerId, requestId string) (err error) {
+	logger.LogInfo("Request received in WithdrawShiftSeatRequest", sessionId)
+
+	if err = withdrawShiftJoin(ctx, sessionId, passengerId, requestId); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.DELETE_Failed, "shift join request"))
+		return
+	}
+
+	logger.LogInfo("Response returned from WithdrawShiftSeatRequest", sessionId)
+
+	return
+}
+
+func GetMyShiftJoins(ctx *gin.Context, sessionId, passengerId, status string, page int) (resp ShiftJoinsResponse, err error) {
+	logger.LogInfo("Request received in GetMyShiftJoins", sessionId)
+
+	rows, totalRows, err := getShiftJoins(ctx, func(query *gorm.DB) *gorm.DB {
+		return query.Where("shift_join_requests.passenger_id = ?", passengerId)
+	}, status, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the join requests error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the join requests")
+		return
+	}
+
+	resp = shiftJoinsPage(rows, totalRows, false)
+
+	logger.LogInfo("Response returned from GetMyShiftJoins", sessionId)
+
+	return
+}
+
+// GetShiftJoins lists the requests for seats on the owner's shifts, one shift when
+// shiftId is given.
+func GetShiftJoins(ctx *gin.Context, sessionId, ownerId, shiftId, status string, page int) (resp ShiftJoinsResponse, err error) {
+	logger.LogInfo("Request received in GetShiftJoins", sessionId)
+
+	rows, totalRows, err := getShiftJoins(ctx, func(query *gorm.DB) *gorm.DB {
+		query = query.Where("pick_drop_services.owner_driver_id = ?", ownerId).
+			Where("pick_drop_services.status = ?", constants.Status_Active)
+
+		if !utils.IsStringEmpty(shiftId) {
+			query = query.Where("shift_join_requests.shift_id = ?", shiftId)
+		}
+
+		return query
+	}, status, page)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get the join requests error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the join requests")
+		return
+	}
+
+	resp = shiftJoinsPage(rows, totalRows, true)
+
+	logger.LogInfo("Response returned from GetShiftJoins", sessionId)
+
+	return
+}
+
+// DecideShiftJoins approves or rejects requests one by one, each in a transaction of
+// its own, so one that cannot be given a seat does not hold up the others.
+func DecideShiftJoins(ctx *gin.Context, sessionId, ownerId string, request DecideShiftJoinsRequest) (resp DecideShiftJoinsResponse, err error) {
+	logger.LogInfo("Request received in DecideShiftJoins", sessionId)
+
+	resp = DecideShiftJoinsResponse{Applied: []ShiftJoinResult{}, Skipped: []ShiftJoinResult{}}
+
+	for _, decision := range request.Decisions {
+		result := ShiftJoinResult{RequestId: decision.RequestId, Approved: decision.Approve}
+
+		decided, e := decideShiftJoin(ctx, sessionId, ownerId, decision)
+		if e != nil {
+			result.Reason = utils.ClientError(sessionId, e, constants.General_Error).Error()
+			resp.Skipped = append(resp.Skipped, result)
+			continue
+		}
+
+		notifyJoinDecided(ctx, sessionId, ownerId, decided)
+
+		result.Applied = true
+		resp.Applied = append(resp.Applied, result)
+	}
+
+	logger.LogInfo("Response returned from DecideShiftJoins", sessionId)
 
 	return
 }
