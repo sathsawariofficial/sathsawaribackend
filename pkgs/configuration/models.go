@@ -42,8 +42,11 @@ type General struct {
 	DocsPath string `json:"docs_path"`
 	// MediaPath is the folder uploaded pictures are kept in, ./media when empty. It has
 	// to be a volume that outlives the process.
-	MediaPath string  `json:"media_path"`
-	Tickers   Tickers `json:"tickers"`
+	MediaPath string `json:"media_path"`
+	// MediaURL is the public address pictures are linked under, such as an ngrok
+	// address while testing, with the production site used when empty.
+	MediaURL string  `json:"media_url"`
+	Tickers  Tickers `json:"tickers"`
 }
 
 type Tickers struct {

@@ -504,7 +504,7 @@ r = call("Shift that never runs (refused)", "POST", "/api/v1/shift", OWNER,
 check("The refusal says it would never run", "never run" in str(r.get("message")), str(r.get("message")))
 call("Shift from a place straight to the same place (refused)", "POST", "/api/v1/shift", OWNER,
      variant(vehicleId=V3, locations=[at(BAHRIA, "10:00"), at(BAHRIA, "10:30")], passengers=[]),
-     expect=400, note="two stops in a row at one place is not a route, a loop back through other stops is")
+     expect=400, note="a route that never leaves one place is not a trip; a wait or return (A, B, B, A) is fine")
 call("Member driver builds a shift (refused)", "POST", "/api/v1/shift", DRV2,
      variant(driverId=DRV2_ID, vehicleId=V2, locations=[at(BAHRIA, "10:00"), at(ROOTS, "10:30")],
              passengers=[]),

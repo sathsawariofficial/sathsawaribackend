@@ -209,7 +209,7 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 		return
 	}
 
-	if err = utils.RefuseRepeatedStop(request.Locations); err != nil {
+	if err = utils.RefuseStationaryRoute(request.Locations); err != nil {
 		return
 	}
 
@@ -272,7 +272,7 @@ func ValidateUpdateShift(request *UpdateShiftRequest) (err error) {
 			return
 		}
 
-		if err = utils.RefuseRepeatedStop(request.Locations); err != nil {
+		if err = utils.RefuseStationaryRoute(request.Locations); err != nil {
 			return
 		}
 	}
@@ -465,7 +465,7 @@ func ValidateShiftRequest(request *ShiftRequestInput) (err error) {
 		return
 	}
 
-	return utils.RefuseRepeatedStop(request.Locations)
+	return utils.RefuseStationaryRoute(request.Locations)
 }
 
 // ParseShiftListFilter reads the optional narrowing of a shift list, the active

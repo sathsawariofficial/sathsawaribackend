@@ -828,6 +828,24 @@ func RefuseRepeatedStop(locations []RouteLocation) error {
 	return nil
 }
 
+// RefuseStationaryRoute is the rule for timed routes (shifts and their requests): the
+// same place twice in a row is fine, because that is a wait or a return (home, office
+// at 09:00, office again at 17:00, home), but a route that never leaves one place is
+// still not a trip.
+func RefuseStationaryRoute(locations []RouteLocation) error {
+	for index := 1; index < len(locations); index++ {
+		if NormalizePlace(locations[index].Location) != NormalizePlace(locations[0].Location) {
+			return nil
+		}
+	}
+
+	if len(locations) > 1 {
+		return fmt.Errorf(constants.Repeated_Stop, 2, 1)
+	}
+
+	return nil
+}
+
 func Refuse(message string) error {
 	return constants.Refuse(message)
 }
@@ -1185,7 +1203,12 @@ func MediaURL(path string) string {
 		return ""
 	}
 
-	return constants.APP_BASE_URL + "media/" + path
+	base := constants.APP_BASE_URL
+	if configured := configuration.ConfigurationData.General.MediaURL; configured != "" {
+		base = strings.TrimRight(configured, "/") + "/"
+	}
+
+	return base + "media/" + path
 }
 
 // SaveImage checks an uploaded picture and keeps it under the media folder, in a

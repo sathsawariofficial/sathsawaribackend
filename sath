@@ -256,7 +256,9 @@ INPUT:
   utils.NormalizeVehicleNumber (upper case), service names are unique among live
   services ignoring case and spacing. A user search reaches LIKE/ILIKE only through
   utils.LikeTerm, so %, _ and \ are matched literally.
-- A route never has the same place twice in a row (utils.RefuseRepeatedStop), a
+- A pick & drop route never has the same place twice in a row (utils.RefuseRepeatedStop);
+  a shift or shift request may (a wait or a return) but never stays at one place
+  (utils.RefuseStationaryRoute). A
   shift has to have at least one date it runs, and when a route changes passengers
   keep their place, not their stop number.
 
