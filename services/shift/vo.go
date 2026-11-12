@@ -62,6 +62,7 @@ func mapShiftSummary(details postgress.ShiftDetails, now time.Time) ShiftSummary
 		Seats:            seatInfo(details.SeatCapacity, details.OccupiedSeats),
 		Status:           details.Status,
 		Term:             details.Term,
+		ReturnOfShiftId:  details.ReturnOfShiftID,
 		EndingSoon: details.Term && details.Status == constants.Shift_Status_Active && details.EndDate != "" &&
 			details.EndDate <= database.AddDays(database.BusinessToday(), constants.Shift_Ending_Notice_Days),
 		NextOccurrence: next,

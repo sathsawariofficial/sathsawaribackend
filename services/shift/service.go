@@ -41,10 +41,11 @@ func shiftReadError(sessionId string, err error) error {
 // the owner or an approved driver, the vehicle approved with a valid seat count, the
 // passengers approved members who fit in the vehicle, and none of them may already be
 // on an overlapping shift in any service or, for the driver and vehicle, on a ride.
+// A returnShift builds the way back as a linked shift of its own in the same go.
 func CreateShift(ctx *gin.Context, sessionId, ownerId string, request CreateShiftRequest) (resp CreateShiftResponse, err error) {
 	logger.LogInfo("Request received in CreateShift", sessionId)
 
-	result, err := createShift(ctx, sessionId, ownerId, request)
+	result, returned, err := createShift(ctx, sessionId, ownerId, request)
 	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "shift"))
 		return
@@ -56,6 +57,12 @@ func CreateShift(ctx *gin.Context, sessionId, ownerId string, request CreateShif
 		ShiftId: result.Shift.ID,
 		Seats:   seatInfo(result.Shift.SeatCapacity, result.Shift.OccupiedSeats),
 		OpenURL: publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, result.Shift.ID),
+	}
+
+	if returned.Shift.ID != "" {
+		notifyShiftCreated(ctx, sessionId, ownerId, returned)
+		resp.ReturnShiftId = returned.Shift.ID
+		resp.ReturnOpenURL = publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, returned.Shift.ID)
 	}
 
 	logger.LogInfo("Response returned from CreateShift", sessionId)

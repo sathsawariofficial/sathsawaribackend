@@ -1526,6 +1526,19 @@ call("Term shift past a year (refused)", "POST", "/api/v1/shift", OWNER, {**term
 r = call("Create a term shift", "POST", "/api/v1/shift", OWNER, term_shift)
 ENV["term_shift"] = data(r, "shiftId")
 TERM = ENV["term_shift"]
+# a shift and its way back are built together: the return is a linked shift of its own
+with_return = {"driverId": DRV2_ID, "vehicleId": V2, "daysOfWeek": [1, 2, 3], "startDate": day(2), "endDate": "",
+               "locations": [at(G11, "22:00"), at(BLUE, "22:45")], "passengers": [],
+               "returnShift": {"locations": [at(BLUE, "23:00"), at(G11, "23:45")]}}
+call("Return shift that overlaps the shift (refused)", "POST", "/api/v1/shift", OWNER,
+     {**with_return, "returnShift": {"locations": [at(BLUE, "22:30"), at(G11, "23:15")]}}, expect=400,
+     note="the way back is checked like any shift, and refusing it refuses the whole call")
+r = call("Create a shift with its return shift", "POST", "/api/v1/shift", OWNER, with_return,
+         note="returnShift carries only its route; driver, vehicle, days, dates and kind are the shift's own")
+ENV["return_shift"] = data(r, "returnShiftId")
+r = call("Open the return shift", "GET", f"/api/v1/shift/detail?shift_id={ENV['return_shift']}", OWNER,
+         note="returnOfShiftId names the shift it returns; after that it is edited and deleted like any other")
+check("The return says which shift it returns", bool(data(r, "shift", "returnOfShiftId")), "")
 call("Term shifts only", "GET", "/api/v1/shift?term=true&page=1", OWNER, note="term=true or term=false narrows any shift list")
 r = call("Passenger lists the shifts of their services", "GET", "/api/v1/passenger/pickdrop/shifts?page=1", P1,
          note="every shift of the services they belong to; myStatus says on_shift or request_pending, canRequestSeat says whether they may ask")

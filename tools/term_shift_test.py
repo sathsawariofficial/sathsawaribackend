@@ -467,6 +467,67 @@ check("F9 the owner deletes a shift with a request on it", st == 200, (st, r))
 check("F10 the request is cancelled", sql(f"SELECT status FROM shift_join_requests WHERE id='{REQ6}'") == "cancelled")
 
 # =============================================================================
+section("H · a return shift built together with the shift")
+# =============================================================================
+back = [{"location": "Ret B", "lat": 33.7, "lng": 73.1, "time": "17:00"},
+        {"location": "Ret A", "lat": 33.6, "lng": 73.0, "time": "17:45"}]
+ret_body = {"driverId": OWNER_ID, "vehicleId": VO, "daysOfWeek": [1, 2, 3], "startDate": START, "endDate": "",
+            "locations": route("Out A", "Out B", "08:00", "08:45"),
+            "passengers": [{"passengerId": P3_ID, "locationSequence": 1}],
+            "returnShift": {"locations": back}}
+st, r = call("POST", "/shift", OWNER, {**ret_body, "returnShift": {"locations": back[:1]}})
+check("H1 a return route with one stop is refused", st == 400, (st, r))
+st, r = call("POST", "/shift", OWNER, {**ret_body, "returnShift": {"locations": [back[0], {**back[0], "time": "17:30"}]}})
+check("H2 a return route that goes nowhere is refused", st == 400, (st, r))
+st, r = call("POST", "/shift", OWNER, {**ret_body, "returnShift": {"locations": back + [back[0]]}})
+check("H3 a return route with another number of stops is refused while it carries passengers", st == 400, (st, r))
+check("H4 nothing was built by the refusals", sql(f"SELECT count(*) FROM shifts WHERE service_id='{S}' AND name='{f'TM-{SUF}-O'}' AND start_time='08:00'") == "0")
+
+# the way back clashing with the outbound (same driver, same vehicle, same days) refuses both
+st, r = call("POST", "/shift", OWNER, {**ret_body, "returnShift": {"locations": route("Ret B", "Ret A", "08:30", "09:15")}})
+check("H5 a way back that overlaps the shift itself is refused", st == 400, (st, r))
+check("H6 and the shift was not built either", sql(f"SELECT count(*) FROM shifts WHERE service_id='{S}' AND start_time='08:00'") == "0")
+
+st, r = call("POST", "/shift", OWNER, ret_body)
+OUTB, RET = d(r, "shiftId"), d(r, "returnShiftId")
+check("H7 the shift and its way back are built together", st == 200 and bool(OUTB) and bool(RET) and OUTB != RET and bool(d(r, "returnOpenUrl")), (st, r))
+st, r = call("GET", f"/shift/detail?shift_id={RET}", OWNER)
+route_back = d(r, "route") or []
+check("H8 the return is a shift of its own with the return route", [x["location"] for x in route_back] == ["Ret B", "Ret A"] and d(r, "shift", "startTime") == "17:00", (st, r))
+check("H9 it says which shift it returns", d(r, "shift", "returnOfShiftId") == OUTB, r)
+check("H10 it keeps the driver, vehicle and days", d(r, "shift", "driverId") == OWNER_ID and d(r, "shift", "vehicleId") == VO and d(r, "shift", "daysOfWeek") == [1, 2, 3], r)
+check("H11 the passenger rides back at the mirrored stop", [(x["passengerId"], x["locationSequence"]) for x in (d(r, "passengers") or [])] == [(P3_ID, 2)], r)
+check("H12 its seats follow", d(r, "shift", "seats", "occupiedSeats") == 1, r)
+st, r = call("GET", f"/shift/detail?shift_id={OUTB}", OWNER)
+check("H13 the outbound shift is not a return itself", not d(r, "shift", "returnOfShiftId"), r)
+
+# it is edited like any other shift
+st, r = call("PATCH", "/shift", OWNER, {"shiftId": RET, "locations": [{**back[0], "time": "17:15"}, back[1]]})
+check("H14 the return can be updated on its own", st == 200 and d(r, "shift", "startTime") == "17:15", (st, r))
+st, r = call("GET", f"/shift/detail?shift_id={OUTB}", OWNER)
+check("H15 and the outbound shift stayed as it was", d(r, "shift", "startTime") == "08:00", r)
+st, r = call("GET", "/shift?page=1", OWNER)
+check("H16 both are listed", {OUTB, RET} <= {x["id"] for x in (d(r, "shifts") or [])}, (st, r))
+
+# a term shift gets a term return, a return without anybody on it may have any route
+st, r = call("POST", "/shift", OWNER, {"driverId": D2_ID, "vehicleId": V2, "daysOfWeek": [4], "startDate": START, "endDate": LATER,
+                                        "term": True, "locations": route("T Out A", "T Out B", "10:00", "10:30"), "passengers": [],
+                                        "returnShift": {"locations": route("T Ret B", "T Ret C", "11:00", "11:30") + [
+                                            {"location": "T Ret D", "lat": 33.8, "lng": 73.2, "time": "12:00"}]}})
+TOUT, TRET = d(r, "shiftId"), d(r, "returnShiftId")
+check("H17 a term shift builds a return of the same kind, with any route when nobody rides", st == 200 and bool(TRET), (st, r))
+st, r = call("GET", f"/shift/detail?shift_id={TRET}", OWNER)
+check("H18 the return is a term shift with the same end", d(r, "shift", "term") is True and d(r, "shift", "endDate") == LATER, r)
+
+# deleting the outbound shift leaves the return standing, with nothing pointing at what is gone
+st, r = call("DELETE", f"/shift?shift_id={OUTB}", OWNER)
+check("H19 the shift is deleted on its own", st == 200, (st, r))
+st, r = call("GET", f"/shift/detail?shift_id={RET}", OWNER)
+check("H20 its way back stays, pointing at nothing", st == 200 and not d(r, "shift", "returnOfShiftId"), (st, r))
+check("H21 no shift points at a shift that is gone",
+      sql("SELECT count(*) FROM shifts r WHERE r.return_of_shift_id <> '' AND NOT EXISTS (SELECT 1 FROM shifts o WHERE o.id=r.return_of_shift_id)") == "0")
+
+# =============================================================================
 section("G · integrity")
 # =============================================================================
 check("G1 no shift is over its seats", sql("SELECT count(*) FROM shifts WHERE occupied_seats > seat_capacity") == "0")

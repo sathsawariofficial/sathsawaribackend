@@ -450,138 +450,182 @@ func checkClashes(tx *gorm.DB, window database.ShiftWindow, driverIds, vehicleId
 // passenger involved is locked first, so the clash checks that follow cannot be raced
 // by another assignment of the same people, and the seat count is checked against the
 // vehicle and again by the database constraint.
-func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateShiftRequest) (result shiftContext, err error) {
+func createShift(orgCtx *gin.Context, sessionId, ownerId string, request CreateShiftRequest) (result, returned shiftContext, err error) {
 	logger.LogInfo("Request received in createShift", sessionId)
 
 	ctx, cancel := withTimeout(orgCtx)
 	defer cancel()
 
+	// the shift and its way back stand or fall together
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		service, e := getOwnedActiveService(tx, ownerId)
-		if e != nil {
+		var e error
+		if result, e = createShiftIn(tx, ownerId, request, ""); e != nil {
 			return e
 		}
 
-		passengerIds := make([]string, 0, len(request.Passengers))
-		for _, passenger := range request.Passengers {
-			passengerIds = append(passengerIds, passenger.PassengerId)
+		if request.ReturnShift == nil {
+			return nil
 		}
 
-		if e = database.LockShiftResources(tx, []string{request.DriverId}, []string{request.VehicleId}, passengerIds); e != nil {
-			return e
-		}
-
-		driver, e := checkDriverEligible(tx, service, request.DriverId)
-		if e != nil {
-			return e
-		}
-
-		vehicle, e := checkVehicleEligible(tx, service.ID, request.VehicleId)
-		if e != nil {
-			return e
-		}
-
-		passengers, e := loadEligiblePassengers(tx, service.ID, passengerIds)
-		if e != nil {
-			return e
-		}
-
-		if len(passengerIds) > vehicle.NumberOfSeats {
-			return utils.Refuse(fmt.Sprintf(constants.Vehicle_Capacity_Exceeded, vehicle.VehicleNumber, vehicle.NumberOfSeats, len(passengerIds)))
-		}
-
-		window := database.ShiftWindow{
-			DaysOfWeek: request.DaysOfWeek,
-			StartDate:  request.StartDate,
-			EndDate:    request.EndDate,
-			StartTime:  request.Locations[0].Time,
-			EndTime:    request.Locations[len(request.Locations)-1].Time,
-		}
-
-		if e = refuseNeverRuns(window); e != nil {
-			return e
-		}
-
-		if e = refuseDriverAsPassenger(tx, request.DriverId, passengerIds); e != nil {
-			return e
-		}
-
-		if e = checkClashes(tx, window, []string{request.DriverId}, []string{request.VehicleId}, passengerIds, ""); e != nil {
-			return e
-		}
-
-		shift := postgress.Shift{
-			ID:            database.GenerateUUID(),
-			ServiceID:     service.ID,
-			Name:          vehicle.VehicleNumber,
-			DriverID:      request.DriverId,
-			VehicleID:     request.VehicleId,
-			DaysOfWeek:    database.IntArray(request.DaysOfWeek),
-			StartDate:     request.StartDate,
-			EndDate:       request.EndDate,
-			StartTime:     window.StartTime,
-			EndTime:       window.EndTime,
-			SeatCapacity:  vehicle.NumberOfSeats,
-			OccupiedSeats: len(passengerIds),
-			Status:        constants.Shift_Status_Active,
-			Term:          request.Term,
-			CreatedBy:     ownerId,
-		}
-
-		if e = tx.Create(&shift).Error; e != nil {
-			return e
-		}
-
-		locations := buildLocations(shift.ID, request.Locations)
-		if e = tx.Create(&locations).Error; e != nil {
-			return e
-		}
-
-		now := time.Now()
-		rows := make([]postgress.ShiftPassenger, 0, len(request.Passengers))
-		names := map[string]string{}
-
-		for _, passenger := range request.Passengers {
-			rows = append(rows, postgress.ShiftPassenger{
-				ID:               database.GenerateUUID(),
-				ShiftID:          shift.ID,
-				ServiceID:        service.ID,
-				PassengerID:      passenger.PassengerId,
-				LocationSequence: passenger.LocationSequence,
-				Status:           constants.Shift_Passenger_Active,
-				AddedBy:          ownerId,
-				AddedAt:          now,
-			})
-			names[passenger.PassengerId] = passengers[passenger.PassengerId].Name
-		}
-
-		if len(rows) > 0 {
-			if e = tx.Create(&rows).Error; e != nil {
-				return e
-			}
-		}
-
-		today := database.BusinessToday()
-		if e = database.MaterializeOccurrences(tx, today, database.AddDays(today, constants.Occurrence_Horizon_Days), shift.ID); e != nil {
-			return e
-		}
-
-		result = shiftContext{
-			Shift:      shift,
-			Service:    service,
-			Driver:     driver,
-			Vehicle:    vehicle,
-			Locations:  locations,
-			Passengers: rows,
-			Names:      names,
-		}
-
-		return nil
+		back := returnRequest(request)
+		returned, e = createShiftIn(tx, ownerId, back, result.Shift.ID)
+		return e
 	})
 
 	logger.LogInfo("Response returned from createShift", sessionId)
 
 	return
+}
+
+// returnRequest turns a shift's request into the one of its way back: same driver,
+// vehicle, days, dates and kind, the return route, and every passenger at the stop
+// mirroring theirs.
+func returnRequest(request CreateShiftRequest) CreateShiftRequest {
+	stops := len(request.ReturnShift.Locations)
+	passengers := make([]ShiftPassengerInput, 0, len(request.Passengers))
+	for _, passenger := range request.Passengers {
+		passengers = append(passengers, ShiftPassengerInput{
+			PassengerId:      passenger.PassengerId,
+			LocationSequence: stops + 1 - passenger.LocationSequence,
+		})
+	}
+
+	return CreateShiftRequest{
+		DriverId:   request.DriverId,
+		VehicleId:  request.VehicleId,
+		DaysOfWeek: request.DaysOfWeek,
+		StartDate:  request.StartDate,
+		EndDate:    request.EndDate,
+		Locations:  request.ReturnShift.Locations,
+		Passengers: passengers,
+		Term:       request.Term,
+	}
+}
+
+// createShiftIn builds one shift inside the caller's transaction. returnOf is the shift
+// it is the way back for, empty for any other.
+func createShiftIn(tx *gorm.DB, ownerId string, request CreateShiftRequest, returnOf string) (result shiftContext, err error) {
+	service, e := getOwnedActiveService(tx, ownerId)
+	if e != nil {
+		return result, e
+	}
+
+	passengerIds := make([]string, 0, len(request.Passengers))
+	for _, passenger := range request.Passengers {
+		passengerIds = append(passengerIds, passenger.PassengerId)
+	}
+
+	if e = database.LockShiftResources(tx, []string{request.DriverId}, []string{request.VehicleId}, passengerIds); e != nil {
+		return result, e
+	}
+
+	driver, e := checkDriverEligible(tx, service, request.DriverId)
+	if e != nil {
+		return result, e
+	}
+
+	vehicle, e := checkVehicleEligible(tx, service.ID, request.VehicleId)
+	if e != nil {
+		return result, e
+	}
+
+	passengers, e := loadEligiblePassengers(tx, service.ID, passengerIds)
+	if e != nil {
+		return result, e
+	}
+
+	if len(passengerIds) > vehicle.NumberOfSeats {
+		return result, utils.Refuse(fmt.Sprintf(constants.Vehicle_Capacity_Exceeded, vehicle.VehicleNumber, vehicle.NumberOfSeats, len(passengerIds)))
+	}
+
+	window := database.ShiftWindow{
+		DaysOfWeek: request.DaysOfWeek,
+		StartDate:  request.StartDate,
+		EndDate:    request.EndDate,
+		StartTime:  request.Locations[0].Time,
+		EndTime:    request.Locations[len(request.Locations)-1].Time,
+	}
+
+	if e = refuseNeverRuns(window); e != nil {
+		return result, e
+	}
+
+	if e = refuseDriverAsPassenger(tx, request.DriverId, passengerIds); e != nil {
+		return result, e
+	}
+
+	if e = checkClashes(tx, window, []string{request.DriverId}, []string{request.VehicleId}, passengerIds, ""); e != nil {
+		return result, e
+	}
+
+	shift := postgress.Shift{
+		ID:              database.GenerateUUID(),
+		ServiceID:       service.ID,
+		Name:            vehicle.VehicleNumber,
+		DriverID:        request.DriverId,
+		VehicleID:       request.VehicleId,
+		DaysOfWeek:      database.IntArray(request.DaysOfWeek),
+		StartDate:       request.StartDate,
+		EndDate:         request.EndDate,
+		StartTime:       window.StartTime,
+		EndTime:         window.EndTime,
+		SeatCapacity:    vehicle.NumberOfSeats,
+		OccupiedSeats:   len(passengerIds),
+		Status:          constants.Shift_Status_Active,
+		Term:            request.Term,
+		CreatedBy:       ownerId,
+		ReturnOfShiftID: returnOf,
+	}
+
+	if e = tx.Create(&shift).Error; e != nil {
+		return result, e
+	}
+
+	locations := buildLocations(shift.ID, request.Locations)
+	if e = tx.Create(&locations).Error; e != nil {
+		return result, e
+	}
+
+	now := time.Now()
+	rows := make([]postgress.ShiftPassenger, 0, len(request.Passengers))
+	names := map[string]string{}
+
+	for _, passenger := range request.Passengers {
+		rows = append(rows, postgress.ShiftPassenger{
+			ID:               database.GenerateUUID(),
+			ShiftID:          shift.ID,
+			ServiceID:        service.ID,
+			PassengerID:      passenger.PassengerId,
+			LocationSequence: passenger.LocationSequence,
+			Status:           constants.Shift_Passenger_Active,
+			AddedBy:          ownerId,
+			AddedAt:          now,
+		})
+		names[passenger.PassengerId] = passengers[passenger.PassengerId].Name
+	}
+
+	if len(rows) > 0 {
+		if e = tx.Create(&rows).Error; e != nil {
+			return result, e
+		}
+	}
+
+	today := database.BusinessToday()
+	if e = database.MaterializeOccurrences(tx, today, database.AddDays(today, constants.Occurrence_Horizon_Days), shift.ID); e != nil {
+		return result, e
+	}
+
+	result = shiftContext{
+		Shift:      shift,
+		Service:    service,
+		Driver:     driver,
+		Vehicle:    vehicle,
+		Locations:  locations,
+		Passengers: rows,
+		Names:      names,
+	}
+
+	return result, nil
 }
 
 // updateShift edits a shift and re-runs exactly the checks the change calls for: a new
@@ -1288,24 +1332,25 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 		now := time.Now()
 
 		if e = tx.Create(&postgress.DELShift{
-			ID:            shift.ID,
-			ServiceID:     shift.ServiceID,
-			Name:          shift.Name,
-			DriverID:      shift.DriverID,
-			VehicleID:     shift.VehicleID,
-			DaysOfWeek:    shift.DaysOfWeek,
-			StartDate:     shift.StartDate,
-			EndDate:       shift.EndDate,
-			StartTime:     shift.StartTime,
-			EndTime:       shift.EndTime,
-			SeatCapacity:  shift.SeatCapacity,
-			OccupiedSeats: shift.OccupiedSeats,
-			Status:        shift.Status,
-			CreatedBy:     shift.CreatedBy,
-			DeletedBy:     ownerId,
-			DeletedAt:     now,
-			CreatedAt:     shift.CreatedAt,
-			UpdatedAt:     now,
+			ID:              shift.ID,
+			ServiceID:       shift.ServiceID,
+			Name:            shift.Name,
+			DriverID:        shift.DriverID,
+			VehicleID:       shift.VehicleID,
+			DaysOfWeek:      shift.DaysOfWeek,
+			StartDate:       shift.StartDate,
+			EndDate:         shift.EndDate,
+			StartTime:       shift.StartTime,
+			EndTime:         shift.EndTime,
+			SeatCapacity:    shift.SeatCapacity,
+			OccupiedSeats:   shift.OccupiedSeats,
+			Status:          shift.Status,
+			ReturnOfShiftID: shift.ReturnOfShiftID,
+			CreatedBy:       shift.CreatedBy,
+			DeletedBy:       ownerId,
+			DeletedAt:       now,
+			CreatedAt:       shift.CreatedAt,
+			UpdatedAt:       now,
 		}).Error; e != nil {
 			return e
 		}
@@ -1376,6 +1421,11 @@ func deleteShift(orgCtx *gin.Context, sessionId, ownerId, shiftId string) (resul
 			return e
 		}
 
+		// a way back must not point at a shift that is gone
+		if e = tx.Model(&postgress.Shift{}).Where("return_of_shift_id = ?", shift.ID).Update("return_of_shift_id", "").Error; e != nil {
+			return e
+		}
+
 		var vehicle postgress.Vehicle
 		if e = tx.Where("id = ?", shift.VehicleID).Take(&vehicle).Error; e != nil && !isNotFound(e) {
 			return e
@@ -1425,6 +1475,7 @@ const shiftColumns = `
 	shifts.occupied_seats,
 	shifts.status,
 	shifts.term,
+	shifts.return_of_shift_id,
 	shifts.created_at,
 	shifts.updated_at`
 

@@ -2028,6 +2028,26 @@ term_shifts = {"name": "17 · Term Shifts, Seat Requests & Browsing", "descripti
         desc="Same body as Create Shift plus term: true, which requires endDate. Past a year, or without an end date, it is refused.",
         examples=["Create a term shift", "Term shift without an end date (refused)", "Term shift past a year (refused)"]),
 
+    req("Create A Shift With Its Return Shift", "POST", "/api/v1/shift", "owner_session",
+        body={"driverId": "{{driver2_id}}", "vehicleId": "{{vehicle2_id}}", "daysOfWeek": [1, 2, 3],
+              "startDate": "{{start_date}}", "endDate": "",
+              "locations": [at(*G11, "22:00"), at(*BLUE, "22:45")], "passengers": [],
+              "returnShift": {"locations": [at(*BLUE, "23:00"), at(*G11, "23:45")]}},
+        tests=save("return_shift", "r.data.returnShiftId"),
+        desc=("Same body as Create Shift plus returnShift: {locations}. The way back is a linked shift of its own with the "
+              "shift's driver, vehicle, days, dates and kind (term or not), only its route is yours; the response carries "
+              "returnShiftId and returnOpenUrl. Everybody on the shift rides back at the stop mirroring theirs, so while "
+              "the shift carries passengers the return route needs the same number of stops. The two are built in one "
+              "transaction: a way back that clashes (even with the shift itself) refuses both. After that the return is "
+              "edited, ended and deleted like any other shift (folder 5), and its detail shows returnOfShiftId. "
+              "Deleting the outbound shift leaves the return standing."),
+        examples=["Create a shift with its return shift", "Return shift that overlaps the shift (refused)"]),
+
+    req("Open A Return Shift", "GET", "/api/v1/shift/detail", "owner_session",
+        query=[q("shift_id", "{{return_shift}}")],
+        desc="shift.returnOfShiftId names the shift this one is the way back for; it is empty on any other shift.",
+        examples=["Open the return shift"]),
+
     req("Term Shifts Only", "GET", "/api/v1/shift", "owner_session",
         query=[q("term", "true"), q("page", "1")],
         desc="term=true keeps term shifts, term=false the others. Works on every shift list.",

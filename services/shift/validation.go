@@ -217,7 +217,34 @@ func ValidateCreateShift(request *CreateShiftRequest) (err error) {
 		return fmt.Errorf("no more than %v passengers can be sent in one call", constants.Number_Of_Seats_Max_Value)
 	}
 
-	return validatePassengerInputs(request.Passengers, len(request.Locations), map[string]bool{})
+	if err = validatePassengerInputs(request.Passengers, len(request.Locations), map[string]bool{}); err != nil {
+		return
+	}
+
+	return validateReturnShift(request)
+}
+
+// validateReturnShift checks the way back of a new shift. It is a route like any other,
+// and as everybody on the outbound shift rides back at the stop mirroring theirs, it
+// needs the same number of stops when there is anybody to place.
+func validateReturnShift(request *CreateShiftRequest) (err error) {
+	if request.ReturnShift == nil {
+		return nil
+	}
+
+	if request.ReturnShift.Locations, err = utils.ValidateRouteLocations(request.ReturnShift.Locations, constants.Shift_Locations_Min_Len, constants.Shift_Locations_Max_Len, true); err != nil {
+		return
+	}
+
+	if err = utils.RefuseStationaryRoute(request.ReturnShift.Locations); err != nil {
+		return
+	}
+
+	if len(request.Passengers) > 0 && len(request.ReturnShift.Locations) != len(request.Locations) {
+		return fmt.Errorf(constants.Invalid_Data, "return route, it needs the same number of stops as the route of the shift while it carries passengers")
+	}
+
+	return nil
 }
 
 // ValidateUpdateShift checks the shape of an edit. Whether a new start date is in

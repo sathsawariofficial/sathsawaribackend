@@ -10968,7 +10968,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        5\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
+              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        7\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -35567,6 +35567,100 @@
           ]
         },
         {
+          "name": "Create A Shift With Its Return Shift",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/shift",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "shift"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"driverId\": \"{{driver2_id}}\",\n    \"vehicleId\": \"{{vehicle2_id}}\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3\n    ],\n    \"startDate\": \"{{start_date}}\",\n    \"endDate\": \"\",\n    \"locations\": [\n        {\n            \"location\": \"G-11 Markaz\",\n            \"lat\": 33.668,\n            \"lng\": 72.998,\n            \"time\": \"22:00\"\n        },\n        {\n            \"location\": \"Blue Area\",\n            \"lat\": 33.71,\n            \"lng\": 73.06,\n            \"time\": \"22:45\"\n        }\n    ],\n    \"passengers\": [],\n    \"returnShift\": {\n        \"locations\": [\n            {\n                \"location\": \"Blue Area\",\n                \"lat\": 33.71,\n                \"lng\": 73.06,\n                \"time\": \"23:00\"\n            },\n            {\n                \"location\": \"G-11 Markaz\",\n                \"lat\": 33.668,\n                \"lng\": 72.998,\n                \"time\": \"23:45\"\n            }\n        ]\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Same body as Create Shift plus returnShift: {locations}. The way back is a linked shift of its own with the shift's driver, vehicle, days, dates and kind (term or not), only its route is yours; the response carries returnShiftId and returnOpenUrl. Everybody on the shift rides back at the stop mirroring theirs, so while the shift carries passengers the return route needs the same number of stops. The two are built in one transaction: a way back that clashes (even with the shift itself) refuses both. After that the return is edited, ended and deleted like any other shift (folder 5), and its detail shows returnOfShiftId. Deleting the outbound shift leaves the return standing."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.returnShiftId) !== undefined && (r.data.returnShiftId) !== null) {",
+                  "    pm.environment.set(\"return_shift\", r.data.returnShiftId);",
+                  "    console.log(\"return_shift saved:\", r.data.returnShiftId);",
+                  "} else {",
+                  "    console.error(\"return_shift not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Open A Return Shift",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/shift/detail?shift_id={{return_shift}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "shift",
+                "detail"
+              ],
+              "query": [
+                {
+                  "key": "shift_id",
+                  "value": "{{return_shift}}"
+                }
+              ]
+            },
+            "description": "shift.returnOfShiftId names the shift this one is the way back for; it is empty on any other shift."
+          },
+          "response": []
+        },
+        {
           "name": "Term Shifts Only",
           "request": {
             "auth": {
@@ -37092,27 +37186,27 @@
     },
     {
       "key": "start_date",
-      "value": "2026-11-05",
+      "value": "2026-11-14",
       "type": "string"
     },
     {
       "key": "end_date",
-      "value": "2026-11-19",
+      "value": "2026-11-28",
       "type": "string"
     },
     {
       "key": "ride_date",
-      "value": "2026-11-13",
+      "value": "2026-11-22",
       "type": "string"
     },
     {
       "key": "trip_date",
-      "value": "2026-11-02",
+      "value": "2026-11-11",
       "type": "string"
     },
     {
       "key": "today",
-      "value": "2026-11-03",
+      "value": "2026-11-12",
       "type": "string"
     },
     {

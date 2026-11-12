@@ -29,12 +29,26 @@ type CreateShiftRequest struct {
 	// needs an end date, its owner is warned as that nears and can extend it, and
 	// passengers of the service can ask for a seat on it.
 	Term bool `json:"term"`
+	// returnShift builds the way back together with this shift
+	ReturnShift *ReturnShiftInput `json:"returnShift"`
+}
+
+// ReturnShiftInput is the way back of a shift. It is a shift of its own with the same
+// driver, vehicle, days, dates and kind (term or not) as the one it returns, only the
+// route differs. Every passenger of the outbound shift is placed on it at the stop
+// mirroring theirs, which is why a route carrying passengers needs the same number of
+// stops. Once built it is edited and deleted like any other shift.
+type ReturnShiftInput struct {
+	Locations []utils.RouteLocation `json:"locations"`
 }
 
 type CreateShiftResponse struct {
 	ShiftId string   `json:"shiftId"`
 	Seats   SeatInfo `json:"seats"`
 	OpenURL string   `json:"openUrl"`
+	// set when a return shift was built too
+	ReturnShiftId string `json:"returnShiftId,omitempty"`
+	ReturnOpenURL string `json:"returnOpenUrl,omitempty"`
 }
 
 // UpdateShiftRequest edits a shift. Every field but the shift is optional and a
@@ -189,6 +203,8 @@ type ShiftSummary struct {
 	Status           string   `json:"status"`
 	// a long running shift: it has an end date, can be extended and takes join requests
 	Term bool `json:"term"`
+	// the shift this one is the way back for, empty when it is not a return shift
+	ReturnOfShiftId string `json:"returnOfShiftId,omitempty"`
 	// a term shift whose end is within the warning window, the owner should extend it
 	EndingSoon bool `json:"endingSoon"`
 	// how the passenger reading stands with it: "on_shift" or "request_pending", empty

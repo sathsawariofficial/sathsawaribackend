@@ -1092,8 +1092,11 @@ type Shift struct {
 	// has an end date, its owner is told as the end nears and can extend it, and
 	// passengers of the service may ask to join it. EndingNoticeFor is the end date the
 	// owner was last warned about, so an extension re-arms the warning.
-	Term            bool      `json:"term" gorm:"not null;default:false"`
-	EndingNoticeFor string    `json:"ending_notice_for" gorm:"not null;default:''"`
+	Term            bool   `json:"term" gorm:"not null;default:false"`
+	EndingNoticeFor string `json:"ending_notice_for" gorm:"not null;default:''"`
+	// the shift this one is the way back for, set when an owner builds both together.
+	// It is only a link: the two shifts are edited, ended and deleted on their own.
+	ReturnOfShiftID string    `json:"return_of_shift_id" gorm:"not null;default:''"`
 	CreatedBy       string    `json:"created_by"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
@@ -1247,24 +1250,25 @@ type ShiftAnnouncementDetails struct {
 // DELShift keeps a deleted shift. The original row is hard deleted, the same
 // archive then delete pattern rides already follow.
 type DELShift struct {
-	ID            string        `json:"id" gorm:"primary_key"`
-	ServiceID     string        `json:"service_id" gorm:"index"`
-	Name          string        `json:"name"`
-	DriverID      string        `json:"driver_id"`
-	VehicleID     string        `json:"vehicle_id"`
-	DaysOfWeek    pq.Int64Array `json:"days_of_week" gorm:"type:integer[]"`
-	StartDate     string        `json:"start_date"`
-	EndDate       string        `json:"end_date"`
-	StartTime     string        `json:"start_time"`
-	EndTime       string        `json:"end_time"`
-	SeatCapacity  int           `json:"seat_capacity"`
-	OccupiedSeats int           `json:"occupied_seats"`
-	Status        string        `json:"status"`
-	CreatedBy     string        `json:"created_by"`
-	DeletedBy     string        `json:"deleted_by"`
-	DeletedAt     time.Time     `json:"deleted_at"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	ID              string        `json:"id" gorm:"primary_key"`
+	ServiceID       string        `json:"service_id" gorm:"index"`
+	Name            string        `json:"name"`
+	DriverID        string        `json:"driver_id"`
+	VehicleID       string        `json:"vehicle_id"`
+	DaysOfWeek      pq.Int64Array `json:"days_of_week" gorm:"type:integer[]"`
+	StartDate       string        `json:"start_date"`
+	EndDate         string        `json:"end_date"`
+	StartTime       string        `json:"start_time"`
+	EndTime         string        `json:"end_time"`
+	SeatCapacity    int           `json:"seat_capacity"`
+	OccupiedSeats   int           `json:"occupied_seats"`
+	Status          string        `json:"status"`
+	ReturnOfShiftID string        `json:"return_of_shift_id"`
+	CreatedBy       string        `json:"created_by"`
+	DeletedBy       string        `json:"deleted_by"`
+	DeletedAt       time.Time     `json:"deleted_at"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
 }
 
 type DELShiftLocation struct {
@@ -1307,6 +1311,7 @@ type ShiftDetails struct {
 	OccupiedSeats    int           `json:"occupied_seats"`
 	Status           string        `json:"status"`
 	Term             bool          `json:"term"`
+	ReturnOfShiftID  string        `json:"return_of_shift_id"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
 }
