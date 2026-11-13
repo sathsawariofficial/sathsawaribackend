@@ -118,6 +118,7 @@ func main() {
 			passengerPublic := public.Group("/passenger")
 			{
 				passengerPublic.POST("/seat/book", passenger.BookSeatHandler)
+				passengerPublic.DELETE("/seat/book", passenger.CancelSeatHandler)
 				passengerPublic.POST("/ride/request", passenger.RideRequestHandler)
 
 				// these follow a device rather than an account, so that somebody who
@@ -239,6 +240,7 @@ func main() {
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
 				driverProtected.POST("/pin/reset", driver.ChangePinHandler)
 				driverProtected.POST("/seat/book", driver.BookSeatHandler)
+				driverProtected.DELETE("/seat/book", driver.CancelSeatHandler)
 				driverProtected.GET("/bookings", driver.GetBookSeatHandler)
 				driverProtected.GET("/ride/requests", passenger.GetRideRequestsHandler)
 				driverProtected.GET("/booking/reserve", driver.ReserveSeatHandler)

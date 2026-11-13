@@ -20431,6 +20431,85 @@
           ]
         },
         {
+          "name": "Passenger Cancels A Seat",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/passenger/seat/book",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "passenger",
+                "seat",
+                "book"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"bookingId\": \"{{driver_booking_id}}\",\n    \"mobileNumber\": \"+923001112244\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A rider gives a booking back with its id and the number it was made with. The seats are free to book again and the ride's driver is pushed seat_cancelled. A booking that is not theirs is not found."
+          },
+          "response": []
+        },
+        {
+          "name": "Driver Cancels A Seat",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/driver/seat/book?booking_id={{driver_booking_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "driver",
+                "seat",
+                "book"
+              ],
+              "query": [
+                {
+                  "key": "booking_id",
+                  "value": "{{driver_booking_id}}"
+                }
+              ]
+            },
+            "description": "A driver cancels a booking on one of their own rides. The seats are freed and the rider is pushed seat_cancelled when they have an account (a rider who booked by number alone has no app)."
+          },
+          "response": []
+        },
+        {
           "name": "Rate The Driver",
           "request": {
             "auth": {

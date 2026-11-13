@@ -13,6 +13,34 @@ import (
 	"github.com/rs/xid"
 )
 
+// CancelSeatHandler lets a rider cancel their own booking, with its id and number.
+func CancelSeatHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in CancelSeatHandler", sessionId)
+
+	var request CancelSeatRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "cancel the seat"),
+		})
+		return
+	}
+
+	if err := ValidateCancelSeat(&request); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	if err := CancelSeat(ctx, sessionId, request); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Cancelled the seat")))
+}
+
 func BookSeatHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in BookSeatHandler", sessionId)

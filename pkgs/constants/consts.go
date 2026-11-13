@@ -253,6 +253,7 @@ const (
 	NOTIFICATION_TITLE_PIN_CREATION   = "Pin Created"
 	NOTIFICATION_TITLE_RIDE_BOOKED    = "Ride Booked"
 	NOTIFICATION_TITLE_RIDE_ON_HOLD   = "Ride On Hold"
+	NOTIFICATION_TITLE_SEAT_CANCELLED = "Seat Cancelled"
 	NOTIFICATION_TITLE_RIDE_CODE_LOCK = "Ride Code Paused"
 	NOTIFICATION_TITLE_SMS_TO_SERVICE = "SathSawari sent an OTP"
 
@@ -297,13 +298,15 @@ const (
 
 // notification message
 const (
-	NOTIFICATION_MESSAGE_RIDE_CREATION      = "You have created a ride"
-	NOTIFICATION_MESSAGE_PIN_CREATION       = "Please remember your secure PIN “%s” for future operations in the app"
-	NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER = "%v seat(s) booked for vehicle %s."
-	NOTIFICATION_MESSAGE_RIDE_ON_HOLD       = "Your ride from %s to %s on %s is on hold, its driver cannot drive on SathSawari at the moment"
-	NOTIFICATION_MESSAGE_RIDE_CODE_LOCK     = "%d wrong codes were tried on your ride with vehicle %s, so riders cannot book it with the code for up to %d minutes. You can still book riders yourself"
-	NOTIFICATION_MESSAGE_PIN_UPDATED        = "Your pin has been updated, Please do not share it with anyone"
-	NOTIFICATION_MESSAGE_SMS_TO_SERVICE     = "<#> Sathsawari verification code: %s. Do not share this code with anyone.\n%s"
+	NOTIFICATION_MESSAGE_RIDE_CREATION               = "You have created a ride"
+	NOTIFICATION_MESSAGE_PIN_CREATION                = "Please remember your secure PIN “%s” for future operations in the app"
+	NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER          = "%v seat(s) booked for vehicle %s."
+	NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_PASSENGER = "%s cancelled %v seat(s) on your ride with vehicle %s."
+	NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_DRIVER    = "The driver cancelled your %v seat(s) on the ride from %s to %s on %s."
+	NOTIFICATION_MESSAGE_RIDE_ON_HOLD                = "Your ride from %s to %s on %s is on hold, its driver cannot drive on SathSawari at the moment"
+	NOTIFICATION_MESSAGE_RIDE_CODE_LOCK              = "%d wrong codes were tried on your ride with vehicle %s, so riders cannot book it with the code for up to %d minutes. You can still book riders yourself"
+	NOTIFICATION_MESSAGE_PIN_UPDATED                 = "Your pin has been updated, Please do not share it with anyone"
+	NOTIFICATION_MESSAGE_SMS_TO_SERVICE              = "<#> Sathsawari verification code: %s. Do not share this code with anyone.\n%s"
 
 	// pick & drop membership notifications
 	NOTIFICATION_MESSAGE_PICKDROP_JOIN_REQUEST     = "%s has asked to join %s as a %s"

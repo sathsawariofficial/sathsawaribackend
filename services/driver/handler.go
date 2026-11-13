@@ -554,6 +554,25 @@ func ReserveSeatHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, reservationResp)
 }
 
+// CancelSeatHandler cancels a booking on the driver's own ride, by its booking id.
+func CancelSeatHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in CancelSeatHandler", sessionId)
+
+	bookingId := ctx.Query(constants.Booking_Key)
+	if err := ValidateReserveSeat(sessionId, bookingId); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	if err := CancelSeat(ctx, sessionId, bookingId, ctx.GetString(constants.User_KEY)); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Success_Info, "Cancelled the seat")))
+}
+
 // SaveNotificationSettingsHandler saves the places a driver follows. Ride requests taking
 // in one of them are pushed to the driver with their link, and are never kept.
 func SaveNotificationSettingsHandler(ctx *gin.Context) {

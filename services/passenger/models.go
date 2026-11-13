@@ -10,6 +10,11 @@ type BookSeatRequest struct {
 	Code         string `json:"code"`
 }
 
+type CancelSeatRequest struct {
+	BookingId    string `json:"bookingId"`
+	MobileNumber string `json:"mobileNumber"`
+}
+
 type BookSeatResponse struct {
 	BookingId string `json:"bookingId"`
 }

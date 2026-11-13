@@ -2586,3 +2586,72 @@ func RideRiders(tx *gorm.DB, rideId string) (userIds []string, err error) {
 
 	return
 }
+
+// CancelledBooking is what a cancelled booking was, so the other side can be told.
+type CancelledBooking struct {
+	RideID        string
+	DriverID      string
+	VehicleNumber string
+	Name          string
+	MobileNumber  string
+	Seats         int
+	StartDatetime string
+	StartLocation string
+	EndLocation   string
+}
+
+// CancelRideBooking removes a seat booking and gives its seats back to the ride, in one
+// transaction. Whoever cancels has to be the booking's own side: a rider gives the number
+// the booking was made with, a driver is the ride's driver. The one that is not asking is
+// left empty. A booking that is not theirs is reported as not found.
+func CancelRideBooking(orgCtx context.Context, bookingId, mobileNumber, driverId string) (cancelled CancelledBooking, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var booking postgress.RideBooking
+		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("booking_id = ?", bookingId).First(&booking).Error; e != nil {
+			return e
+		}
+
+		if mobileNumber != "" && booking.MobileNumber != mobileNumber {
+			return gorm.ErrRecordNotFound
+		}
+
+		var ride struct {
+			DriverID      string
+			VehicleNumber string
+			StartDatetime string
+			StartLocation string
+			EndLocation   string
+		}
+		if e := tx.Raw(`
+			SELECT r.driver_id, COALESCE(v.vehicle_number, '') AS vehicle_number,
+			       r.start_datetime, r.start_location, r.end_location
+			FROM rides r LEFT JOIN vehicles v ON v.id = r.vehicle_id
+			WHERE r.id = ?`, booking.RideID).Scan(&ride).Error; e != nil {
+			return e
+		}
+		if driverId != "" && ride.DriverID != driverId {
+			return gorm.ErrRecordNotFound
+		}
+
+		if e := tx.Delete(&postgress.RideBooking{}, "id = ?", booking.ID).Error; e != nil {
+			return e
+		}
+		if e := tx.Exec(`UPDATE rides SET seats_taken = GREATEST(seats_taken - ?, 0) WHERE id = ?`,
+			booking.Seats, booking.RideID).Error; e != nil {
+			return e
+		}
+
+		cancelled = CancelledBooking{
+			RideID: booking.RideID, DriverID: ride.DriverID, VehicleNumber: ride.VehicleNumber,
+			Name: booking.Name, MobileNumber: booking.MobileNumber, Seats: booking.Seats,
+			StartDatetime: ride.StartDatetime, StartLocation: ride.StartLocation, EndLocation: ride.EndLocation,
+		}
+		return nil
+	})
+
+	return
+}

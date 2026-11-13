@@ -298,3 +298,11 @@ func ValidateSubAccountId(subAccountId string) error {
 
 	return nil
 }
+
+func ValidateCancelSeat(request *CancelSeatRequest) error {
+	if utils.IsStringEmpty(request.BookingId) {
+		return fmt.Errorf(constants.Invalid_Data, "booking id")
+	}
+
+	return utils.IsValidMobileNumber(request.MobileNumber)
+}

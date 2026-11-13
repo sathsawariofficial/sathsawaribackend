@@ -63,6 +63,30 @@ func BookSeat(ctx *gin.Context, sessionId string, request BookSeatRequest) (uuid
 	return
 }
 
+// CancelSeat lets a rider give a booking back, using the booking id and the number it was
+// made with. The driver is told, and the seats are free to book again.
+func CancelSeat(ctx *gin.Context, sessionId string, request CancelSeatRequest) (err error) {
+	logger.LogInfo("Request received in CancelSeat", sessionId)
+
+	cancelled, err := database.CancelRideBooking(ctx, request.BookingId, request.MobileNumber, "")
+	if err != nil {
+		logger.LogError(sessionId, "failed to cancel seat error: "+err.Error())
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf(constants.Not_Found, "booking")
+		}
+		return fmt.Errorf(constants.Failed_To_Do_Job, "cancel the seat")
+	}
+
+	utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_SEAT_CANCELLED, cancelled.DriverID, constants.Role_Driver,
+		constants.NOTIFICATION_TITLE_SEAT_CANCELLED,
+		fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_PASSENGER, cancelled.Name, cancelled.Seats, cancelled.VehicleNumber),
+		map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: cancelled.RideID})
+
+	logger.LogInfo("Response returned from CancelSeat", sessionId)
+
+	return nil
+}
+
 func RequestRide(ctx *gin.Context, sessionId string, request RideRequest) (requestId, openURL string, err error) {
 	logger.LogInfo("Request returned from RequestRide", sessionId)
 

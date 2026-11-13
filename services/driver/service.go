@@ -371,6 +371,33 @@ func ReserveSeat(ctx *gin.Context, sessionId, bookingID, driverID string) (err e
 	return
 }
 
+// CancelSeat lets a driver cancel a booking on one of their own rides. The rider is told
+// when they have the app, and the seats are free to book again.
+func CancelSeat(ctx *gin.Context, sessionId, bookingId, driverId string) (err error) {
+	logger.LogInfo("Request received in CancelSeat", sessionId)
+
+	cancelled, err := database.CancelRideBooking(ctx, bookingId, "", driverId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to cancel seat error: "+err.Error())
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf(constants.Not_Found, "booking")
+		}
+		return fmt.Errorf(constants.Failed_To_Do_Job, "cancel the seat")
+	}
+
+	// a rider who booked by number alone has no app to be told on
+	if rider, e := database.GetUserByMobile(ctx, cancelled.MobileNumber); e == nil {
+		utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_SEAT_CANCELLED, rider.ID, constants.Role_Passenger,
+			constants.NOTIFICATION_TITLE_SEAT_CANCELLED,
+			fmt.Sprintf(constants.NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_DRIVER, cancelled.Seats, cancelled.StartLocation, cancelled.EndLocation, utils.DisplayDateTime(cancelled.StartDatetime)),
+			map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: cancelled.RideID})
+	}
+
+	logger.LogInfo("Response returned from CancelSeat", sessionId)
+
+	return nil
+}
+
 // SaveNotificationSettings keeps the places a driver wants to hear about, replacing
 // whatever they saved before.
 func SaveNotificationSettings(ctx *gin.Context, sessionId, driverId string, request NotificationSettingsRequest) (setting postgress.PlaceNotificationSetting, err error) {
