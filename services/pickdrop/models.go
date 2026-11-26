@@ -12,6 +12,8 @@ type EnableServiceRequest struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	VehicleIds  []string `json:"vehicleIds"`
+	// the first advertisement, required so every service has at least one
+	Advertisement AdvertisementRequest `json:"advertisement"`
 }
 
 type EnableServiceResponse struct {

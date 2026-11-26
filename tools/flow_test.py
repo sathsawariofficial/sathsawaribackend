@@ -306,13 +306,17 @@ P1_ID, P2_ID, P3_ID = ENV["psg1_id"], ENV["psg2_id"], ENV["psg3_id"]
 V1, V2, V3, V4 = ENV["vehicle"], ENV["vehicle2"], ENV["vehicle3"], ENV["vehicle4"]
 
 section("PICK & DROP SERVICE")
+# every service is created with its first advertisement
+ad_body = {"title": "Bahria to F-8 school run", "description": "Morning pick up in an AC van", "fare": 6000,
+           "daysOfWeek": [1, 2, 3, 4, 5], "startTime": "06:30", "endTime": "08:30",
+           "locations": [at(BAHRIA, "06:45"), at(DHA, "07:10"), at(ROOTS, "08:00")]}
 r = call("Enable Pick & Drop", "POST", "/api/v1/pickdrop", OWNER,
          {"name": f"Islamabad School Run {SUF}", "description": "Morning and afternoon school runs",
-          "vehicleIds": [V1]})
+          "vehicleIds": [V1], "advertisement": ad_body})
 ENV["service"] = data(r, "serviceId")
 S = ENV["service"]
 call("Enable a second service (refused)", "POST", "/api/v1/pickdrop", OWNER,
-     {"name": "Another service", "description": "", "vehicleIds": []},
+     {"name": "Another service", "description": "", "vehicleIds": [], "advertisement": ad_body},
      expect=400, note="a driver owns at most one Pick & Drop service")
 r = call("My service (owner)", "GET", "/api/v1/pickdrop", OWNER)
 check("Advertisement limit is approved vehicles x 2", data(r, "counts", "advertisementLimit") == 2,
@@ -324,14 +328,14 @@ call("Passenger token on a driver route (refused)", "GET", "/api/v1/pickdrop", P
 
 section("ADVERTISEMENTS")
 # run while the owner's one vehicle is the only approved one, so the limit is two
-ad_body = {"title": "Bahria to F-8 school run", "description": "Morning pick up in an AC van", "fare": 6000,
-           "daysOfWeek": [1, 2, 3, 4, 5], "startTime": "06:30", "endTime": "08:30",
-           "locations": [at(BAHRIA, "06:45"), at(DHA, "07:10"), at(ROOTS, "08:00")]}
 call("Advertisement with eleven places (refused)", "POST", "/api/v1/pickdrop/advertisement", OWNER,
      dict(ad_body, locations=[at(BAHRIA, f"06:{31 + i}") for i in range(11)]),
      expect=400, note="an advertisement carries up to ten places")
-r = call("Create advertisement", "POST", "/api/v1/pickdrop/advertisement", OWNER, ad_body)
-ENV["ad1"] = data(r, "advertisementId")
+r = call("Advertisement created with the service", "GET", "/api/v1/pickdrop/advertisements", OWNER)
+check("The service starts with exactly one advertisement", len(data(r, "advertisements")) == 1)
+ENV["ad1"] = data(r, "advertisements")[0]["id"]
+call("Enable a service without an advertisement (refused)", "POST", "/api/v1/pickdrop", DRV2,
+     {"name": "No Ad Service", "description": "", "vehicleIds": []}, expect=400, note="every service needs its first advertisement")
 r = call("Create second advertisement", "POST", "/api/v1/pickdrop/advertisement", OWNER,
          dict(ad_body, title="DHA to F-8 school run", locations=[at(DHA, "07:00"), at(ROOTS, "08:00")]))
 ENV["ad2"] = data(r, "advertisementId")
@@ -361,7 +365,7 @@ r = call("Driver join request (with a vehicle)", "POST", "/api/v1/pickdrop/reque
 call("Duplicate join request (refused)", "POST", "/api/v1/pickdrop/request", DRV2,
      {"serviceId": S, "vehicleIds": []}, expect=400, note="a request is already waiting")
 call("Enable a service while a request is open (refused)", "POST", "/api/v1/pickdrop", DRV2,
-     {"name": "Second Driver Service", "description": "", "vehicleIds": []},
+     {"name": "Second Driver Service", "description": "", "vehicleIds": [], "advertisement": ad_body},
      expect=400, note="a driver belongs to one service, as owner or as member")
 call("Owner asks to join a service (refused)", "POST", "/api/v1/pickdrop/request", OWNER,
      {"serviceId": S, "vehicleIds": []}, expect=400, note="an owner cannot also be a member")
@@ -619,10 +623,10 @@ r = call("Register second service's vehicle", "POST", "/api/v1/vehicle/register"
           "hasAC": True, "hasHeating": False, "pin": "151515"})
 V_S2 = data(r, "vehicleId")
 call("Enable a service with another live service's name (refused)", "POST", "/api/v1/pickdrop", OWNER2,
-     {"name": f"  islamabad   SCHOOL run {SUF} ", "description": "", "vehicleIds": [V_S2]},
+     {"name": f"  islamabad   SCHOOL run {SUF} ", "description": "", "vehicleIds": [V_S2], "advertisement": ad_body},
      expect=400, note="names are compared ignoring case and spacing, passengers choose a service by its name")
 r = call("Enable a second, unrelated Pick & Drop service", "POST", "/api/v1/pickdrop", OWNER2,
-         {"name": f"Bahria Evening Run {SUF}", "description": "", "vehicleIds": [V_S2]})
+         {"name": f"Bahria Evening Run {SUF}", "description": "", "vehicleIds": [V_S2], "advertisement": ad_body})
 S2 = data(r, "serviceId")
 
 r = call("Passenger already in S joins S2 too", "POST", "/api/v1/passenger/pickdrop/request", P1, {"serviceId": S2},
@@ -946,7 +950,7 @@ r = call("Login third owner", "POST", "/api/v1/user/login", OPEN_TOKEN,
          {"deviceId": "flow5", "mobile": OWNER3_M, "password": "Golang@12122"})
 OWNER3 = data(r, "sessionId")
 r = call("Enable a third Pick & Drop service", "POST", "/api/v1/pickdrop", OWNER3,
-         {"name": f"G-11 Office Run {SUF}", "description": "", "vehicleIds": []})
+         {"name": f"G-11 Office Run {SUF}", "description": "", "vehicleIds": [], "advertisement": ad_body})
 S3 = data(r, "serviceId")
 call("Ayesha joins the third service", "POST", "/api/v1/passenger/pickdrop/request", P1, {"serviceId": S3})
 r = call("Third owner's passenger requests", "GET", "/api/v1/pickdrop/requests?type=passenger&page=1", OWNER3)
@@ -1314,7 +1318,7 @@ check("The shift names its vehicle's owner", data(r, "shift", "vehicleOwnerId") 
 call("Withdraw a vehicle that is on a shift (refused)", "DELETE", f"/api/v1/pickdrop/vehicle/offer?vehicle_id={V6}", DRV3,
      expect=400, note="an active shift runs on it")
 call("Vehicles only member enables a service (refused)", "POST", "/api/v1/pickdrop", DRV3,
-     {"name": "Own service", "description": "", "vehicleIds": []}, expect=400, note="they already belong to a service")
+     {"name": "Own service", "description": "", "vehicleIds": [], "advertisement": ad_body}, expect=400, note="they already belong to a service")
 call("Vehicle owner's ride on top of their vehicle's shift (refused)", "POST", "/api/v1/ride/create", DRV3,
      {"startDatetime": f"{D1} 10:05:00", "estimatedEndDatetime": f"{D1} 10:20:00", "numberOfSeats": 2,
       "startLocation": "Location A", "endLocation": "Location B", "routePoints": ["LocationA1"], "fare": 20.5,

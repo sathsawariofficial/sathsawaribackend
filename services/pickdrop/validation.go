@@ -71,6 +71,10 @@ func ValidateEnableService(request *EnableServiceRequest) error {
 		return err
 	}
 
+	if err = ValidateAdvertisement(&request.Advertisement); err != nil {
+		return err
+	}
+
 	// adding a vehicle is optional, a service may start with none
 	return validateIdList(request.VehicleIds, "vehicle id")
 }

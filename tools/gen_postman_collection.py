@@ -426,12 +426,17 @@ accounts = {"name": "1 · Accounts", "item": (
 owner = {"name": "2 · Pick & Drop · Owner", "item": [
     req("Enable Pick & Drop", "POST", "/api/v1/pickdrop", "owner_session",
         body={"name": "Islamabad School Run", "description": "Morning and afternoon school runs",
-              "vehicleIds": ["{{vehicle_id}}"]},
+              "vehicleIds": ["{{vehicle_id}}"],
+              "advertisement": {"title": "Islamabad school run", "description": "Morning pick up in an AC van",
+                                "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5], "startTime": "06:30", "endTime": "08:30",
+                                "locations": [{"location": "Bahria Town", "lat": 33.5651, "lng": 73.0169},
+                                              {"location": "F-8 Markaz", "lat": 33.7100, "lng": 73.0371}]}},
         tests=save("service_id", "r.data.serviceId") + ['pm.environment.set("service_code", r.data.openUrl.split("/").pop());'],
         desc=("The driver becomes the one and only owner of the service. vehicleIds is optional, vehicles can "
               "be added later. A driver owns or belongs to at most one service, so this is refused for an "
               "owner, a member, or a driver with a request waiting. No two live services share a name, "
-              "compared ignoring case and spacing, since passengers choose a service by it."),
+              "compared ignoring case and spacing, since passengers choose a service by it. The advertisement is "
+              "required, so every service starts with one (same fields as Create Advertisement)."),
         examples=["Enable Pick & Drop", "Enable a second service (refused)",
                   "Enable a service with another live service's name (refused)",
                   "Enable a service while a request is open (refused)", "Vehicles only member enables a service (refused)"]),

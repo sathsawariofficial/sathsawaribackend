@@ -343,6 +343,11 @@ func createService(orgCtx *gin.Context, sessionId, driverId string, request Enab
 		}
 		serviceId = service.ID
 
+		// every service starts with one advertisement
+		if _, e = insertAdvertisement(tx, service.ID, driverId, request.Advertisement); e != nil {
+			return e
+		}
+
 		return insertVehicleOffers(tx, service.ID, driverId, vehicles, constants.Membership_Status_Approved, driverId)
 	})
 
@@ -2082,6 +2087,48 @@ func findConflicts(orgCtx *gin.Context, filter AvailabilityFilter, driverIds, ve
 	return
 }
 
+// insertAdvertisement writes an advertisement and its route preview, the limit is
+// the caller's to check.
+func insertAdvertisement(tx *gorm.DB, serviceId, ownerId string, request AdvertisementRequest) (adId string, err error) {
+	points := utils.RoutePoints(request.Locations)
+
+	ad := postgress.PickDropAdvertisement{
+		ID:            database.GenerateUUID(),
+		ServiceID:     serviceId,
+		Title:         request.Title,
+		Description:   request.Description,
+		Fare:          request.Fare,
+		DaysOfWeek:    database.IntArray(request.DaysOfWeek),
+		StartTime:     request.StartTime,
+		EndTime:       request.EndTime,
+		StartLocation: points[0],
+		EndLocation:   points[len(points)-1],
+		RoutePoints:   pq.StringArray(points),
+		CreatedBy:     ownerId,
+	}
+
+	if err = tx.Create(&ad).Error; err != nil {
+		return
+	}
+	adId = ad.ID
+
+	locations := make([]postgress.PickDropAdvertisementLocation, 0, len(request.Locations))
+	for index, location := range request.Locations {
+		locations = append(locations, postgress.PickDropAdvertisementLocation{
+			ID:              database.GenerateUUID(),
+			AdvertisementID: ad.ID,
+			Sequence:        index + 1,
+			Location:        location.Location,
+			Lat:             location.Lat,
+			Lng:             location.Lng,
+			Time:            location.Time,
+		})
+	}
+
+	err = tx.Create(&locations).Error
+	return
+}
+
 // createAdvertisement writes an advertisement once the service still has room for
 // one. The limit is two per approved vehicle, worked out inside the transaction with
 // the service row locked, so two advertisements created at once cannot both squeeze
@@ -2114,42 +2161,8 @@ func createAdvertisement(orgCtx *gin.Context, sessionId, ownerId string, request
 			return utils.Refuse(fmt.Sprintf(constants.Advertisement_Limit, approvedVehicles, limit))
 		}
 
-		points := utils.RoutePoints(request.Locations)
-
-		ad := postgress.PickDropAdvertisement{
-			ID:            database.GenerateUUID(),
-			ServiceID:     service.ID,
-			Title:         request.Title,
-			Description:   request.Description,
-			Fare:          request.Fare,
-			DaysOfWeek:    database.IntArray(request.DaysOfWeek),
-			StartTime:     request.StartTime,
-			EndTime:       request.EndTime,
-			StartLocation: points[0],
-			EndLocation:   points[len(points)-1],
-			RoutePoints:   pq.StringArray(points),
-			CreatedBy:     ownerId,
-		}
-
-		if e = tx.Create(&ad).Error; e != nil {
-			return e
-		}
-		adId = ad.ID
-
-		locations := make([]postgress.PickDropAdvertisementLocation, 0, len(request.Locations))
-		for index, location := range request.Locations {
-			locations = append(locations, postgress.PickDropAdvertisementLocation{
-				ID:              database.GenerateUUID(),
-				AdvertisementID: ad.ID,
-				Sequence:        index + 1,
-				Location:        location.Location,
-				Lat:             location.Lat,
-				Lng:             location.Lng,
-				Time:            location.Time,
-			})
-		}
-
-		return tx.Create(&locations).Error
+		adId, e = insertAdvertisement(tx, service.ID, ownerId, request)
+		return e
 	})
 
 	logger.LogInfo("Response returned from createAdvertisement", sessionId)
