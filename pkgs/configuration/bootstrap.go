@@ -11,9 +11,14 @@ import (
 var once sync.Once
 var ConfigurationData Configuration
 
+// MigrateOnly is the -migrate-only flag: bring the database up to this build's schema
+// and exit, without serving requests or starting the workers.
+var MigrateOnly bool
+
 func init() {
 	once.Do(func() {
 		configFile := flag.String("config", "", "Path to the configuration file")
+		flag.BoolVar(&MigrateOnly, "migrate-only", false, "Migrate the database and exit without serving")
 		flag.Parse()
 		// Check if the configuration file is provided
 		if *configFile == "" {

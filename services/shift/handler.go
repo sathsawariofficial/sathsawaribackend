@@ -948,6 +948,47 @@ func GetPassengerShiftHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
 }
 
+// the driver of a trip marks passengers absent, or travelling again
+func DriverMarkAttendanceHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in DriverMarkAttendanceHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request DriverAttendanceRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Update_Failed, "attendance"),
+		})
+		return
+	}
+
+	if err := ValidateDriverAttendance(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := DriverMarkAttendance(ctx, sessionId, driverId, request)
+	if err != nil {
+		logger.LogError(sessionId, "driver mark attendance error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from DriverMarkAttendanceHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Updated_Successfully, "Attendance"), resp))
+}
+
 // a passenger marks themselves absent, or present again, for one trip
 func MarkAttendanceHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()

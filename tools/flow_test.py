@@ -1430,6 +1430,22 @@ r = call("Start today's second trip", "POST", "/api/v1/shift/trip/start", DRV2, 
          note="the first trip is over, so the driver is free")
 check("The second trip heads for the stop of its first passenger", data(r, "trip", "nextStop", "sequence") == 1)
 call("Reach the first stop of the second trip", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 1})
+r = call("Driver marks a no show absent", "PATCH", "/api/v1/shift/trip/attendance", DRV2,
+         {"shiftId": T2, "date": TODAY_S, "passengerIds": [P2_ID], "status": "absent"},
+         note="the passenger was not at the stop: they are told, the owner is told, and the trip lists them in absent")
+check("The trip lists the no show as absent, marked by the driver",
+      [(x["passengerId"], x["markedBy"]) for x in (data(r, "absent") or [])] == [(P2_ID, "driver")], json.dumps(data(r, "absent"))[:160])
+call("Driver marks somebody not on the trip (refused)", "PATCH", "/api/v1/shift/trip/attendance", DRV2,
+     {"shiftId": T2, "date": TODAY_S, "passengerIds": [P2_ID, P3_ID], "status": "absent"}, expect=400,
+     note="all or nothing, the refusal names who is not on it")
+call("Owner marks attendance on a trip they do not drive (refused)", "PATCH", "/api/v1/shift/trip/attendance", OWNER,
+     {"shiftId": T2, "date": TODAY_S, "passengerIds": [P2_ID], "status": "absent"}, expect=400,
+     note="only the driver of that trip marks it")
+r = call("Owner sees who is absent on a trip", "GET", f"/api/v1/shift/trip?shift_id={T2}&date={TODAY_S}", OWNER,
+         note="absent lists everybody not travelling, with markedBy passenger or driver")
+check("The owner sees the driver marked the no show, with their number",
+      [(x["passengerId"], x["markedBy"], bool(x.get("passengerMobile"))) for x in (data(r, "absent") or [])] == [(P2_ID, "driver", True)]
+      and data(r, "trip", "absentCount") == 1, json.dumps(data(r, "absent"))[:160])
 r = call("Go past a stop nobody travels from", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 3},
          note="the stop gone past is kept as skipped")
 stops = {x["sequence"]: x["status"] for x in (data(r, "stops") or [])}
@@ -1437,6 +1453,11 @@ check("The empty stop is skipped and the one after it reached",
       stops == {1: "reached", 2: "skipped", 3: "reached", 4: "pending"}, json.dumps(stops))
 check("With nobody left to pick up the trip heads for its last stop", data(r, "trip", "nextStop", "sequence") == 4)
 call("Reach the last stop of the second trip", "POST", "/api/v1/shift/trip/reached", DRV2, {"shiftId": T2, "sequence": 4})
+call("Driver marks attendance on a completed trip (refused)", "PATCH", "/api/v1/shift/trip/attendance", DRV2,
+     {"shiftId": T2, "date": TODAY_S, "passengerIds": [P1_ID], "status": "absent"}, expect=400,
+     note="once a trip is over its attendance is history")
+check("The no show was told the driver marked them absent",
+      await_notification(P2, "Passenger Attendance", T2, "shift_absence"))
 check("The passenger further along was told the driver was coming", await_notification(P1, "Driver On The Way", T2, "shift_stop_next"))
 
 r = call("Passenger's completed trips", "GET", "/api/v1/passenger/shift/trips?status=completed&page=1", P1,
@@ -1543,6 +1564,7 @@ ENV["return_shift"] = data(r, "returnShiftId")
 r = call("Open the return shift", "GET", f"/api/v1/shift/detail?shift_id={ENV['return_shift']}", OWNER,
          note="returnOfShiftId names the shift it returns; after that it is edited and deleted like any other")
 check("The return says which shift it returns", bool(data(r, "shift", "returnOfShiftId")), "")
+ENV["return_outbound"] = data(r, "shift", "returnOfShiftId")
 call("Term shifts only", "GET", "/api/v1/shift?term=true&page=1", OWNER, note="term=true or term=false narrows any shift list")
 r = call("Passenger lists the shifts of their services", "GET", "/api/v1/passenger/pickdrop/shifts?page=1", P1,
          note="every shift of the services they belong to; myStatus says on_shift or request_pending, canRequestSeat says whether they may ask")
@@ -2234,6 +2256,9 @@ call("Read a deleted shift (refused)", "GET", f"/api/v1/shift/detail?shift_id={T
 call("Delete the touching shift", "DELETE", f"/api/v1/shift?shift_id={C}", OWNER)
 call("Delete the shift on the member's van", "DELETE", f"/api/v1/shift?shift_id={ENV['shift_v5']}", OWNER)
 call("Delete the shift on the member's car", "DELETE", f"/api/v1/shift?shift_id={ENV['shift_v6']}", OWNER)
+# the shift built with its way back is deleted like any other, the return on its own
+call("Delete the return shift", "DELETE", f"/api/v1/shift?shift_id={ENV['return_shift']}", OWNER)
+call("Delete the shift the return belonged to", "DELETE", f"/api/v1/shift?shift_id={ENV['return_outbound']}", OWNER)
 call("Vehicles only member takes a vehicle out", "DELETE", f"/api/v1/pickdrop/vehicle/offer?vehicle_id={V5}", DRV3)
 call("Take the last vehicle of a vehicles only member out (refused)", "DELETE",
      f"/api/v1/pickdrop/vehicle/offer?vehicle_id={V6}", DRV3,

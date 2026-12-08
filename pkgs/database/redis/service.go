@@ -33,6 +33,11 @@ func GetRedisValue(rdb *redis.Client, key string) (value string, err error) {
 	return
 }
 
+// ExtendTTL gives a key that exists a new life, and does nothing to one that does not.
+func ExtendTTL(rdb *redis.Client, key string, ttl time.Duration) error {
+	return rdb.Expire(key, ttl).Err()
+}
+
 // IncrementWithTTL adds one to a counter and starts its expiry the first time it is
 // touched, so the count covers a fixed window from the first hit rather than sliding
 // forever. It returns the new count.

@@ -527,6 +527,7 @@ func withRoleStatus(orgCtx *gin.Context, userId, role, status, updatedBy string,
 			Where("user_id = ? AND role = ?", userId, role).
 			Updates(map[string]interface{}{
 				"status":     status,
+				"suspended":  status != constants.Status_Active,
 				"update_by":  updatedBy,
 				"updated_at": time.Now(),
 			})

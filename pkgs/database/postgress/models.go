@@ -46,11 +46,14 @@ type User struct {
 // suspending somebody's passenger account does not take their livelihood away.
 //
 // A user may act in a role only when both their account and this row are active.
+// Suspended says an admin switched the role off, which only an admin can undo. A role
+// its owner switched off themselves is inactive without it.
 type UserRole struct {
 	ID        string    `json:"id" gorm:"primary_key"`
 	UserID    string    `json:"user_id" gorm:"uniqueIndex:idx_user_roles_user_role;not null"`
 	Role      string    `json:"role" gorm:"uniqueIndex:idx_user_roles_user_role;index;not null"`
 	Status    string    `json:"status" gorm:"index;not null"`
+	Suspended bool      `json:"suspended" gorm:"not null;default:false"`
 	UpdateBy  string    `json:"update_by"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -1204,8 +1207,9 @@ type ShiftOccurrenceStop struct {
 }
 
 // ShiftAttendance is one passenger on one occurrence. Present is the default, so
-// the row starts present and a passenger marks it absent. It belongs to the shift,
-// the passenger and the date, never to the seat, so nobody inherits it.
+// the row starts present and a passenger, or the driver of that trip, marks it absent.
+// MarkedBy says which of them changed it last, empty while nobody has. It belongs to
+// the shift, the passenger and the date, never to the seat, so nobody inherits it.
 type ShiftAttendance struct {
 	ID               string     `json:"id" gorm:"primary_key"`
 	OccurrenceID     string     `json:"occurrence_id" gorm:"uniqueIndex:idx_shift_attendance_passenger;not null"`
@@ -1217,6 +1221,7 @@ type ShiftAttendance struct {
 	LocationTime     string     `json:"location_time"`
 	Status           string     `json:"status" gorm:"not null"`
 	MarkedAt         *time.Time `json:"marked_at"`
+	MarkedBy         string     `json:"marked_by" gorm:"not null;default:''"`
 	ReminderAt       *time.Time `json:"reminder_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -1430,6 +1435,7 @@ type ShiftAttendanceDetails struct {
 	LocationTime     string     `json:"location_time"`
 	Status           string     `json:"status"`
 	MarkedAt         *time.Time `json:"marked_at"`
+	MarkedBy         string     `json:"marked_by"`
 }
 
 type ShiftRequestDetails struct {

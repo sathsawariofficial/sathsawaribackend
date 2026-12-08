@@ -125,7 +125,7 @@ def place(name, minutes):
     return {"location": name, "lat": 33.6, "lng": 73.0, "time": clock(minutes)}
 
 
-if (NOW + timedelta(minutes=40)).date() != NOW.date():
+if (NOW + timedelta(minutes=50)).date() != NOW.date():
     print("too close to midnight PKT for today's trips, rerun after 00:00")
     sys.exit(1)
 
@@ -135,7 +135,10 @@ section("setup · a service with three drivers, two vans and three passengers")
 OWNER, OWNER_ID, VO = driver_with_vehicle(1, "Trip Owner", f"QT-{SUF}-O", 6)
 D2, D2_ID, V2 = driver_with_vehicle(2, "Trip Driver Two", f"QT-{SUF}-2", 6)
 D3, D3_ID, _ = driver_with_vehicle(3, "Trip Driver Three", f"QT-{SUF}-3", 4)
-st, r = call("POST", "/pickdrop", OWNER, {"name": f"Trip QA {SUF}", "description": "", "vehicleIds": [VO]})
+st, r = call("POST", "/pickdrop", OWNER, {"name": f"Trip QA {SUF}", "description": "", "vehicleIds": [VO], "advertisement": {
+    "title": "Trip QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 S = d(r, "serviceId")
 check("S0 the service is enabled", st == 200, (st, r))
 
@@ -346,6 +349,125 @@ check("D7 and of the trip closed for its driver", notified(OWNER, "Trip Complete
 check("D8 but not of a trip they drove themselves", not notified(OWNER, "Trip Missed", synthetic["owner-drove"][1], timeout=3))
 
 sql("DELETE FROM shift_occurrences WHERE id IN (" + ",".join(f"'{o}'" for o, _ in synthetic.values()) + ")")
+
+# =============================================================================
+section("F · the driver marks who is absent, and the owner sees it")
+# =============================================================================
+TOMORROW = (NOW + timedelta(days=1)).strftime("%Y-%m-%d")
+st, r = call("POST", "/shift", OWNER, {
+    "driverId": D2_ID, "vehicleId": V2, "daysOfWeek": [1, 2, 3, 4, 5, 6, 7], "startDate": TODAY,
+    "endDate": (NOW + timedelta(days=2)).strftime("%Y-%m-%d"),
+    "locations": [place("Stop Y1", 40), place("Stop Y2", 42), place("Stop Y3", 44), place("Stop Y4", 46)],
+    "passengers": [{"passengerId": PA_ID, "locationSequence": 1}, {"passengerId": PB_ID, "locationSequence": 2},
+                   {"passengerId": PC_ID, "locationSequence": 3}]})
+Y = d(r, "shiftId")
+check("F0 (setup) run Y with three passengers", st == 200, (st, r))
+
+
+def mark(token, ids, status="absent", date=TODAY):
+    return call("PATCH", "/shift/trip/attendance", token, {"shiftId": Y, "date": date, "passengerIds": ids, "status": status})
+
+
+def attendance_of(passenger_id, date=TODAY):
+    return sql(f"SELECT a.status || ':' || a.marked_by FROM shift_attendances a JOIN shift_occurrences o ON o.id = a.occurrence_id "
+               f"WHERE o.shift_id='{Y}' AND o.occurrence_date='{date}' AND a.passenger_id='{passenger_id}'")
+
+
+def pushes(user_id, like):
+    return int(sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{user_id}' AND message LIKE '{like}'") or 0)
+
+
+st, r = mark(D3, [PA_ID])
+check("F1 a driver who does not drive the trip cannot mark it", st == 400 and "not the driver" in str(r.get("message")), (st, r))
+st, r = mark(OWNER, [PA_ID])
+check("F1 nor can the owner, it is the driver's call", st == 400, (st, r))
+for label, body in (("no passengers", {"passengerIds": []}), ("a bad status", {"status": "late"}),
+                    ("a passenger twice", {"passengerIds": [PA_ID, PA_ID]})):
+    payload = {"shiftId": Y, "date": TODAY, "passengerIds": [PA_ID], "status": "absent", **body}
+    st, r = call("PATCH", "/shift/trip/attendance", D2, payload)
+    check(f"F2 {label} is refused", st == 400, (st, r))
+st, r = mark(D2, [PA_ID], date=(NOW + timedelta(days=91)).strftime("%Y-%m-%d"))
+check("F2 a day past the horizon is refused", st == 400, (st, r))
+
+st, r = mark(D2, [PA_ID, D3_ID])
+check("F3 somebody not on the trip refuses the whole call", st == 400 and D3_ID in str(r.get("message")), (st, r))
+check("F3 and nobody was marked", attendance_of(PA_ID) == "present:", attendance_of(PA_ID))
+
+st, r = mark(D2, [PA_ID])
+absent = d(r, "absent") or []
+check("F4 the driver marks a passenger absent ahead of the trip", st == 200 and [x["passengerId"] for x in absent] == [PA_ID], (st, r))
+check("F4 the answer says the driver marked them", absent and absent[0]["markedBy"] == "driver" and absent[0]["status"] == "absent", absent)
+check("F4 and the stop shows them absent",
+      [p["status"] for s_ in (d(r, "stops") or []) for p in s_["passengers"] if p["passengerId"] == PA_ID] == ["absent"])
+check("F4 the database agrees", attendance_of(PA_ID) == "absent:driver", attendance_of(PA_ID))
+
+st, r = call("GET", f"/shift/trip?shift_id={Y}&date={TODAY}", OWNER)
+check("F5 the owner sees who is absent and who marked them",
+      st == 200 and [(x["passengerId"], x["markedBy"]) for x in (d(r, "absent") or [])] == [(PA_ID, "driver")], (st, r))
+check("F5 with the passenger's number", (d(r, "absent") or [{}])[0].get("passengerMobile") == M(4), d(r, "absent"))
+check("F5 and the trip counts one absent, two travelling",
+      d(r, "trip", "absentCount") == 1 and d(r, "trip", "presentCount") == 2, d(r, "trip"))
+st, r = call("GET", f"/shift/service/trips?date={TODAY}&page=1", OWNER)
+check("F5 the owner's list of trips counts it too",
+      [x["absentCount"] for x in (d(r, "trips") or []) if x["shiftId"] == Y] == [1], (st, r))
+st, r = call("GET", f"/shift/trips?date={TODAY}&page=1", D2)
+check("F5 and so does the driver's", [x["absentCount"] for x in (d(r, "trips") or []) if x["shiftId"] == Y] == [1], (st, r))
+st, r = call("GET", f"/passenger/shift/trip?shift_id={Y}&date={TODAY}", PB)
+check("F5 a fellow passenger sees the absence without the number",
+      st == 200 and [x.get("passengerMobile", "") for x in (d(r, "absent") or [])] == [""], (st, r))
+
+time.sleep(1.5)
+check("F6 the passenger is told the driver marked them absent",
+      pushes(PA_ID, "Your driver Trip Driver Two marked you absent%") == 1)
+check("F6 the owner is told who, once",
+      pushes(OWNER_ID, "Driver Trip Driver Two marked 1 passenger(s) absent%Rider A%") == 1)
+
+statuses = race(lambda: mark(D2, [PA_ID]))
+time.sleep(1.5)
+check("F7 marking somebody already absent again is fine", statuses == [200] * 6, statuses)
+check("F7 and tells nobody twice", pushes(PA_ID, "Your driver%absent%") == 1)
+
+st, r = call("PATCH", "/passenger/shift/attendance", PA, {"shiftId": Y, "date": TODAY, "status": "present"})
+check("F8 the passenger can still say they travel after all", st == 200, (st, r))
+check("F8 and the record says they changed it", attendance_of(PA_ID) == "present:passenger", attendance_of(PA_ID))
+st, r = mark(D2, [PA_ID, PB_ID], status="present")
+check("F8 marking people present who already are changes nothing",
+      st == 200 and d(r, "absent") == [] and attendance_of(PB_ID) == "present:", (st, r))
+
+st, r = mark(D2, [PB_ID, PC_ID], date=TOMORROW)
+check("F9 the driver marks two absent for tomorrow, before that trip is written",
+      st == 200 and sorted(x["passengerId"] for x in (d(r, "absent") or [])) == sorted([PB_ID, PC_ID]), (st, r))
+check("F9 tomorrow's absences do not touch today's trip", attendance_of(PB_ID) == "present:" and attendance_of(PC_ID) == "present:")
+
+# the trip under way: rider A does not turn up at stop 1, rider B is not at stop 2
+mark(D2, [PA_ID])
+st, r = call("POST", "/shift/trip/start", D2, {"shiftId": Y})
+check("F10 the driver starts the trip", st == 200, (st, r))
+st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": Y, "sequence": 3})
+check("F10 the stop of a no show is not a reason to wait, but the next one is",
+      st == 400 and "Stop Y2" in str(r.get("message")), (st, r))
+st, r = mark(D2, [PB_ID])
+check("F11 the driver marks a no show while the trip is under way", st == 200 and len(d(r, "absent") or []) == 2, (st, r))
+st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": Y, "sequence": 4})
+check("F11 a stop still somebody's is not gone past", st == 400 and "Stop Y3" in str(r.get("message")), (st, r))
+st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": Y, "sequence": 3})
+check("F11 the stops of the absent are skipped on the way",
+      st == 200 and [s_["status"] for s_ in (d(r, "stops") or [])] == ["skipped", "skipped", "reached", "pending"], (st, r))
+st, r = mark(D2, [PB_ID], status="present")
+check("F12 nobody is put back on at a stop already gone past", st == 400 and "Stop 2" in str(r.get("message")), (st, r))
+check("F12 so they stay absent", attendance_of(PB_ID) == "absent:driver", attendance_of(PB_ID))
+st, r = mark(D2, [PC_ID])
+check("F12 at a stop just reached a no show is marked", st == 200 and attendance_of(PC_ID) == "absent:driver", (st, r))
+st, r = mark(D2, [PC_ID], status="present")
+check("F12 and put right when they turn up after all", st == 200 and attendance_of(PC_ID) == "present:driver", (st, r))
+st, r = call("POST", "/shift/trip/reached", D2, {"shiftId": Y, "sequence": 4})
+check("F13 the trip is completed", st == 200 and d(r, "trip", "status") == "completed", (st, r))
+st, r = mark(D2, [PC_ID])
+check("F13 once it is over its attendance stays as it is", st == 400 and "completed" in str(r.get("message")), (st, r))
+st, r = call("GET", f"/shift/trip?shift_id={Y}&date={TODAY}", OWNER)
+check("F14 afterwards the owner still sees who did not travel",
+      sorted(x["passengerId"] for x in (d(r, "absent") or [])) == sorted([PA_ID, PB_ID]), (st, r))
+call("DELETE", f"/shift?shift_id={Y}", OWNER)
 
 # =============================================================================
 section("E · nothing is left behind")

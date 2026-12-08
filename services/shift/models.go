@@ -335,10 +335,12 @@ type TripStop struct {
 }
 
 // TripDetailResponse is one trip with every stop, and the newest announcements of its
-// shift. A passenger reading it gets their own stop and nobody else's number.
+// shift. Absent lists everybody not travelling that day, in route order, whoever
+// marked them. A passenger reading it gets their own stop and nobody else's number.
 type TripDetailResponse struct {
 	Trip              TripSummary        `json:"trip"`
 	Stops             []TripStop         `json:"stops"`
+	Absent            []AttendanceEntry  `json:"absent"`
 	Announcements     []AnnouncementItem `json:"announcements"`
 	AnnouncementPages int                `json:"announcementPages"`
 }
@@ -363,7 +365,18 @@ type AttendanceEntry struct {
 	Time             string     `json:"time"`
 	Status           string     `json:"status"`
 	MarkedAt         *time.Time `json:"markedAt"`
-	IsMe             bool       `json:"isMe,omitempty"`
+	// passenger or driver, whoever changed it last; empty while nobody has
+	MarkedBy string `json:"markedBy"`
+	IsMe     bool   `json:"isMe,omitempty"`
+}
+
+// DriverAttendanceRequest is the driver of one trip marking some of its passengers
+// absent, or travelling again, before the trip starts or while it is under way.
+type DriverAttendanceRequest struct {
+	ShiftId      string   `json:"shiftId"`
+	Date         string   `json:"date"`
+	PassengerIds []string `json:"passengerIds"`
+	Status       string   `json:"status"`
 }
 
 // MarkAttendanceRequest marks the calling passenger absent, or present again, for one
@@ -494,6 +507,17 @@ type attendanceChange struct {
 	Attendance    postgress.ShiftAttendance
 	OwnerId       string
 	PassengerName string
+}
+
+// driverAttendanceChange is what a driver's marking changed: the passengers whose
+// attendance it flipped, and who to tell.
+type driverAttendanceChange struct {
+	Occurrence postgress.ShiftOccurrence
+	Status     string
+	Changed    []postgress.ShiftAttendance
+	Names      map[string]string
+	DriverName string
+	OwnerId    string
 }
 
 // shiftView is a shift as its detail shows it, with one page of its announcements.

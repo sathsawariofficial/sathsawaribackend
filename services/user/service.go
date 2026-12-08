@@ -1,6 +1,7 @@
 package user
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -22,8 +23,8 @@ import (
 // they all end at the same place, one account per number:
 //
 //   - the number is new, so the account and the role are written together;
-//   - the number is here but the account never finished registering, so the details
-//     are written over and the otp is sent again;
+//   - the number is here in this role but the role is not working, so the otp is sent
+//     again. Nothing about the account changes until that code comes back;
 //   - the number is here with a finished account in some other role, so this adds
 //     the role to it, once they prove the account is theirs with its password.
 //
@@ -69,23 +70,38 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 	response.UserId = existing.ID
 
 	if held := findRole(roles, request.Role); held != nil {
-		// they already have this role. Only a registration that never finished may
-		// be started over, an account that works has to be signed into instead.
+		// they already have this role. Only one that is not working may be
+		// registered again, a working one has to be signed into instead.
 		if held.Status == constants.Status_Active {
 			logger.LogError(sessionId, "role already registered")
 			err = fmt.Errorf(constants.Already_Registered, request.Role)
 			return
 		}
 
-		if err = reviveAccount(ctx, sessionId, existing.ID, request); err != nil {
-			err = fmt.Errorf(constants.Registeration_Failed, request.Role)
+		response.Roles = roleNames(roles)
+
+		// an account that works belongs to somebody who can sign in to it, so they
+		// prove it is theirs with its password and nothing on it is written over
+		if existing.Status == constants.Status_Active {
+			if err = utils.ComparePassword(existing.Password, request.Password); err != nil {
+				logger.LogError(sessionId, "wrong password for an existing account")
+				err = errors.New(constants.Mobile_Already_Registered)
+				return
+			}
+
+			if held.Suspended {
+				logger.LogError(sessionId, "role is suspended")
+				err = fmt.Errorf(constants.Role_Suspended, request.Role)
+				return
+			}
+
+			response.OTP, err = sendActivationOTP(ctx, sessionId, request)
+
 			return
 		}
 
-		response.Roles = roleNames(roles)
-		if response.OTP, err = sendActivationOTP(ctx, sessionId, request); err != nil {
-			return
-		}
+		// nobody can sign in to this one, so it is started over with the new details
+		response.OTP, err = restartRegistration(ctx, sessionId, request)
 
 		return
 	}
@@ -454,16 +470,6 @@ func ForgotPassword(ctx *gin.Context, sessionId, mobileNumber string) (otp strin
 	return
 }
 
-// ActivateRole is what the otp verification calls once a number proves itself.
-func ActivateRole(ctx *gin.Context, sessionId, mobileNumber, role string) (err error) {
-	if err = activateRoleByMobile(ctx, mobileNumber, role); err != nil {
-		logger.LogError(sessionId, err)
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the "+role)
-	}
-
-	return
-}
-
 // SetPassword is the other half of the two step password change: the otp has been
 // confirmed, so whatever was waiting is written.
 func SetPassword(ctx *gin.Context, sessionId, mobileNumber, password string) (err error) {
@@ -496,9 +502,47 @@ func sendActivationOTP(ctx *gin.Context, sessionId string, request RegistrationR
 	return utils.ExposeOTP(otp), limitError(err)
 }
 
+// restartRegistration sends the code for a registration begun again over an account
+// nobody can sign in to. Anybody can ask for this knowing only the number, so the new
+// name, gender and password are held under the code and written when it comes back,
+// never before. They are held only once a code has gone out, so a request the rate
+// limit stopped cannot swap the details under somebody else's code.
+func restartRegistration(ctx *gin.Context, sessionId string, request RegistrationRequest) (string, error) {
+	operation := activationOperation(request.Role)
+
+	otp, err := utils.SendOTP(ctx, sessionId, request.MobileNumber, operation)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return "", limitError(err)
+	}
+
+	details, err := json.Marshal(map[string]string{
+		"name":     request.Name,
+		"gender":   request.Gender.String(),
+		"password": request.EXTPassword,
+	})
+	if err == nil {
+		err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, utils.PendingKey(request.MobileNumber, operation), string(details),
+			time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second)
+	}
+	if err != nil {
+		logger.LogError(sessionId, "pending registration not stored error: "+err.Error())
+		return "", fmt.Errorf(constants.Registeration_Failed, request.Role)
+	}
+
+	return utils.ExposeOTP(otp), nil
+}
+
 func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) (string, error) {
 	if role == "" {
 		return "", nil
+	}
+
+	// this code is for somebody who just signed in with the password the account has,
+	// so details held from a later registration must not ride in on it
+	if err := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.PendingKey(mobile, activationOperation(role))); err != nil {
+		logger.LogError(sessionId, err)
+		return "", fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 	}
 
 	otp, err := utils.SendOTP(ctx, sessionId, mobile, activationOperation(role))

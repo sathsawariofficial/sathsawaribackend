@@ -2,7 +2,7 @@
 
 You are updating the SathSawari mobile app (driver side, including service owners, and passenger side) to match backend changes on the `feature/shift-management` branch. None of this is in production yet, so you can change screens and models freely. The old endpoints listed in section 2 are gone, so remove every use of them.
 
-This prompt covers eight changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone. **Part F**, sections 37–42 (21 Oct): answers to four issues the app reported (ride code exposure, 403 after adding a role, place search, fee status with no fee). If Parts A–E are built, start at section 37. **Part G**, sections 43–48 (27 Oct): the verified badge for drivers. It only adds endpoints and fields, and it stands on its own: start at section 43, or paste Part G alone. **Part H**, sections 49–53 (27 Oct): share links for shifts, shift requests and Pick & Drop services. It only adds fields and three open links, and it stands on its own: start at section 49, or paste Part H alone. **Part I**, sections 54–60 (29 Oct): the admin console's missing backend: admin roles and permissions, audit log, complaints, broadcast history and scheduling, server side settings. It adds endpoints and one login field, and it stands on its own: start at section 54, or paste Part I alone. **Part J**, sections 61–66 (29 Oct): profile and vehicle pictures, editing a ride until 30 minutes before it starts, editing basic info, and changing the mobile number with an otp. It only adds endpoints and fields (and lets vehicle registration take a form), and it stands on its own: start at section 61, or paste Part J alone.
+This prompt covers eight changes. **Part A**, sections 1–10 (14 Oct): trip tracking and shift announcements. **Part B**, sections 11–18 (16 Oct): passenger fees and driver payments. Part B only adds endpoints and changes nothing that already exists, so if Part A is already built, start at section 11. **Part C**, sections 19–24 (16 Oct, after a full QA pass): fixes that add refusals and one push type and correct a few ride share responses. If Parts A and B are already built, start at section 19. **Part D**, sections 25–29 (19 Oct): anything sent for approval can be taken back until it is decided, which fixes a driver being unable to withdraw a request to join with vehicles only. If Parts A–C are already built, start at section 25. **Part E**, sections 30–36 (20 Oct): the Dashboard tab, one dashboard for every driver and one for Pick & Drop owners, where every item comes with the actions that resolve it. It only adds endpoints, and it stands on its own: if Parts A–D are built, start at section 30, or paste Part E alone. **Part F**, sections 37–42 (21 Oct): answers to four issues the app reported (ride code exposure, 403 after adding a role, place search, fee status with no fee). If Parts A–E are built, start at section 37. **Part G**, sections 43–48 (27 Oct): the verified badge for drivers. It only adds endpoints and fields, and it stands on its own: start at section 43, or paste Part G alone. **Part H**, sections 49–53 (27 Oct): share links for shifts, shift requests and Pick & Drop services. It only adds fields and three open links, and it stands on its own: start at section 49, or paste Part H alone. **Part I**, sections 54–60 (29 Oct): the admin console's missing backend: admin roles and permissions, audit log, complaints, broadcast history and scheduling, server side settings. It adds endpoints and one login field, and it stands on its own: start at section 54, or paste Part I alone. **Part J**, sections 61–66 (29 Oct): profile and vehicle pictures, editing a ride until 30 minutes before it starts, editing basic info, and changing the mobile number with an otp. It only adds endpoints and fields (and lets vehicle registration take a form), and it stands on its own: start at section 61, or paste Part J alone. **Part L**, section 74 (1 Dec): the driver marks passengers absent or present, ahead of the day or during the trip, and the owner and the driver see who is absent and who marked them. It adds one endpoint and two response fields, and it stands on its own: start at section 74, or paste Part L alone.
 
 The source of truth for request and response shapes is the Postman collection **SathSawari API** (`SathSawari-ShiftManagement.postman_collection.json`). Every request in it carries real recorded responses: the success, and each refusal that proves a rule. Section 9 explains how to run it.
 
@@ -1642,3 +1642,51 @@ App work:
 - [ ] Driver: when the push *Take Over A Trip* arrives, deep link to the trip detail (`GET /shift/trip?shift_id=&date=` with today's date). When the old driver opens a trip that is no longer theirs, handle the 400 by leaving the trip screen.
 - [ ] Passenger: on *Your Trip Has A New Driver* refresh the live trip and show the new driver and vehicle number.
 - [ ] Postman: folder **17**, request *Hand Over A Trip Under Way*, with the handover, the old driver's refusal and the hand back.
+
+## 74. Part L: the driver marks passengers absent
+
+Until now only a passenger could mark themselves absent. Now **the driver of a trip** can mark passengers absent, or present again, either ahead of the day (a passenger phoned to say so) or during the trip (a no show at their stop). The owner and the driver see everybody who is absent, and who marked them. Nothing existing changes shape. Only fields are added.
+
+**Mark passengers.** `PATCH /api/v1/shift/trip/attendance` (driver token)
+```json
+{ "shiftId": "af0a64b1-…", "date": "2026-12-01", "passengerIds": ["3d00af50-…", "…"], "status": "absent" }
+```
+- `status` is `absent` or `present`. 1 to 100 passengers, each once.
+- **Who:** only the driver of that day's trip. The owner, another driver or a passenger gets 400 `You are not the driver of this shift`.
+- **When:** while the trip is `scheduled` (any day up to 90 days ahead, even one not written yet) or `in_transit`. A `completed` or `missed` trip is refused (`This trip is already completed` / `...closed as missed`).
+- **All or nothing:** a passenger who is not on that trip refuses the whole call, `Not travelling on this trip: <ids>`. Nobody is marked.
+- **During the trip:** a stop whose passengers are all absent can then be gone past (it becomes `skipped`), so the flow for a no show is *mark absent → mark the next stop reached*. A passenger whose stop was already **skipped** cannot be marked present again (`Stop N (place) was gone past without them, ...`). A passenger at a stop already **reached** can be, for a late arrival or a wrong tap.
+- Marking someone what they already are changes nothing and sends no push.
+- The response is a full **`TripDetailResponse`** (message `Attendance updated successfully`). Render it directly.
+
+**New fields on `TripDetailResponse`** (owner, driver and passenger views of `GET /shift/trip` and `GET /passenger/shift/trip`, and the responses of start, reached and this call):
+- `absent`: everybody not travelling that day, in route order, the same entries as in `stops[].passengers`. Always present, `[]` when nobody is absent.
+- Every attendance entry has `markedBy`: `"passenger"` (they marked themselves), `"driver"` (the driver did), or `""` (nobody changed it, so present by default). It reflects the **last** change.
+- `trip.absentCount` / `trip.presentCount` already existed and now include the driver's marks. So do the absent counts in the owner's trip list, the dashboards and passenger history.
+
+```json
+"absent": [
+  { "passengerId": "3d00af50-…", "passengerName": "Ayesha", "passengerMobile": "+923401055084",
+    "locationSequence": 1, "location": "Blue Area", "time": "10:59",
+    "status": "absent", "markedAt": "2026-12-01T10:58:02+05:00", "markedBy": "driver" }
+]
+```
+`passengerMobile` stays owner and driver only, as before.
+
+The passenger can still mark themselves present after the driver marked them absent, until the trip starts (`PATCH /passenger/shift/attendance`, unchanged). `markedBy` then becomes `passenger`.
+
+**Pushes** (type `shift_absence`, title *Passenger Attendance*, data `shiftId`, `serviceId`, `occurrenceDate`):
+
+| To | When | Message |
+|---|---|---|
+| Each passenger whose attendance changed | always | "Your driver X marked you absent from the shift …" / "… marked you as travelling on the shift …" |
+| The owner, once per call | unless the owner is the driver | "Driver X marked N passenger(s) absent from the shift … : names" |
+
+App work:
+
+- [ ] Driver, trip detail: on each passenger row, *Mark absent* / *Mark present*, and a multi-select to mark several at once. While the trip is under way, offer *No show* on the passengers of the stop just reached or the next one, then let the driver mark the next stop reached.
+- [ ] Driver, an upcoming trip: the same actions, so a call from a passenger can be recorded ahead of the day.
+- [ ] Owner and driver, trip detail: an **Absent** section from `absent`, each with a badge *by driver* / *by passenger* from `markedBy`; keep the counts on the trip lists.
+- [ ] Passenger: on a `shift_absence` push, refresh the trip; show "Marked absent by your driver" when their own entry has `markedBy: "driver"`, with the existing *I'm travelling* action while the trip has not started.
+- [ ] Show the new refusals as is.
+- [ ] Postman: folder **6 · Shifts · Driver**, request *Mark Passengers Absent* (the no show, someone not on the trip, the owner refused, a completed trip refused), and *Trip Detail* → *Owner sees who is absent on a trip*.

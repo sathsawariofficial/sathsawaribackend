@@ -3,6 +3,7 @@ package general
 import (
 	"errors"
 	"fmt"
+	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
@@ -10,6 +11,7 @@ import (
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -114,6 +116,14 @@ func ResendOTP(ctx *gin.Context, sessionId, mobileNumber, operation string) (otp
 			err = fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
 		}
 		return
+	}
+
+	// a registration waiting under the old code waits as long as the new one
+	if _, ok := activationRole(operation); ok {
+		if ttlErr := redis.ExtendTTL(database.DatabaseConn.RedisConn, utils.PendingKey(*user.Mobile, operation),
+			time.Duration(configuration.ConfigurationData.Database.Redis.TTL)*time.Second); ttlErr != nil {
+			logger.LogError(sessionId, "pending registration not extended error: "+ttlErr.Error())
+		}
 	}
 
 	logger.LogInfo("Response returned from ResendOTP", sessionId)

@@ -36,7 +36,7 @@ const (
 	Invalid_Credentials     = "Invalid mobile number or password"
 	Too_Many_Attempts       = "Too many attempts, please try again later"
 	General_Error           = "Error occured please, try again later"
-	Unknown_Error           = "Unknown error"
+	Unknown_Error           = "Something went wrong, Please try again later"
 	Operation_Not_Permitted = "Operation is not permitted"
 	Permission_Denied       = "Your admin role is not allowed to do this"
 	Unverified_Driver       = "Unverified driver"
@@ -50,6 +50,7 @@ const (
 	Already_Registered        = "This account is already registered as a %s"
 	Mobile_Already_Registered = "This mobile number already has an account. Sign in with it to add this role, or use the password of the account it belongs to"
 	Role_Not_Held             = "This account is not a %s"
+	Role_Suspended            = "The %s role on this account is suspended. Contact support to have it restored"
 	Role_Not_Self_Registrable = "A %s account cannot be registered this way"
 	Last_Role                 = "This is the only role on the account, deleting it deletes the account"
 	Last_Active_Role          = "This is the only thing your account can still do, so switching it off would lock you out. Delete the account instead if that is what you want"
@@ -139,6 +140,8 @@ const (
 	Stop_Already_Passed = "Stop %d has already been passed, a trip only moves forward"
 	Stop_Has_Passengers = "Mark stop %d (%s) first, %d passenger(s) travel from it today"
 	Not_Shift_Announcer = "Only the owner or the driver of this shift can make an announcement"
+	Not_On_Trip         = "Not travelling on this trip: %s"
+	Stop_Gone_Past      = "Stop %d (%s) was gone past without them, so they cannot travel on this trip any more"
 
 	// driver rating errors
 	Rating_Already_Given         = "You have already rated the driver of this trip"
@@ -340,6 +343,10 @@ const (
 	NOTIFICATION_MESSAGE_SHIFT_DELETED            = "The shift %s of %s has been cancelled."
 	NOTIFICATION_MESSAGE_SHIFT_ABSENT             = "%s will be absent from the shift %s on %s (%s at %s)."
 	NOTIFICATION_MESSAGE_SHIFT_PRESENT            = "%s will travel on the shift %s on %s after all (%s at %s)."
+	NOTIFICATION_MESSAGE_SHIFT_MARKED_ABSENT      = "Your driver %s marked you absent from the shift %s on %s (%s at %s)."
+	NOTIFICATION_MESSAGE_SHIFT_MARKED_PRESENT     = "Your driver %s marked you as travelling on the shift %s on %s (%s at %s)."
+	NOTIFICATION_MESSAGE_SHIFT_DRIVER_ABSENT      = "Driver %s marked %d passenger(s) absent from the shift %s on %s: %s."
+	NOTIFICATION_MESSAGE_SHIFT_DRIVER_PRESENT     = "Driver %s marked %d passenger(s) as travelling on the shift %s on %s: %s."
 	NOTIFICATION_MESSAGE_SHIFT_REMINDER_DRIVER    = "Your shift %s of %s starts at %s from %s with vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_REMINDER_RIDER     = "Your shift %s of %s starts at %s. Be at %s by %s. Driver %s, vehicle %s."
 	NOTIFICATION_MESSAGE_SHIFT_VEHICLE_ASSIGNED   = "Your vehicle %s is on the shift %s of %s (%s) from %s to %s, driven by %s."
@@ -518,6 +525,8 @@ const (
 	// how far ahead a passenger can say they will or will not travel. Marking a date
 	// writes that trip, so it is kept to a season rather than to any date at all.
 	Attendance_Horizon_Days = 90
+	// the most passengers a driver marks in one call
+	Max_Bulk_Attendance     = 100
 	Shift_Requests_Max_Open = 5
 	Past_Services_Listed    = 20
 	Rejoin_Cooldown_Days    = 7
@@ -723,6 +732,10 @@ const (
 
 	Attendance_Present = "present"
 	Attendance_Absent  = "absent"
+
+	// who last changed a passenger's attendance for a trip
+	Attendance_Marked_By_Passenger = "passenger"
+	Attendance_Marked_By_Driver    = "driver"
 
 	// what a driver rating was given for
 	Rating_Source_Ride  = "ride"

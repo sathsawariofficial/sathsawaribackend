@@ -117,29 +117,6 @@ func addRoleToAccount(orgCtx context.Context, sessionId, userId, role, status st
 	return
 }
 
-// reviveAccount takes a registration that arrives for a number whose account never
-// got past pending and writes the new details over the old ones, which is what lets
-// somebody who abandoned a half finished registration start again.
-func reviveAccount(orgCtx context.Context, sessionId, userId string, request RegistrationRequest) (err error) {
-	ctx, cancel := timeoutContext(orgCtx)
-	defer cancel()
-
-	err = database.DatabaseConn.Postgres.WithContext(ctx).
-		Model(&postgress.User{}).
-		Where("id = ?", userId).
-		Updates(map[string]interface{}{
-			"name":       request.Name,
-			"gender":     request.Gender.String(),
-			"password":   request.EXTPassword,
-			"updated_at": time.Now(),
-		}).Error
-	if err != nil {
-		logger.LogError(sessionId, err)
-	}
-
-	return
-}
-
 func saveDevice(orgCtx context.Context, userId, deviceId string) error {
 	ctx, cancel := timeoutContext(orgCtx)
 	defer cancel()
@@ -338,7 +315,7 @@ func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices
 		}
 
 		result := tx.Model(&postgress.UserRole{}).
-			Where("user_id = ? AND role = ?", userId, role).
+			Where("user_id = ? AND role = ? AND NOT suspended", userId, role).
 			Updates(map[string]interface{}{"status": status, "update_by": userId, "updated_at": time.Now()})
 
 		if result.Error != nil {
@@ -346,7 +323,7 @@ func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices
 		}
 
 		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+			return database.RoleUnchangedError(tx, userId, role)
 		}
 
 		if status == constants.Status_Active {
@@ -376,41 +353,6 @@ func setRoleStatus(orgCtx context.Context, userId, role, status string) (notices
 	})
 
 	return
-}
-
-// activateRoleByMobile is what the otp verification calls once the number is proved.
-// The account comes out of pending with it, because an account is only ever pending
-// while its first role is waiting to be confirmed.
-func activateRoleByMobile(orgCtx context.Context, mobile, role string) error {
-	ctx, cancel := timeoutContext(orgCtx)
-	defer cancel()
-
-	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user postgress.User
-		if err := tx.Where("mobile = ?", mobile).Take(&user).Error; err != nil {
-			return err
-		}
-
-		if err := tx.Model(&postgress.User{}).
-			Where("id = ?", user.ID).
-			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()}).Error; err != nil {
-			return err
-		}
-
-		result := tx.Model(&postgress.UserRole{}).
-			Where("user_id = ? AND role = ?", user.ID, role).
-			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()})
-
-		if result.Error != nil {
-			return result.Error
-		}
-
-		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
-		}
-
-		return nil
-	})
 }
 
 func updatePasswordByMobile(orgCtx context.Context, mobile, password string) error {

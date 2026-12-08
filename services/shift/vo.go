@@ -274,6 +274,7 @@ func tripDetailResp(summary postgress.ShiftTripDetails, attendance []postgress.S
 	resp := TripDetailResponse{
 		Trip:              mapTripSummary(summary, asPassenger),
 		Stops:             []TripStop{},
+		Absent:            []AttendanceEntry{},
 		Announcements:     mapAnnouncements(announcements),
 		AnnouncementPages: utils.CalculatePagesize(totalAnnouncements),
 	}
@@ -286,6 +287,9 @@ func tripDetailResp(summary postgress.ShiftTripDetails, attendance []postgress.S
 	travelling := map[int][]AttendanceEntry{}
 	for _, entry := range attendanceEntries(attendance, viewerId, asPassenger) {
 		travelling[entry.LocationSequence] = append(travelling[entry.LocationSequence], entry)
+		if entry.Status == constants.Attendance_Absent {
+			resp.Absent = append(resp.Absent, entry)
+		}
 	}
 
 	for _, location := range parseRoute(summary.Route) {
@@ -352,6 +356,7 @@ func attendanceEntries(rows []postgress.ShiftAttendanceDetails, viewerId string,
 			Time:             row.LocationTime,
 			Status:           row.Status,
 			MarkedAt:         row.MarkedAt,
+			MarkedBy:         row.MarkedBy,
 		}
 
 		if asPassenger {

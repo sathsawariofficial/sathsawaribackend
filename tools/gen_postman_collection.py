@@ -246,7 +246,8 @@ admin = {"name": "0 · Admin Console", "item": [
         query=[q("passenger_id", "{{passenger3_id}}")], body={"status": "inactive"},
         desc=("A suspended account cannot log in, nothing it was part of is destroyed. Send active to restore it.\n\n"
               "A suspended passenger is taken off every active shift, the seats are given back and each owner "
-              "is told. Their memberships stay, so after restoring them an owner can seat them again."),
+              "is told. Their memberships stay, so after restoring them an owner can seat them again.\n\n"
+              "Only an admin can lift the suspension: the passenger cannot switch the role back on or register it again."),
         examples=["Admin suspend passenger", "Suspended passenger's session is refused",
                   "Suspended passenger cannot log in", "Admin restore passenger",
                   "Admin suspends a passenger who rides a shift", "The shift after its passenger was suspended"]),
@@ -254,7 +255,8 @@ admin = {"name": "0 · Admin Console", "item": [
     req("Suspend A Driver", "PATCH", "/api/v1/admin/driver/status", "admin_session",
         query=[q("driver_id", "{{driver2_id}}")], body={"status": "inactive"},
         desc=("A suspended driver's shifts stay as they are, the owner of each is told to assign another driver, "
-              "and the shift reads driverSuspended true until the driver is restored or replaced."),
+              "and the shift reads driverSuspended true until the driver is restored or replaced.\n\n"
+              "Only an admin can lift the suspension: the driver cannot switch the role back on or register it again."),
         examples=["Admin suspend driver", "A shift whose driver is suspended", "Admin restore driver"]),
 
     req("Delete A Driver", "DELETE", "/api/v1/admin/driver", "admin_session",
@@ -910,12 +912,29 @@ shifts_driver = {"name": "6 · Shifts · Driver", "item": [
                   "Mark a stop that is not on the route (refused)", "Mark a stop before the trip started (refused)",
                   "Mark a stop of a completed trip (refused)"]),
 
+    req("Mark Passengers Absent", "PATCH", "/api/v1/shift/trip/attendance", "driver2_session",
+        body={"shiftId": "{{shift_today_id}}", "date": "{{today}}", "passengerIds": ["{{passenger1_id}}"], "status": "absent"},
+        desc=("The driver of one trip marks passengers absent, or present again (status absent or present), up to "
+              "100 at a time. Before the trip starts, any day up to 90 days ahead, or while it is under way: a no "
+              "show at their stop is marked absent, and a stop whose passengers are all absent can then be gone "
+              "past. Under way, nobody is marked present again at a stop already skipped. A completed or missed "
+              "trip is history and is refused. All or nothing: anybody not on the trip refuses the whole call, "
+              "naming them. Each passenger whose attendance changed is pushed (shift_absence), the owner once with "
+              "their names. Marking somebody what they already are changes nothing and tells nobody. Returns the "
+              "trip as Trip Detail shows it, with absent listing everybody not travelling and markedBy saying "
+              "whether the passenger or the driver marked them."),
+        examples=["Driver marks a no show absent", "Driver marks somebody not on the trip (refused)",
+                  "Owner marks attendance on a trip they do not drive (refused)",
+                  "Driver marks attendance on a completed trip (refused)"]),
+
     req("Trip Detail", "GET", "/api/v1/shift/trip", "driver2_session",
         query=[q("shift_id", "{{shift_today_id}}"), q("date", "{{today}}")],
         desc=("One trip stop by stop: each stop pending, reached or skipped with when, and who travels from it with "
-              "their attendance, plus the shift's newest announcements. For the owner, the driver of that day and "
-              "the owner of the vehicle."),
-        examples=["Trip detail (driver)", "A coming trip with its attendance (owner)",
+              "their attendance, plus the shift's newest announcements. absent lists everybody not travelling that "
+              "day in route order, each with markedBy: passenger when they marked themselves, driver when the "
+              "driver did. trip.absentCount and presentCount count them. For the owner, the driver of that day "
+              "and the owner of the vehicle."),
+        examples=["Trip detail (driver)", "A coming trip with its attendance (owner)", "Owner sees who is absent on a trip",
                   "Trip detail of a trip you do not run (refused)"]),
 
     req("My Trips", "GET", "/api/v1/shift/trips", "driver2_session",
@@ -963,7 +982,9 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
     req("Mark Absent", "PATCH", "/api/v1/passenger/shift/attendance", "passenger_session",
         body={"shiftId": "{{shift_id}}", "date": "{{start_date}}", "status": "absent"},
         desc=("status absent or present, for a date the shift runs that has not started, at most 90 days ahead. "
-              "The driver of that trip and the owner are told, the other passengers can see it."),
+              "The driver of that trip and the owner are told, the other passengers can see it. The driver can "
+              "also mark a passenger absent (Mark Passengers Absent in the driver folder), and the passenger can "
+              "still say they travel after all until the trip starts."),
         examples=["Mark absent", "Mark absent again", "Mark absent on a day the shift does not run (refused)",
                   "Mark absent on a shift you are not on (refused)", "Mark absent after the trip started (refused)",
                   "Mark absent 120 days ahead (refused)"]),
@@ -1183,6 +1204,14 @@ rideshare = {"name": "8 · Ride Share", "item": [
                   "A wrong code is refused like any other refusal",
                   "A rider with the right code still books after nine wrong ones",
                   "The right code while booking is paused (refused)"]),
+    req("Passenger Cancels A Seat", "DELETE", "/api/v1/passenger/seat/book", "open_token",
+        body={"bookingId": "{{driver_booking_id}}", "mobileNumber": "+923001112244"},
+        desc=("A rider gives a booking back with its id and the number it was made with. The seats are free to "
+              "book again and the ride's driver is pushed seat_cancelled. A booking that is not theirs is not found.")),
+    req("Driver Cancels A Seat", "DELETE", "/api/v1/driver/seat/book", "owner_session",
+        query=[q("booking_id", "{{driver_booking_id}}")],
+        desc=("A driver cancels a booking on one of their own rides. The seats are freed and the rider is pushed "
+              "seat_cancelled when they have an account (a rider who booked by number alone has no app).")),
     req("Rate The Driver", "POST", "/api/v1/driver/rate", "open_token",
         body={"driverId": "{{owner_id}}", "rideId": "{{ride_id}}", "mobileNumber": "+923001112244", "rating": 5},
         desc="Left after a ride. Public because the rider who is rating may not hold a driver session.",
@@ -1269,6 +1298,7 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
         body={"role": "driver", "status": "inactive"},
         tests=save("lifecycle_driver_session", "r.data.sessionId"),
         desc=("Self-service, distinct from an admin suspension — send status active to switch back on. "
+              "A role an admin suspended cannot be switched by its owner, here or by registering it again; only an admin can restore it. "
               "Returns the account's roles and a new sessionId listing the roles active now, so a role "
               "switched back on is usable straight away. "
               "One role at a time: somebody who drives and rides can stop driving and go on riding, and "

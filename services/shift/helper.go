@@ -1877,7 +1877,8 @@ func getOccurrenceAttendance(db *gorm.DB, occurrenceId string) (attendance []pos
 			shift_attendances.location,
 			shift_attendances.location_time,
 			shift_attendances.status,
-			shift_attendances.marked_at
+			shift_attendances.marked_at,
+			shift_attendances.marked_by
 		`).
 		Joins("LEFT JOIN users AS passengers ON passengers.id = shift_attendances.passenger_id").
 		Joins("LEFT JOIN users AS passenger_parents ON passenger_parents.id = passengers.parent_id").
@@ -1977,6 +1978,7 @@ func markAttendance(orgCtx *gin.Context, sessionId, passengerId string, request 
 		if e := tx.Model(&postgress.ShiftAttendance{}).Where("id = ?", change.Attendance.ID).Updates(map[string]interface{}{
 			"status":    request.Status,
 			"marked_at": &now,
+			"marked_by": constants.Attendance_Marked_By_Passenger,
 		}).Error; e != nil {
 			return e
 		}
@@ -2000,6 +2002,150 @@ func markAttendance(orgCtx *gin.Context, sessionId, passengerId string, request 
 	})
 
 	logger.LogInfo("Response returned from markAttendance", sessionId)
+
+	return
+}
+
+// driverMarkAttendance lets the driver of one trip mark some of its passengers absent,
+// or travelling again: ahead of the day, or while the trip is under way, for the one
+// who is not at their stop. A stop whose passengers are all absent may then be gone
+// past. Once the trip is over its attendance is history and stays as it is. The call
+// is all or nothing: a passenger who is not on the trip refuses the whole of it.
+func driverMarkAttendance(orgCtx *gin.Context, sessionId, driverId string, request DriverAttendanceRequest) (change driverAttendanceChange, err error) {
+	logger.LogInfo("Request received in driverMarkAttendance", sessionId)
+
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	change.Status = request.Status
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, found, e := getOccurrence(tx, request.ShiftId, request.Date)
+		if e != nil {
+			return e
+		}
+
+		if !found {
+			if request.Date < database.BusinessToday() {
+				return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, request.Date))
+			}
+
+			if request.Date > database.AddDays(database.BusinessToday(), constants.Attendance_Horizon_Days) {
+				return utils.Refuse(fmt.Sprintf(constants.Attendance_Too_Far_Ahead, constants.Attendance_Horizon_Days))
+			}
+
+			if e = database.MaterializeOccurrences(tx, request.Date, request.Date, request.ShiftId); e != nil {
+				return e
+			}
+		}
+
+		// shared with starting the trip and reaching a stop, which take it for update,
+		// so a stop is never gone past on an absence that is still being written
+		if e = tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("shift_id = ?", request.ShiftId).
+			Where("occurrence_date = ?", request.Date).
+			First(&change.Occurrence).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, request.Date))
+			}
+			return e
+		}
+
+		if change.Occurrence.DriverID != driverId {
+			return utils.Refuse(constants.Not_Shift_Driver)
+		}
+
+		switch change.Occurrence.Status {
+		case constants.Occurrence_Status_Completed:
+			return utils.Refuse(constants.Trip_Completed)
+		case constants.Occurrence_Status_Missed:
+			return utils.Refuse(constants.Trip_Missed)
+		}
+
+		var rows []postgress.ShiftAttendance
+		if e = forUpdate(tx).
+			Where("occurrence_id = ?", change.Occurrence.ID).
+			Where("passenger_id IN ?", request.PassengerIds).
+			Order("id ASC").
+			Find(&rows).Error; e != nil {
+			return e
+		}
+
+		if len(rows) != len(request.PassengerIds) {
+			onTrip := map[string]bool{}
+			for _, row := range rows {
+				onTrip[row.PassengerID] = true
+			}
+
+			missing := []string{}
+			for _, passengerId := range request.PassengerIds {
+				if !onTrip[passengerId] {
+					missing = append(missing, passengerId)
+				}
+			}
+
+			return utils.Refuse(fmt.Sprintf(constants.Not_On_Trip, strings.Join(missing, ", ")))
+		}
+
+		// under way, nobody can be put back on at a stop the van has already gone past
+		if request.Status == constants.Attendance_Present && change.Occurrence.Status == constants.Occurrence_Status_In_Transit {
+			var skipped []postgress.ShiftOccurrenceStop
+			if e = tx.Where("occurrence_id = ?", change.Occurrence.ID).
+				Where("status = ?", constants.Stop_Status_Skipped).
+				Find(&skipped).Error; e != nil {
+				return e
+			}
+
+			for _, stop := range skipped {
+				for _, row := range rows {
+					if row.LocationSequence == stop.Sequence && row.Status != request.Status {
+						return utils.Refuse(fmt.Sprintf(constants.Stop_Gone_Past, stop.Sequence, stop.Location))
+					}
+				}
+			}
+		}
+
+		changedIds := []string{}
+		for _, row := range rows {
+			if row.Status != request.Status {
+				row.Status = request.Status
+				change.Changed = append(change.Changed, row)
+				changedIds = append(changedIds, row.ID)
+			}
+		}
+
+		if len(changedIds) == 0 {
+			return nil
+		}
+
+		now := time.Now()
+		if e = tx.Model(&postgress.ShiftAttendance{}).Where("id IN ?", changedIds).Updates(map[string]interface{}{
+			"status":     request.Status,
+			"marked_at":  &now,
+			"marked_by":  constants.Attendance_Marked_By_Driver,
+			"updated_at": now,
+		}).Error; e != nil {
+			return e
+		}
+
+		if change.OwnerId, e = getServiceOwner(tx, change.Occurrence.ServiceID); e != nil && !isNotFound(e) {
+			return e
+		}
+
+		userIds := []string{driverId}
+		for _, row := range change.Changed {
+			userIds = append(userIds, row.PassengerID)
+		}
+
+		if change.Names, e = passengerNames(tx, userIds); e != nil {
+			return e
+		}
+		change.DriverName = change.Names[driverId]
+
+		return nil
+	})
+
+	logger.LogInfo("Response returned from driverMarkAttendance", sessionId)
 
 	return
 }
@@ -2884,6 +3030,39 @@ func notifyAttendance(ctx *gin.Context, sessionId string, change attendanceChang
 	}
 
 	sendNotices(ctx, sessionId, data, notices)
+}
+
+// notifyDriverAttendance tells each passenger the driver marked, and the owner once
+// with everybody's names, unless the owner is the driver.
+func notifyDriverAttendance(ctx *gin.Context, sessionId string, change driverAttendanceChange) {
+	if len(change.Changed) == 0 {
+		return
+	}
+
+	occurrence := change.Occurrence
+	shiftName := displayName(occurrence.ShiftName)
+	date := database.WeekdayDate(occurrence.OccurrenceDate)
+
+	riderTemplate, ownerTemplate := constants.NOTIFICATION_MESSAGE_SHIFT_MARKED_ABSENT, constants.NOTIFICATION_MESSAGE_SHIFT_DRIVER_ABSENT
+	if change.Status == constants.Attendance_Present {
+		riderTemplate, ownerTemplate = constants.NOTIFICATION_MESSAGE_SHIFT_MARKED_PRESENT, constants.NOTIFICATION_MESSAGE_SHIFT_DRIVER_PRESENT
+	}
+
+	var notices []notice
+	names := make([]string, 0, len(change.Changed))
+
+	for _, row := range change.Changed {
+		names = append(names, change.Names[row.PassengerID])
+		notices = append(notices, passengerNotice(row.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_ABSENCE, constants.NOTIFICATION_TITLE_SHIFT_ABSENCE,
+			fmt.Sprintf(riderTemplate, change.DriverName, shiftName, date, row.Location, row.LocationTime)))
+	}
+
+	if !utils.IsStringEmpty(change.OwnerId) && change.OwnerId != occurrence.DriverID {
+		notices = append(notices, driverNotice(change.OwnerId, constants.NOTIFICATION_TYPE_SHIFT_ABSENCE, constants.NOTIFICATION_TITLE_SHIFT_ABSENCE,
+			fmt.Sprintf(ownerTemplate, change.DriverName, len(change.Changed), shiftName, date, strings.Join(names, ", "))))
+	}
+
+	sendNotices(ctx, sessionId, tripData(occurrence, 0), notices)
 }
 
 // tripData is what every notification about a trip carries, and the stop it is about.

@@ -361,6 +361,44 @@ func ValidateMarkAttendance(request *MarkAttendanceRequest) error {
 	return nil
 }
 
+// ValidateDriverAttendance checks the trip, the status and the passengers, each named
+// once, no more than a vehicle could carry.
+func ValidateDriverAttendance(request *DriverAttendanceRequest) error {
+	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
+		return err
+	}
+
+	if err := validateDate(&request.Date, "Date"); err != nil {
+		return err
+	}
+
+	if request.Status != constants.Attendance_Absent && request.Status != constants.Attendance_Present {
+		return fmt.Errorf(constants.Invalid_Data, "status, use absent or present")
+	}
+
+	if len(request.PassengerIds) == 0 {
+		return fmt.Errorf(constants.Invalid_Data, "passengerIds, name at least one passenger")
+	}
+
+	if len(request.PassengerIds) > constants.Max_Bulk_Attendance {
+		return fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("passengerIds, at most %d at a time", constants.Max_Bulk_Attendance))
+	}
+
+	seen := map[string]bool{}
+	for _, passengerId := range request.PassengerIds {
+		if err := ValidateId(passengerId, "passenger id"); err != nil {
+			return err
+		}
+
+		if seen[passengerId] {
+			return fmt.Errorf(constants.Invalid_Data, "passengerIds, a passenger is listed twice")
+		}
+		seen[passengerId] = true
+	}
+
+	return nil
+}
+
 func ValidateRateShiftTrip(request *RateShiftTripRequest) error {
 	if err := ValidateId(request.ShiftId, "shift id"); err != nil {
 		return err

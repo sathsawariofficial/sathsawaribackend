@@ -31,6 +31,14 @@ import (
 )
 
 func main() {
+	// the database package has already migrated by the time main runs, and a failed
+	// migration panics there, so reaching this line is success
+	if configuration.MigrateOnly {
+		logger.LogInfo("database migrated, exiting because of -migrate-only", constants.DEFAULT_SESSION)
+		fmt.Println("migration complete")
+		return
+	}
+
 	// debug mode prints every route and its handler at startup, never wanted in production
 	if strings.EqualFold(configuration.ConfigurationData.Envirnment, constants.Production) {
 		gin.SetMode(gin.ReleaseMode)
@@ -360,6 +368,9 @@ func main() {
 				// The driver lists the trips they drive, the owner the trips of the service.
 				shiftProtected.POST("/trip/start", shift.StartTripHandler)
 				shiftProtected.POST("/trip/reached", shift.ReachStopHandler)
+				// the driver marks passengers absent, or travelling again, ahead of the
+				// day or while the trip is under way
+				shiftProtected.PATCH("/trip/attendance", shift.DriverMarkAttendanceHandler)
 				shiftProtected.GET("/trip", shift.GetTripHandler)
 				shiftProtected.GET("/trips", shift.GetDriverTripsHandler)
 				shiftProtected.GET("/service/trips", shift.GetServiceTripsHandler)

@@ -207,7 +207,11 @@ func DeleteRoleProfile(tx *gorm.DB, userId, role string) error {
 //
 // It lives here rather than in a service because two of them need it: the identity
 // service on registration, and the otp verification when the code comes back.
-func ActivateUserRole(orgCtx context.Context, mobile, role string) error {
+//
+// restarted holds the columns a registration begun again asked for, nil when there was
+// none. They are written only while the account is not working, so they can never
+// replace the password of one somebody is using.
+func ActivateUserRole(orgCtx context.Context, mobile, role string, restarted map[string]interface{}) error {
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
 
@@ -217,14 +221,19 @@ func ActivateUserRole(orgCtx context.Context, mobile, role string) error {
 			return err
 		}
 
-		if err := tx.Model(&postgress.User{}).
-			Where("id = ?", user.ID).
-			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()}).Error; err != nil {
+		changes := map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()}
+		if user.Status != constants.Status_Active {
+			for column, value := range restarted {
+				changes[column] = value
+			}
+		}
+
+		if err := tx.Model(&postgress.User{}).Where("id = ?", user.ID).Updates(changes).Error; err != nil {
 			return err
 		}
 
 		result := tx.Model(&postgress.UserRole{}).
-			Where("user_id = ? AND role = ?", user.ID, role).
+			Where("user_id = ? AND role = ? AND NOT suspended", user.ID, role).
 			Updates(map[string]interface{}{"status": constants.Status_Active, "updated_at": time.Now()})
 
 		if result.Error != nil {
@@ -232,11 +241,28 @@ func ActivateUserRole(orgCtx context.Context, mobile, role string) error {
 		}
 
 		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+			return RoleUnchangedError(tx, user.ID, role)
 		}
 
 		return nil
 	})
+}
+
+// RoleUnchangedError says why a write that skips suspended roles touched nothing:
+// either an admin suspended the role, or the account does not hold it.
+func RoleUnchangedError(tx *gorm.DB, userId, role string) error {
+	var suspended int64
+	if err := tx.Model(&postgress.UserRole{}).
+		Where("user_id = ? AND role = ? AND suspended", userId, role).
+		Count(&suspended).Error; err != nil {
+		return err
+	}
+
+	if suspended > 0 {
+		return constants.Refuse(fmt.Sprintf(constants.Role_Suspended, role))
+	}
+
+	return gorm.ErrRecordNotFound
 }
 
 // SetUserPassword writes the one password an account has. There is no longer a

@@ -550,6 +550,27 @@ func MarkAttendance(ctx *gin.Context, sessionId, passengerId string, request Mar
 	return
 }
 
+// DriverMarkAttendance lets the driver of a trip mark passengers absent, or travelling
+// again, tells each of them and the owner, and returns the trip as the driver now sees
+// it, with everybody absent listed.
+func DriverMarkAttendance(ctx *gin.Context, sessionId, driverId string, request DriverAttendanceRequest) (resp TripDetailResponse, err error) {
+	logger.LogInfo("Request received in DriverMarkAttendance", sessionId)
+
+	change, err := driverMarkAttendance(ctx, sessionId, driverId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Update_Failed, "attendance"))
+		return
+	}
+
+	notifyDriverAttendance(ctx, sessionId, change)
+
+	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
+
+	logger.LogInfo("Response returned from DriverMarkAttendance", sessionId)
+
+	return
+}
+
 // RateShiftTrip lets a passenger rate the driver who drove them on one day of a shift.
 // The driver is the one frozen on that day's occurrence, so a trip is rated for who
 // actually drove it even if the shift has changed hands since.

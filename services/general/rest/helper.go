@@ -2,6 +2,7 @@ package general
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"rideshare/pkgs/configuration"
@@ -11,6 +12,7 @@ import (
 	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -174,10 +176,23 @@ func updatePin(ctx *gin.Context, sessionId, mobileNumber string) (err error) {
 // for driving does not confirm it for riding: the operation carries the role, so one
 // person who registers twice confirms twice, once for each side.
 func activateRoleByMobile(orgCtx *gin.Context, sessionId, mobileNumber, role string) (err error) {
-	if err = database.ActivateUserRole(orgCtx, mobileNumber, role); err != nil {
-		logger.LogError(sessionId, "activate role error: "+err.Error())
-		err = fmt.Errorf(constants.Unable_To_Do_Job, "activate the "+role)
+	// the details of a registration begun again have been waiting for this code
+	pendingKey := utils.PendingKey(mobileNumber, constants.ACTIVATE_ROLE_OPERATION+strings.ToUpper(role))
+
+	var restarted map[string]interface{}
+	if held, getErr := redis.GetRedisValue(database.DatabaseConn.RedisConn, pendingKey); getErr == nil {
+		if err = json.Unmarshal([]byte(held), &restarted); err != nil {
+			logger.LogError(sessionId, "pending registration unreadable error: "+err.Error())
+			return fmt.Errorf(constants.Unable_To_Do_Job, "activate the "+role)
+		}
 	}
+
+	if err = database.ActivateUserRole(orgCtx, mobileNumber, role, restarted); err != nil {
+		logger.LogError(sessionId, "activate role error: "+err.Error())
+		return utils.ClientError(sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "activate the "+role))
+	}
+
+	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, pendingKey)
 
 	return
 }
