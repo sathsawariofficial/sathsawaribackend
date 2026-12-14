@@ -1,9 +1,15 @@
 package socket
 
 import (
+	"errors"
+	"rideshare/pkgs/database/redis"
+	"rideshare/pkgs/middleware"
+	"time"
+
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gorilla/websocket"
 	"net/http"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -59,4 +65,47 @@ func LocationSearch(ctx context.Context, sessionId, requestId string, reqType st
 	logger.LogDebug("Response returned from LocationSearch", sessionId, resp)
 
 	return resp
+}
+
+const chatWriteTimeout = 10 * time.Second
+
+var chat = &chatHub{clients: map[string]map[*chatClient]bool{}}
+
+// StartChatHub listens for what happens in any group, through whichever server it
+// happened, and hands it to the sockets open here.
+func StartChatHub() {
+	go redis.ProcessChatEvents(database.DatabaseConn.RedisConn, chat.deliver)
+}
+
+// openChatClient signs a socket in from its first frame and registers it.
+func openChatClient(ctx context.Context, sessionId string, conn *websocket.Conn, frame ChatRequestFrame) (*chatClient, error) {
+	userId, encryptedUserId, err := middleware.SocketSession(ctx, sessionId, frame.Token)
+	if err != nil {
+		return nil, err
+	}
+
+	client := &chatClient{
+		conn:            conn,
+		send:            make(chan []byte, constants.Chat_Socket_Send_Buffer),
+		userId:          userId,
+		encryptedUserId: encryptedUserId,
+		ids:             []string{userId},
+	}
+
+	// a sub account has no phone of its own, its parent's app hears for it
+	subAccounts, err := database.GetSubAccounts(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+	}
+	for _, account := range subAccounts {
+		if account.Status == constants.Status_Active {
+			client.ids = append(client.ids, account.ID)
+		}
+	}
+
+	if !chat.add(client) {
+		return nil, errors.New("too many connections are open for this account")
+	}
+
+	return client, nil
 }

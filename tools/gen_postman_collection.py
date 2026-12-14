@@ -66,6 +66,17 @@ except Exception:
     pass
 
 
+# chat groups, polls and shifts built from polls, from tools/chat_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "chat_responses.json")) as _f:
+        _chat = json.load(_f)["results"]
+    for _r in _chat:
+        _r["request"] = _r.pop("body", None)
+    RECORDED.update({r["label"]: r for r in _chat})
+except Exception:
+    pass
+
+
 def example(label):
     """Build a postman saved-response block out of one recorded call."""
     rec = RECORDED.get(label)
@@ -2157,6 +2168,129 @@ term_shifts = {"name": "17 · Term Shifts, Seat Requests & Browsing", "descripti
         examples=["Change a running shift's driver"]),
 ]}
 
+# ------------------------------------------------------ 18 chat and polls ----
+CHAT = "/api/v1/chat"
+SOCKET_NOTE = (
+    "Live delivery is a websocket at /ws/chat (wss://<host>/ws/chat in production; postman cannot hold it in a "
+    "collection). Send {\"type\":\"auth\",\"token\":\"<sessionId>\"} within 10 seconds and wait for "
+    "{\"type\":\"ready\"}. Events: chat.message.new, chat.message.deleted, chat.poll.updated (myOptionId is empty "
+    "in it, keep your own), chat.group.updated. Send {\"type\":\"ping\"} to check it. Frame types beginning call. "
+    "are reserved for calls. After reconnecting, catch up with Messages ?after=<last seq>.\n\n"
+    "A parent acts as a sub account on any of these requests with the X-Sub-Account header.")
+
+
+def chat_post(name, path, token, body, examples, desc, save_var=None, expr=None, method="POST"):
+    return req(name, method, CHAT + path, token, body=body, desc=desc, examples=examples,
+               tests=save(save_var, expr) if save_var else None)
+
+
+def chat_get(name, path, token, query, examples, desc, method="GET"):
+    return req(name, method, CHAT + path, token, query=query, desc=desc, examples=examples)
+
+
+GROUP_Q = [q("group_id", "{{chat_group_id}}")]
+
+chat = {"name": "18 · Chat Groups & Polls", "description": SOCKET_NOTE, "item": [
+    chat_post("Create Group", "/group", "owner_session",
+              {"name": "Morning Van", "description": "F-8 school run", "memberIds": []},
+              ["chat group create", "chat group create by passenger refused", "chat group create outsider refused"],
+              "Owner only. memberIds are approved drivers or passengers of the service.", "chat_group_id", "r.data.groupId"),
+    chat_get("My Groups", "/groups", "passenger_session", None, ["chat groups passenger"],
+             "Every group of every service you own, drive for or ride with. myStatus is owner, approved, pending or "
+             "none; unreadCount and lastMessage only when you are in it."),
+    chat_get("Group Detail", "/group", "passenger_session", GROUP_Q, ["chat group detail"],
+             "Members (numbers for the owner only) and linked shifts."),
+    chat_post("Rename Group", "/group", "owner_session", {"groupId": "{{chat_group_id}}", "name": "Morning Van F-8"},
+              ["chat group rename"], "Owner only.", method="PATCH"),
+    chat_post("Ask To Join", "/group/join", "passenger_session", {"groupId": "{{chat_group_id}}"},
+              ["chat join request", "chat join request twice refused"], "A member of the service asks to be let in.",
+              "chat_request_id", "r.data.requestId"),
+    chat_get("Withdraw Join Request", "/group/join", "passenger_session", GROUP_Q, ["chat join withdraw"],
+             "Any time before the owner answers.", method="DELETE"),
+    chat_get("Join Requests", "/group/requests", "owner_session", GROUP_Q, ["chat join requests"], "Owner only."),
+    chat_post("Decide Join Requests", "/group/requests", "owner_session",
+              {"groupId": "{{chat_group_id}}", "decisions": [{"requestId": "{{chat_request_id}}", "approve": True}]},
+              ["chat join decide"], "Owner only. Each request is applied on its own.", method="PATCH"),
+    chat_get("People Who Can Be Added", "/group/candidates", "owner_session", GROUP_Q, ["chat candidates"], "Owner only."),
+    chat_post("Add Members", "/group/members", "owner_session",
+              {"groupId": "{{chat_group_id}}", "userIds": ["{{passenger2_id}}"]}, ["chat add members"], "Owner only."),
+    chat_get("Remove Member", "/group/member", "owner_session", GROUP_Q + [q("user_id", "{{passenger2_id}}")],
+             ["chat remove member"], "Owner only.", method="DELETE"),
+    chat_get("Leave Group", "/group/leave", "passenger_session", GROUP_Q, ["chat leave group"],
+             "Leaving the Pick & Drop service also ends access to its groups.", method="DELETE"),
+    chat_post("Send Message", "/message", "owner_session",
+              {"groupId": "{{chat_group_id}}", "text": "Who needs the van tomorrow?", "clientMessageId": "c-1"},
+              ["chat send message"], "Up to 2000 characters. Send the same clientMessageId again after a lost reply "
+              "and nothing is posted twice.", "chat_message_id", "r.data.id"),
+    chat_get("Messages", "/messages", "passenger_session",
+             GROUP_Q + [q("before", "", True), q("after", "", True), q("limit", "50", True)],
+             ["chat messages", "chat messages with polls and trip", "chat messages not member refused"],
+             "Oldest first, the newest page by default. before=<seq> scrolls back, after=<seq> catches up. polls holds "
+             "the polls of the page. kind is text, poll or system."),
+    chat_post("Mark Read", "/read", "passenger_session", {"groupId": "{{chat_group_id}}", "seq": 1},
+              ["chat mark read"], "Send the seq of the newest message shown."),
+    chat_get("Delete Message", "/message", "owner_session", [q("message_id", "{{chat_message_id}}")],
+             ["chat delete message"], "Its sender, or the owner.", method="DELETE"),
+    chat_post("Create Poll", "/poll", "owner_session",
+              {"groupId": "{{chat_group_id}}", "question": "Where will you board?", "vehicleId": "{{vehicle_id}}",
+               "driverId": "", "closesAt": "", "saveAsTemplate": "Morning stops",
+               "options": [{"text": "Bahria Phase 4", "time": "03:00", "lat": 33.51, "lng": 73.09},
+                           {"text": "DHA Phase 2", "time": "03:20", "lat": 33.53, "lng": 73.13}]},
+              ["chat poll create", "chat poll create by member refused", "chat poll one option refused"],
+              "Owner only. 2 to 20 options, each with its own time. driverId and closesAt (YYYY-MM-DD HH:MM) are "
+              "optional. Send templateId to fill in from a saved poll.", "chat_poll_id", "r.data.id"),
+    chat_post("Create Poll From Template", "/poll", "owner_session",
+              {"groupId": "{{chat_group_id}}", "templateId": "{{chat_template_id}}"}, ["chat poll from template"],
+              "Anything sent here overrides the template."),
+    req("Poll", "GET", CHAT + "/poll", "passenger_session", query=[q("poll_id", "{{chat_poll_id}}")],
+        desc="Options with their voters. Save an option id for Vote.", examples=["chat poll"],
+        tests=save("chat_option_id", "r.data.options[0].id")),
+    chat_post("Vote", "/poll/vote", "passenger_session", {"pollId": "{{chat_poll_id}}", "optionId": "{{chat_option_id}}"},
+              ["chat poll vote", "chat poll vote as sub account", "chat poll full refused"],
+              "Passengers only, one stop each, changeable while the poll is open. Takes no more voters than the "
+              "vehicle has seats.", method="PUT"),
+    chat_get("Retract Vote", "/poll/vote", "passenger_session", [q("poll_id", "{{chat_poll_id}}")],
+             ["chat poll retract vote"], "While the poll is open.", method="DELETE"),
+    chat_post("Close Poll", "/poll/close", "owner_session", {"pollId": "{{chat_poll_id}}"}, ["chat poll close"],
+              "Owner only.", method="PATCH"),
+    req("Create Shift From Poll", "POST", "/api/v1/shift/from-poll", "owner_session",
+        body={"pollId": "{{chat_poll_id}}", "driverId": "{{owner_id}}", "daysOfWeek": [1, 2, 3, 4, 5],
+              "startDate": "{{start_date}}", "endDate": "", "term": False,
+              "extraStops": [{"location": "Roots School F-8", "lat": 33.71, "lng": 73.04, "time": "03:50"}],
+              "excludePassengerIds": []},
+        desc=("Owner only. The stops are the poll's options plus extraStops, ordered by time; every voter rides from "
+              "the stop they picked. driverId is needed when the poll has none. returnShift {locations} builds the way "
+              "back and needs the same number of stops. All the usual seat and clash checks apply. The poll closes, "
+              "and its group hears the shift's trips."),
+        examples=["shift from poll", "shift from poll with return", "shift from poll no driver refused"],
+        tests=save("chat_shift_id", "r.data.shiftId")),
+    chat_post("Link Shift To Group", "/group/shift", "owner_session",
+              {"groupId": "{{chat_group_id}}", "shiftId": "{{chat_shift_id}}"}, ["chat link shift"],
+              "Owner only. For a shift that was not built from a poll: the group then hears its trips."),
+    chat_get("Unlink Shift", "/group/shift", "owner_session", GROUP_Q + [q("shift_id", "{{chat_shift_id}}")],
+             ["chat unlink shift"], "Owner only.", method="DELETE"),
+    chat_post("Save Template", "/poll/template", "owner_session",
+              {"groupId": "{{chat_group_id}}", "name": "Morning stops", "pollId": "{{chat_poll_id}}"},
+              ["chat template save"], "Owner only. From a poll, or with question, vehicleId and options spelled out."),
+    req("Templates", "GET", CHAT + "/poll/templates", "owner_session", query=GROUP_Q, desc="Owner only.",
+        examples=["chat templates"], tests=save("chat_template_id", "r.data.templates[0].id")),
+    chat_get("Delete Template", "/poll/template", "owner_session", [q("template_id", "{{chat_template_id}}")],
+             ["chat template delete"], "Owner only.", method="DELETE"),
+    chat_get("Delete Group", "/group", "owner_session", GROUP_Q, ["chat group delete"],
+             "Owner only. Shifts built from its polls stay.", method="DELETE"),
+]}
+
+# the order the folder runs in from top to bottom: nothing is used before it exists,
+# and everything that takes something away comes last
+_chat = {item["name"]: item for item in chat["item"]}
+chat["item"] = [_chat[name] if name in _chat else dict(_chat[name.replace(" Again", "")], name=name) for name in [
+    "Create Group", "My Groups", "Ask To Join", "Withdraw Join Request", "Ask To Join Again", "Join Requests",
+    "Decide Join Requests", "Group Detail", "Rename Group", "People Who Can Be Added", "Add Members",
+    "Send Message", "Messages", "Mark Read", "Delete Message",
+    "Create Poll", "Poll", "Vote", "Retract Vote", "Vote Again", "Save Template", "Templates",
+    "Create Poll From Template", "Close Poll", "Create Shift From Poll", "Unlink Shift", "Link Shift To Group",
+    "Delete Template", "Remove Member", "Leave Group", "Delete Group"]]
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -2193,7 +2327,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

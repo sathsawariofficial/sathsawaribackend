@@ -3648,3 +3648,258 @@ func notifyJoinDecided(ctx *gin.Context, sessionId, actorId string, decided deci
 		passengerNotice(decided.Request.PassengerID, constants.NOTIFICATION_TYPE_SHIFT_JOIN_DECISION, constants.NOTIFICATION_TITLE_SHIFT_JOIN_DECISION, message),
 	})
 }
+
+////////////////////////////// CHAT //////////////////////////////
+
+// createShiftFromPoll builds the shift, and its way back when asked, in one
+// transaction with closing the poll and tying the shift to the poll's group, so a poll
+// makes at most one shift however often it is asked.
+func createShiftFromPoll(orgCtx *gin.Context, ownerId string, request CreateShiftFromPollRequest) (result, returned shiftContext, posted pollPost, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		service, e := getOwnedActiveService(tx, ownerId)
+		if e != nil {
+			return e
+		}
+
+		var poll postgress.ChatPoll
+		if e = forUpdate(tx).Where("id = ?", request.PollId).Take(&poll).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Chat_Poll_Not_Found)
+			}
+			return e
+		}
+
+		if e = tx.Where("id = ? AND service_id = ? AND status = ?", poll.GroupID, service.ID, constants.Chat_Group_Status_Active).
+			Take(&posted.Group).Error; e != nil {
+			if isNotFound(e) {
+				return utils.Refuse(constants.Chat_Poll_Not_Found)
+			}
+			return e
+		}
+
+		// a shift since deleted leaves the poll free to make another
+		if !utils.IsStringEmpty(poll.ShiftID) {
+			var count int64
+			if e = tx.Model(&postgress.Shift{}).Where("id = ?", poll.ShiftID).Count(&count).Error; e != nil {
+				return e
+			}
+			if count > 0 {
+				return utils.Refuse(constants.Chat_Poll_Has_Shift)
+			}
+		}
+
+		createRequest, e := requestFromPoll(tx, poll, request)
+		if e != nil {
+			return e
+		}
+
+		if result, e = createShiftIn(tx, ownerId, createRequest, ""); e != nil {
+			return e
+		}
+
+		links := []postgress.ChatGroupShift{{GroupID: poll.GroupID, ShiftID: result.Shift.ID, CreatedBy: ownerId}}
+
+		if createRequest.ReturnShift != nil {
+			if returned, e = createShiftIn(tx, ownerId, returnRequest(createRequest), result.Shift.ID); e != nil {
+				return e
+			}
+			links = append(links, postgress.ChatGroupShift{GroupID: poll.GroupID, ShiftID: returned.Shift.ID, CreatedBy: ownerId})
+		}
+
+		if e = tx.Create(&links).Error; e != nil {
+			return e
+		}
+
+		now := time.Now()
+		updates := map[string]interface{}{"shift_id": result.Shift.ID, "status": constants.Chat_Poll_Closed, "updated_at": now}
+		if poll.ClosedAt == nil {
+			updates["closed_at"] = &now
+		}
+		if e = tx.Model(&postgress.ChatPoll{}).Where("id = ?", poll.ID).Updates(updates).Error; e != nil {
+			return e
+		}
+
+		posted.Message = chatSystemMessage(poll.GroupID, fmt.Sprintf(constants.Chat_System_Shift_Created, result.Shift.Name, poll.Question),
+			map[string]string{constants.NOTIFICATION_KEY_SHIFT_ID: result.Shift.ID, constants.NOTIFICATION_KEY_POLL_ID: poll.ID})
+
+		return database.PostChatMessage(tx, &posted.Message)
+	})
+
+	return
+}
+
+// requestFromPoll is the poll written out as the request for a new shift, and checked
+// like one.
+func requestFromPoll(tx *gorm.DB, poll postgress.ChatPoll, request CreateShiftFromPollRequest) (created CreateShiftRequest, err error) {
+	driverId := request.DriverId
+	if utils.IsStringEmpty(driverId) {
+		driverId = poll.DriverID
+	}
+	if utils.IsStringEmpty(driverId) {
+		return created, utils.Refuse(constants.Chat_Poll_No_Driver)
+	}
+
+	var options []postgress.ChatPollOption
+	if err = tx.Where("poll_id = ?", poll.ID).Order("time, position").Find(&options).Error; err != nil {
+		return
+	}
+
+	votes, err := database.ChatPollVotes(tx, poll.ID)
+	if err != nil {
+		return
+	}
+
+	type stop struct {
+		optionId string
+		location utils.RouteLocation
+	}
+
+	stops := make([]stop, 0, len(options)+len(request.ExtraStops))
+	for _, option := range options {
+		stops = append(stops, stop{optionId: option.ID, location: utils.RouteLocation{Location: option.Text, Lat: option.Lat, Lng: option.Lng, Time: option.Time}})
+	}
+	for _, location := range request.ExtraStops {
+		stops = append(stops, stop{location: location})
+	}
+	sort.SliceStable(stops, func(i, j int) bool { return stops[i].location.Time < stops[j].location.Time })
+
+	created = CreateShiftRequest{
+		DriverId:    driverId,
+		VehicleId:   poll.VehicleID,
+		DaysOfWeek:  request.DaysOfWeek,
+		StartDate:   request.StartDate,
+		EndDate:     request.EndDate,
+		Term:        request.Term,
+		ReturnShift: request.ReturnShift,
+		Locations:   make([]utils.RouteLocation, 0, len(stops)),
+		Passengers:  []ShiftPassengerInput{},
+	}
+
+	sequences := map[string]int{}
+	for index, item := range stops {
+		created.Locations = append(created.Locations, item.location)
+		if item.optionId != "" {
+			sequences[item.optionId] = index + 1
+		}
+	}
+
+	excluded := map[string]bool{}
+	for _, id := range request.ExcludePassengerIds {
+		excluded[id] = true
+	}
+
+	for _, vote := range votes {
+		if !excluded[vote.UserID] {
+			created.Passengers = append(created.Passengers, ShiftPassengerInput{PassengerId: vote.UserID, LocationSequence: sequences[vote.OptionID]})
+		}
+	}
+
+	if e := ValidateCreateShift(&created); e != nil {
+		return created, utils.Refuse(e.Error())
+	}
+
+	return created, nil
+}
+
+func chatSystemMessage(groupId, body string, data map[string]string) postgress.ChatMessage {
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		logger.LogError(constants.DEFAULT_SESSION, err)
+	}
+
+	return postgress.ChatMessage{
+		GroupID: groupId,
+		Kind:    constants.Chat_Message_System,
+		Body:    body,
+		Data:    string(encoded),
+	}
+}
+
+const chatPostTimeout = 3 * time.Second
+
+// tellChatGroups says how a trip is going in every group the shift is tied to. It
+// comes after the trip has moved and its own notifications have gone, and a failure
+// here is only logged: the chat must never stand between a driver and their trip.
+func tellChatGroups(sessionId string, occurrence postgress.ShiftOccurrence, sequence int, body string, skipPush map[string]bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.LogError(sessionId, fmt.Errorf("panic recovered: %v", r))
+		}
+	}()
+
+	// the driver is waiting on this request, the chat gets a few seconds and no more
+	ctx, cancel := context.WithTimeout(context.Background(), chatPostTimeout)
+	defer cancel()
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	groups, err := database.ActiveChatGroupsOfShift(db, occurrence.ShiftID)
+	if err != nil {
+		logger.LogError(sessionId, "failed to read the chat groups of the shift error: "+err.Error())
+		return
+	}
+
+	for _, group := range groups {
+		message := chatSystemMessage(group.ID, body, tripData(occurrence, sequence))
+		if err = db.Transaction(func(tx *gorm.DB) error {
+			return database.PostChatMessage(tx, &message)
+		}); err != nil {
+			logger.LogError(sessionId, "failed to post the trip to the chat error: "+err.Error())
+			continue
+		}
+
+		utils.DeliverChatMessage(sessionId, group, message, "", body, skipPush)
+	}
+}
+
+// tellChatTripStarted and tellChatStopReached push only those in the group who did not
+// just get the trip's own notification.
+func tellChatTripStarted(sessionId string, change tripChange) {
+	occurrence := change.Occurrence
+
+	first := nextStopAfter(change.Travelling, 0)
+	if first == 0 {
+		first = 1
+	}
+	stop := stopAt(change.Route, first)
+
+	skip := map[string]bool{occurrence.DriverID: true, change.OwnerId: true}
+	for _, passenger := range change.Travelling {
+		skip[passenger.PassengerID] = true
+	}
+
+	tellChatGroups(sessionId, occurrence, 0,
+		fmt.Sprintf(constants.Chat_System_Trip_Started, occurrence.DriverName, displayName(occurrence.ShiftName), stop.Location, stop.Time), skip)
+}
+
+func tellChatStopReached(sessionId string, change tripChange) {
+	occurrence := change.Occurrence
+	reached := stopAt(change.Route, change.Reached)
+
+	next := 0
+	if !change.Completed {
+		next = nextStopAfter(change.Travelling, change.Reached)
+		if next == 0 {
+			next = change.Reached + 1
+		}
+	}
+
+	body := fmt.Sprintf(constants.Chat_System_Stop_Reached, occurrence.DriverName, reached.Location)
+	if next > 0 {
+		body = fmt.Sprintf(constants.Chat_System_Stop_Next, occurrence.DriverName, reached.Location, stopAt(change.Route, next).Location)
+	}
+	if change.Completed {
+		body += ". " + fmt.Sprintf(constants.Chat_System_Trip_Done, displayName(occurrence.ShiftName))
+	}
+
+	skip := map[string]bool{occurrence.DriverID: true, change.OwnerId: true}
+	for _, passenger := range change.Travelling {
+		if passenger.LocationSequence == change.Reached || (!change.Completed && passenger.LocationSequence == next) {
+			skip[passenger.PassengerID] = true
+		}
+	}
+
+	tellChatGroups(sessionId, occurrence, change.Reached, body, skip)
+}

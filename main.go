@@ -12,6 +12,7 @@ import (
 	"rideshare/pkgs/monitoring"
 	"rideshare/pkgs/utils"
 	"rideshare/services/admin"
+	"rideshare/services/chat"
 	"rideshare/services/driver"
 	general "rideshare/services/general/rest"
 	general_rest "rideshare/services/general/rest"
@@ -344,12 +345,55 @@ func main() {
 				pickDropProtected.PATCH("/payment/acknowledge", pickdrop.AcknowledgePaymentHandler)
 			}
 
+			// the chat groups of a Pick & Drop service: its owner, drivers and passengers.
+			// What each may do is decided by what they are to the group, and a parent can
+			// act as a sub account here as on the passenger routes.
+			chatProtected := protected.Group("/chat")
+			chatProtected.Use(middleware.Authenticated(), middleware.ActingAs())
+			{
+				chatProtected.GET("/groups", chat.ListGroupsHandler)
+				chatProtected.GET("/group", chat.GetGroupHandler)
+				chatProtected.POST("/group", chat.CreateGroupHandler)
+				chatProtected.PATCH("/group", chat.UpdateGroupHandler)
+				chatProtected.DELETE("/group", chat.DeleteGroupHandler)
+
+				// asking to join, and the owner deciding who is in
+				chatProtected.POST("/group/join", chat.RequestJoinHandler)
+				chatProtected.DELETE("/group/join", chat.WithdrawJoinHandler)
+				chatProtected.DELETE("/group/leave", chat.LeaveGroupHandler)
+				chatProtected.GET("/group/requests", chat.GetJoinRequestsHandler)
+				chatProtected.PATCH("/group/requests", chat.DecideJoinRequestsHandler)
+				chatProtected.GET("/group/candidates", chat.GetCandidatesHandler)
+				chatProtected.POST("/group/members", chat.AddMembersHandler)
+				chatProtected.DELETE("/group/member", chat.RemoveMemberHandler)
+				chatProtected.POST("/group/shift", chat.LinkShiftHandler)
+				chatProtected.DELETE("/group/shift", chat.UnlinkShiftHandler)
+
+				// the conversation. New messages also arrive on the /ws/chat socket.
+				chatProtected.GET("/messages", chat.GetMessagesHandler)
+				chatProtected.POST("/message", chat.SendMessageHandler)
+				chatProtected.DELETE("/message", chat.DeleteMessageHandler)
+				chatProtected.POST("/read", chat.MarkReadHandler)
+
+				// polls, which only the owner posts, and the ones saved to post again
+				chatProtected.POST("/poll", chat.CreatePollHandler)
+				chatProtected.GET("/poll", chat.GetPollHandler)
+				chatProtected.PUT("/poll/vote", chat.VoteHandler)
+				chatProtected.DELETE("/poll/vote", chat.RetractVoteHandler)
+				chatProtected.PATCH("/poll/close", chat.ClosePollHandler)
+				chatProtected.POST("/poll/template", chat.SaveTemplateHandler)
+				chatProtected.GET("/poll/templates", chat.GetTemplatesHandler)
+				chatProtected.DELETE("/poll/template", chat.DeleteTemplateHandler)
+			}
+
 			// the recurring shifts of a service, built by its owner and driven by
 			// the drivers assigned to them
 			shiftProtected := protected.Group("/shift")
 			shiftProtected.Use(middleware.RequireRole(constants.Role_Driver))
 			{
 				shiftProtected.POST("", shift.CreateShiftHandler)
+				// a shift built from a chat poll: its voters ride from the stops they picked
+				shiftProtected.POST("/from-poll", shift.CreateShiftFromPollHandler)
 				shiftProtected.PATCH("", shift.UpdateShiftHandler)
 				shiftProtected.DELETE("", shift.DeleteShiftHandler)
 				shiftProtected.PUT("/passengers", shift.UpdateShiftPassengersHandler)
@@ -511,6 +555,9 @@ func main() {
 
 func startSocketServer() {
 	http.HandleFunc("/ws", socket.StatsSocketHandler)
+	// live chat: a connection that stays open and is sent what happens in its groups
+	socket.StartChatHub()
+	http.HandleFunc("/ws/chat", socket.ChatSocketHandler)
 
 	logger.LogInfo("Socket server on port"+configuration.ConfigurationData.SocketPort, constants.DEFAULT_SESSION)
 	go http.ListenAndServe(fmt.Sprintf(":%s", configuration.ConfigurationData.SocketPort), nil)

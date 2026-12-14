@@ -169,6 +169,19 @@ IDENTITY — one account per person, however many things they do here:
   FORGOT_PASSWORD; the pin is the driver'"'"'s, so it keeps its own.
 - user_type on notifications and place settings is the role NAME, never a number.
 
+CHAT — groups of a Pick & Drop service (services/chat, /api/v1/chat, chat_* tables):
+- Only the service owner creates groups and posts polls. Members are approved drivers
+  and passengers of the service; a member row counts only while they still are one
+  (database.ChatMemberStandsCondition), so nothing has to remove them when they leave.
+- Writes go through REST; /ws/chat only delivers (typed frames, fanned out through
+  redis). "call." frame types are reserved for call signalling.
+- Chat message pushes go through utils.QueueChatPush, its own queue, and are never
+  stored as notifications. Never put them on the shared notification worker.
+- A shift built from a poll goes through createShiftIn like any other. What the chat
+  is told about a trip comes after the trip's own work and may never fail it.
+- chat_messages.seq is added by SQL, not AutoMigrate: a gorm bigserial tag makes the
+  second boot panic.
+
 PICK & DROP AND SHIFTS — two different things, never name one after the other:
 - Pick & Drop (services/pickdrop, /api/v1/pickdrop, pick_drop_* tables) is the
   service a driver enables. It has exactly one owner, no managers, no admin control.

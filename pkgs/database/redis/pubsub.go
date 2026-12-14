@@ -44,3 +44,19 @@ func SubscribeChannel(rdb *redis.Client, channel string, handler func(data Notif
 		handler(data)
 	}
 }
+
+// ProcessChatEvents hands every chat event published by any server to the handler, so
+// that a socket hears what was said through a server it is not connected to.
+func ProcessChatEvents(rdb *redis.Client, handler func(event ChatEvent)) {
+	sub := rdb.Subscribe(CHAT_CHANNEL)
+
+	for msg := range sub.Channel() {
+		var event ChatEvent
+		if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
+			logger.LogError(constants.DEFAULT_SESSION, err)
+			continue
+		}
+
+		handler(event)
+	}
+}

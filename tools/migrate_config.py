@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the configuration for this branch's server from the one main is running on.
+r"""Writes the configuration for this branch's server from the one main is running on.
 
-    tools/migrate_config.py /opt/rideshare/conf/configuration.json \\
-        /opt/rideshare-v2/conf/configuration.json \\
+    tools/migrate_config.py /opt/rideshare/conf/configuration.json \
+        /opt/rideshare-v2/conf/configuration.json \
         --db-name rideshare_v2 --media-path /opt/rideshare-v2/media
 
 The old file is only read, so it stays as the rollback configuration. Everything in it

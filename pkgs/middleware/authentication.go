@@ -300,3 +300,29 @@ func SocketAuth(oldCtx *context.Context, sessionId, token string) []byte {
 
 	return nil
 }
+
+// SocketSession reads who a socket's token belongs to, for a connection that stays
+// open: it has to be a signed in session that is still live, of an account that still
+// works. The encrypted id is what SessionAlive checks as the connection goes on.
+func SocketSession(ctx context.Context, sessionId, token string) (userId, encryptedUserId string, err error) {
+	claims, err := utils.VerifyJWT(sessionId, token)
+	if err != nil || claims.TokenType != constants.USER_TOKEN || utils.IsStringEmpty(claims.EncryptedUserId) {
+		return "", "", errors.New(constants.Invalid_Session)
+	}
+
+	if userId, err = utils.DecryptAES(sessionId, claims.EncryptedUserId); err != nil {
+		return "", "", errors.New(constants.Invalid_Session)
+	}
+
+	return userId, claims.EncryptedUserId, SessionAlive(ctx, userId, claims.EncryptedUserId)
+}
+
+// SessionAlive says whether somebody is still signed in and allowed to act, which
+// logging out, a password change and a suspension all end.
+func SessionAlive(ctx context.Context, userId, encryptedUserId string) error {
+	if _, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, encryptedUserId); err != nil {
+		return errors.New(constants.Invalid_Session)
+	}
+
+	return checkUserAccess(ctx, userId, "")
+}

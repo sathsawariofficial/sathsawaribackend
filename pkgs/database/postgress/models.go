@@ -1451,3 +1451,147 @@ type ShiftRequestDetails struct {
 	EndTime       string        `json:"end_time"`
 	CreatedAt     time.Time     `json:"created_at"`
 }
+
+////////////////////////////// CHAT //////////////////////////////
+
+// ChatGroup is a conversation the owner of a Pick & Drop service runs for some of its
+// people. The owner is in every group of their service without a member row. A group
+// is never removed from the table, deleting it only marks it.
+type ChatGroup struct {
+	ID          string    `json:"id" gorm:"primary_key"`
+	ServiceID   string    `json:"service_id" gorm:"index;not null"`
+	Name        string    `json:"name" gorm:"not null"`
+	Description string    `json:"description"`
+	Status      string    `json:"status" gorm:"not null"`
+	CreatedBy   string    `json:"created_by" gorm:"not null"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// ChatGroupMember is one passenger or driver of the service in a group, or asking to
+// be. A row is never reused, coming back after leaving writes a new one, and a partial
+// unique index allows one open row per person and group.
+type ChatGroupMember struct {
+	ID      string `json:"id" gorm:"primary_key"`
+	GroupID string `json:"group_id" gorm:"index;not null"`
+	UserID  string `json:"user_id" gorm:"index;not null"`
+	// the side of the service they are in the group as, passenger or driver
+	Role        string     `json:"role" gorm:"not null"`
+	Status      string     `json:"status" gorm:"not null"`
+	RequestedAt time.Time  `json:"requested_at" gorm:"not null"`
+	DecidedBy   string     `json:"decided_by"`
+	DecidedAt   *time.Time `json:"decided_at"`
+	EndedBy     string     `json:"ended_by"`
+	EndedAt     *time.Time `json:"ended_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// ChatRead is how far somebody has read a group, which unread counts are worked out
+// from.
+type ChatRead struct {
+	GroupID   string    `json:"group_id" gorm:"primaryKey"`
+	UserID    string    `json:"user_id" gorm:"primaryKey"`
+	ReadSeq   int64     `json:"read_seq" gorm:"not null"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ChatMessage is one entry of a group's conversation: what somebody wrote, a poll, or
+// something the system says about a shift. Seq is given by the database and only ever
+// grows, it is what a client pages by and catches up from after being offline. The
+// column is added by createPickDropConstraints: left to AutoMigrate a bigserial is
+// altered again on the next boot, which postgres refuses.
+type ChatMessage struct {
+	ID      string `json:"id" gorm:"primary_key"`
+	Seq     int64  `json:"seq" gorm:"->;-:migration"`
+	GroupID string `json:"group_id" gorm:"index;not null"`
+	// empty on a system message
+	SenderID string `json:"sender_id" gorm:"not null"`
+	Kind     string `json:"kind" gorm:"not null"`
+	Body     string `json:"body"`
+	PollID   string `json:"poll_id"`
+	// what a system message is about, as a json object of strings
+	Data string `json:"data"`
+	// the id the sending app gave it, so sending again after a lost reply adds nothing
+	ClientMessageID string     `json:"client_message_id"`
+	DeletedBy       string     `json:"deleted_by"`
+	DeletedAt       *time.Time `json:"deleted_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+// ChatPoll asks a group who travels from which stop, for one vehicle and optionally one
+// driver. A shift can be built straight from it.
+type ChatPoll struct {
+	ID        string `json:"id" gorm:"primary_key"`
+	GroupID   string `json:"group_id" gorm:"index;not null"`
+	Question  string `json:"question" gorm:"not null"`
+	VehicleID string `json:"vehicle_id" gorm:"not null"`
+	// empty while the owner has not chosen one
+	DriverID string     `json:"driver_id"`
+	Status   string     `json:"status" gorm:"not null"`
+	ClosesAt *time.Time `json:"closes_at"`
+	ClosedAt *time.Time `json:"closed_at"`
+	// the shift built from the poll, empty until one is
+	ShiftID   string    `json:"shift_id"`
+	CreatedBy string    `json:"created_by" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ChatPollOption is one stop and time a passenger can pick.
+type ChatPollOption struct {
+	ID       string  `json:"id" gorm:"primary_key"`
+	PollID   string  `json:"poll_id" gorm:"index;not null"`
+	Position int     `json:"position" gorm:"not null"`
+	Text     string  `json:"text" gorm:"not null"`
+	Time     string  `json:"time" gorm:"not null"`
+	Lat      float64 `json:"lat"`
+	Lng      float64 `json:"lng"`
+}
+
+// ChatPollVote is the one stop a passenger picked in a poll.
+type ChatPollVote struct {
+	PollID    string    `json:"poll_id" gorm:"primaryKey"`
+	UserID    string    `json:"user_id" gorm:"primaryKey"`
+	OptionID  string    `json:"option_id" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ChatPollTemplate is a poll an owner saved in a group to post again. Options is the
+// json list of its stops and times.
+type ChatPollTemplate struct {
+	ID        string    `json:"id" gorm:"primary_key"`
+	GroupID   string    `json:"group_id" gorm:"index;not null"`
+	Name      string    `json:"name" gorm:"not null"`
+	Question  string    `json:"question" gorm:"not null"`
+	VehicleID string    `json:"vehicle_id"`
+	DriverID  string    `json:"driver_id"`
+	Options   string    `json:"options" gorm:"type:jsonb;not null;default:'[]'"`
+	CreatedBy string    `json:"created_by" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ChatGroupShift ties a shift to a group, which then hears the shift's trips.
+type ChatGroupShift struct {
+	GroupID   string    `json:"group_id" gorm:"primaryKey"`
+	ShiftID   string    `json:"shift_id" gorm:"primaryKey;index"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ChatRecipient is somebody who reads a group. ParentID is set on a sub account, which
+// has no phone of its own.
+type ChatRecipient struct {
+	UserID   string `json:"user_id"`
+	Role     string `json:"role"`
+	ParentID string `json:"parent_id"`
+}
+
+// ChatVote is a vote that still counts, with the name of who cast it.
+type ChatVote struct {
+	UserID   string `json:"user_id"`
+	UserName string `json:"user_name"`
+	OptionID string `json:"option_id"`
+}

@@ -33,6 +33,28 @@ type CreateShiftRequest struct {
 	ReturnShift *ReturnShiftInput `json:"returnShift"`
 }
 
+// CreateShiftFromPollRequest builds a shift from a chat poll. The vehicle is the
+// poll's, the driver is the poll's unless one is named here, and a poll without one
+// needs it. extraStops are stops nobody voted on, such as the school everybody is
+// dropped at; they are placed among the poll's stops by their time.
+type CreateShiftFromPollRequest struct {
+	PollId              string                `json:"pollId"`
+	DriverId            string                `json:"driverId"`
+	DaysOfWeek          []int                 `json:"daysOfWeek"`
+	StartDate           string                `json:"startDate"`
+	EndDate             string                `json:"endDate"`
+	Term                bool                  `json:"term"`
+	ExtraStops          []utils.RouteLocation `json:"extraStops"`
+	ExcludePassengerIds []string              `json:"excludePassengerIds"`
+	ReturnShift         *ReturnShiftInput     `json:"returnShift"`
+}
+
+// pollPost is what the group a poll was in is told once a shift is built from it.
+type pollPost struct {
+	Group   postgress.ChatGroup
+	Message postgress.ChatMessage
+}
+
 // ReturnShiftInput is the way back of a shift. It is a shift of its own with the same
 // driver, vehicle, days, dates and kind (term or not) as the one it returns, only the
 // route differs. Every passenger of the outbound shift is placed on it at the stop

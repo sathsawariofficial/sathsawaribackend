@@ -5,6 +5,7 @@ import (
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/logger"
 	"strconv"
+	"time"
 )
 
 type APIResponse struct {
@@ -153,3 +154,34 @@ type SMSResponseDetails struct {
 }
 
 type AnnouncementType string
+
+// ChatMessageView is a chat message as the api returns it and the socket sends it,
+// the same shape either way.
+type ChatMessageView struct {
+	Id              string            `json:"id"`
+	Seq             int64             `json:"seq"`
+	GroupId         string            `json:"groupId"`
+	SenderId        string            `json:"senderId"`
+	SenderName      string            `json:"senderName"`
+	Kind            string            `json:"kind"`
+	Text            string            `json:"text"`
+	PollId          string            `json:"pollId,omitempty"`
+	Data            map[string]string `json:"data,omitempty"`
+	ClientMessageId string            `json:"clientMessageId,omitempty"`
+	Deleted         bool              `json:"deleted"`
+	CreatedAt       time.Time         `json:"createdAt"`
+}
+
+// ChatFrame is what travels down a chat socket.
+type ChatFrame struct {
+	Type string `json:"type"`
+	Data any    `json:"data,omitempty"`
+}
+
+// ChatPush is one push notification about a chat.
+type ChatPush struct {
+	UserId string
+	Title  string
+	Body   string
+	Data   map[string]string
+}

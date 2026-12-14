@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# Copies the production database built by main into a NEW database and migrates the
-# copy to this branch's schema. The source database is only ever read.
+# Creates a NEW database with this branch's schema and the data of the production
+# database built by main. The source database is only ever read.
 #
 #   tools/migrate_db.sh --host localhost --port 5432 --user postgres \
-#       --source rideshare --target rideshare_v2 --binary ./rideshare-new
+#       --source rideshare --target rideshare_v2
 #
+# It needs only the PostgreSQL client tools and the sql folder next to this script.
 # The password comes from PGPASSWORD, or is asked for. Use the same database user the
 # server connects with, because that user ends up owning the new tables.
-#
-# --binary is this branch's server (go build -o rideshare-new .), or use --image NAME
-# for a Docker image built from this branch. It is run with -migrate-only, so the
-# migration is exactly the one the server would do, and nothing is served or sent.
 #
 # --live-ok allows copying while something is still connected to the source. Good for a
 # rehearsal; for the real cutover stop the old server first, or whatever it writes
@@ -18,11 +15,11 @@
 
 set -euo pipefail
 
-HOST=localhost PORT=5432 DB_USER=postgres SOURCE="" TARGET="" BINARY="" IMAGE="" LIVE_OK=0
+HOST=localhost PORT=5432 DB_USER=postgres SOURCE="" TARGET="" LIVE_OK=0
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
 say()  { echo; echo "== $*"; }
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -31,8 +28,6 @@ while [ $# -gt 0 ]; do
         --user)    DB_USER="${2:?}"; shift 2 ;;
         --source)  SOURCE="${2:?}"; shift 2 ;;
         --target)  TARGET="${2:?}"; shift 2 ;;
-        --binary)  BINARY="${2:?}"; shift 2 ;;
-        --image)   IMAGE="${2:?}"; shift 2 ;;
         --live-ok) LIVE_OK=1; shift ;;
         -h|--help) usage ;;
         *) echo "unknown option: $1" >&2; usage 1 ;;
@@ -43,13 +38,11 @@ done
 [ "$SOURCE" != "$TARGET" ] || die "--target must be a new database, not the source"
 [[ "$SOURCE" =~ ^[A-Za-z0-9_]+$ ]] || die "source name may only hold letters, digits and _"
 [[ "$TARGET" =~ ^[a-z_][a-z0-9_]*$ ]] || die "target name may only hold lower case letters, digits and _"
-if [ -n "$BINARY" ]; then
-    [ -x "$BINARY" ] || die "$BINARY is not an executable file"
-    BINARY="$(cd "$(dirname "$BINARY")" && pwd)/$(basename "$BINARY")"
-elif [ -z "$IMAGE" ]; then
-    die "give --binary or --image: the build of this branch that does the migration"
-fi
-for tool in psql pg_dump pg_restore python3; do
+SQL="$(cd "$(dirname "$0")" && pwd)/sql"
+for f in migrate_prepare schema_tables migrate_data schema_indexes; do
+    [ -f "$SQL/$f.sql" ] || die "$SQL/$f.sql is missing"
+done
+for tool in psql pg_dump pg_restore; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 
@@ -75,6 +68,7 @@ q postgres "SELECT 1" >/dev/null || die "cannot connect to $HOST:$PORT as $DB_US
 
 has_table "$SOURCE" drivers || die "$SOURCE has no drivers table, so it is not a database of the old (main) server"
 ! has_table "$SOURCE" users || die "$SOURCE already has a users table, so it is already migrated (or partly)"
+! has_table "$SOURCE" passengers || die "$SOURCE has a passengers table, which main never made; this script does not move it"
 
 problems=0
 problem() { echo "  PROBLEM: $*"; problems=1; }
@@ -135,42 +129,12 @@ done
 ########################################
 say "migrating $TARGET"
 ########################################
-# a config holding nothing but this database, so the migration cannot text, push or
-# post to anybody whatever the real config says
-mkdir -p "$WORK/logs"
-LOG_PATH="$WORK/logs/"
-[ -z "$IMAGE" ] || LOG_PATH="/tmp/"
-LOG_PATH="$LOG_PATH" TARGET="$TARGET" python3 - "$WORK/migrate.json" <<'PY'
-import json, os, secrets, sys
-config = {
-    "database": {
-        "postgres": {"host": os.environ["PGHOST"], "port": os.environ["PGPORT"],
-                     "user": os.environ["PGUSER"], "password": os.environ["PGPASSWORD"],
-                     "name": os.environ["TARGET"]},
-        "redis": {"host": "127.0.0.1", "port": "6379"},
-    },
-    "auth": {"secret": secrets.token_hex(16), "iv16": secrets.token_hex(8), "expTime": 60},
-    "tracing": {"level": ["error"], "path": os.environ["LOG_PATH"], "name": "migrate",
-                "rotationtime": 300, "maxSize": 100},
-}
-with open(sys.argv[1], "w") as f:
-    json.dump(config, f)
-PY
-
-# the server prints its connection string, password included, so that line is dropped
-run_migration() {
-    if [ -n "$BINARY" ]; then
-        (cd "$WORK" && "$BINARY" -config "$WORK/migrate.json" -migrate-only)
-    else
-        chmod 644 "$WORK/migrate.json"
-        docker run --rm --network host -v "$WORK/migrate.json:/configuration.json:ro" "$IMAGE" -migrate-only
-    fi
-}
-if ! run_migration >"$WORK/migrate.out" 2>&1; then
-    grep -v 'password=' "$WORK/migrate.out" | tail -40
-    die "the server could not migrate the database"
-fi
-grep -q "migration complete" "$WORK/migrate.out" || die "the build given did not report a completed migration"
+# all or nothing: one transaction
+psql -X -q -v ON_ERROR_STOP=1 -d "$TARGET" --single-transaction \
+    -f "$SQL/migrate_prepare.sql" \
+    -f "$SQL/schema_tables.sql" \
+    -f "$SQL/migrate_data.sql" \
+    -f "$SQL/schema_indexes.sql" >/dev/null || die "the database could not be migrated"
 
 ########################################
 say "verifying"
@@ -234,18 +198,15 @@ for key in "${!TYPES[@]}"; do
     expect "$t addressed to ${role}s" "${TYPES[$key]}" "$(user_types "$t" "$role")"
 done
 
+# the old server could not suspend anybody
+expect "roles starting out suspended" 0 "$(q "$TARGET" "SELECT COUNT(*) FROM user_roles WHERE suspended")"
+
 expect "active rides present in search" \
     "$(q "$TARGET" "SELECT COUNT(*) FROM rides WHERE is_active")" \
     "$(q "$TARGET" "SELECT COUNT(*) FROM ride_searches")"
 expect "foreign keys still pointing at the old tables" 0 "$(q "$TARGET" "
     SELECT COUNT(*) FROM pg_constraint c JOIN pg_class r ON r.oid = c.confrelid
     WHERE c.contype = 'f' AND r.relname LIKE 'legacy\_%' AND c.conrelid::regclass::text NOT LIKE 'legacy\_%'")"
-# the server ignores a failure to create some of these, so they are looked for here
-for index in idx_rides_route_points idx_place_notification_settings_places idx_verification_requests_open \
-             idx_pick_drop_services_active_owner idx_shift_passengers_active idx_search_start_loc; do
-    expect "index $index" 1 "$(q "$TARGET" "SELECT COUNT(*) FROM pg_indexes WHERE indexname='$index'")"
-done
-
 [ "$bad" = 0 ] || die "verification failed, do not use $TARGET"
 
 q "$TARGET" "ANALYZE" >/dev/null

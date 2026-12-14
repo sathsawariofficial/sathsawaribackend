@@ -71,6 +71,41 @@ func CreateShift(ctx *gin.Context, sessionId, ownerId string, request CreateShif
 	return
 }
 
+// CreateShiftFromPoll builds a shift from a chat poll. The stops and times are the
+// poll's options, plus any the owner adds, and everybody who voted rides from the stop
+// they picked. It goes through the same checks as any new shift, and the group the
+// poll was in hears the shift's trips from then on.
+func CreateShiftFromPoll(ctx *gin.Context, sessionId, ownerId string, request CreateShiftFromPollRequest) (resp CreateShiftResponse, err error) {
+	logger.LogInfo("Request received in CreateShiftFromPoll", sessionId)
+
+	result, returned, posted, err := createShiftFromPoll(ctx, ownerId, request)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "shift"))
+		return
+	}
+
+	notifyShiftCreated(ctx, sessionId, ownerId, result)
+
+	resp = CreateShiftResponse{
+		ShiftId: result.Shift.ID,
+		Seats:   seatInfo(result.Shift.SeatCapacity, result.Shift.OccupiedSeats),
+		OpenURL: publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, result.Shift.ID),
+	}
+
+	if returned.Shift.ID != "" {
+		notifyShiftCreated(ctx, sessionId, ownerId, returned)
+		resp.ReturnShiftId = returned.Shift.ID
+		resp.ReturnOpenURL = publishShareLink(sessionId, constants.LIKE_TYPE_SHIFT_URL, returned.Shift.ID)
+	}
+
+	// the voters were just told of their shift, the group is not pushed a second time
+	utils.DeliverChatMessage(sessionId, posted.Group, posted.Message, "", "", nil)
+
+	logger.LogInfo("Response returned from CreateShiftFromPoll", sessionId)
+
+	return
+}
+
 // UpdateShift edits a shift and returns it as it now stands.
 func UpdateShift(ctx *gin.Context, sessionId, ownerId string, request UpdateShiftRequest) (resp ShiftDetailResponse, err error) {
 	logger.LogInfo("Request received in UpdateShift", sessionId)
@@ -617,6 +652,7 @@ func StartTrip(ctx *gin.Context, sessionId, driverId string, request StartTripRe
 	}
 
 	notifyTripStarted(ctx, sessionId, change)
+	tellChatTripStarted(sessionId, change)
 
 	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
 
@@ -638,6 +674,7 @@ func ReachStop(ctx *gin.Context, sessionId, driverId string, request ReachStopRe
 	}
 
 	notifyStopReached(ctx, sessionId, change)
+	tellChatStopReached(sessionId, change)
 
 	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
 

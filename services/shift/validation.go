@@ -623,3 +623,34 @@ func ParseJoinStatus(value, fallback string) (string, error) {
 
 	return "", fmt.Errorf(constants.Invalid_Data, "status, use pending, approved, rejected, withdrawn, cancelled or all")
 }
+
+// ValidateShiftFromPoll checks what names things. The shift itself is checked like any
+// other once the poll has given it its route and its passengers.
+func ValidateShiftFromPoll(request *CreateShiftFromPollRequest) (err error) {
+	if err = ValidateId(request.PollId, "poll id"); err != nil {
+		return
+	}
+
+	if !utils.IsStringEmpty(request.DriverId) {
+		if err = ValidateId(request.DriverId, "driver id"); err != nil {
+			return
+		}
+	}
+
+	if len(request.ExtraStops) > constants.Shift_Locations_Max_Len {
+		return fmt.Errorf("no more than %d locations can be sent", constants.Shift_Locations_Max_Len)
+	}
+
+	if len(request.ExcludePassengerIds) > constants.Chat_Members_Per_Call {
+		return fmt.Errorf(constants.Invalid_Data, "excluded passengers")
+	}
+
+	// the stops added by the owner are ordered among the poll's by their time
+	for index := range request.ExtraStops {
+		if request.ExtraStops[index].Time, err = utils.NormalizeClock(request.ExtraStops[index].Time); err != nil {
+			return fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("time of extra stop %d, use HH:MM", index+1))
+		}
+	}
+
+	return nil
+}

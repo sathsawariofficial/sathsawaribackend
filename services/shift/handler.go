@@ -1423,3 +1423,46 @@ func DecideShiftJoinsHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Updated_Successfully, "Shift join requests"), resp))
 }
+
+// the owner builds a shift from a chat poll, its voters riding from the stops they picked
+func CreateShiftFromPollHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in CreateShiftFromPollHandler", sessionId)
+
+	ownerId := ctx.GetString(constants.User_KEY)
+
+	var request CreateShiftFromPollRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Creation_Failed, "shift"),
+		})
+		return
+	}
+
+	logger.LogDebug2("Request received in CreateShiftFromPollHandler", sessionId, request)
+
+	if err := ValidateShiftFromPoll(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := CreateShiftFromPoll(ctx, sessionId, ownerId, request)
+	if err != nil {
+		logger.LogError(sessionId, "create shift from poll error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	logger.LogInfo("Response returned from CreateShiftFromPollHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Created_Successfully, "Shift"), resp))
+}

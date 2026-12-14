@@ -109,6 +109,16 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&ShiftOccurrenceStop{},
 		&ShiftAnnouncement{},
 
+		&ChatGroup{},
+		&ChatGroupMember{},
+		&ChatRead{},
+		&ChatMessage{},
+		&ChatPoll{},
+		&ChatPollOption{},
+		&ChatPollVote{},
+		&ChatPollTemplate{},
+		&ChatGroupShift{},
+
 		&DELVehicle{},
 		&DELRide{},
 		&DELUser{},
@@ -398,6 +408,13 @@ func createPickDropConstraints(db *gorm.DB) error {
 			ON shift_occurrences (vehicle_id) WHERE status = 'in_transit'`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_occurrences_in_transit_shift
 			ON shift_occurrences (shift_id) WHERE status = 'in_transit'`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_group_members_open
+			ON chat_group_members (group_id, user_id) WHERE status IN ('pending', 'approved')`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_client_id
+			ON chat_messages (group_id, sender_id, client_message_id) WHERE client_message_id <> ''`,
+		`ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS seq BIGSERIAL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_seq ON chat_messages (seq)`,
+		`CREATE INDEX IF NOT EXISTS idx_chat_messages_group_seq ON chat_messages (group_id, seq)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_route_points ON pick_drop_advertisements USING gin (route_points)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_start_loc ON pick_drop_advertisements USING gin (start_location gin_trgm_ops)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_end_loc ON pick_drop_advertisements USING gin (end_location gin_trgm_ops)`,

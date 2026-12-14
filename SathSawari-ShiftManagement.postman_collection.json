@@ -37572,6 +37572,3151 @@
           ]
         }
       ]
+    },
+    {
+      "name": "18 \u00b7 Chat Groups & Polls",
+      "description": "Live delivery is a websocket at /ws/chat (wss://<host>/ws/chat in production; postman cannot hold it in a collection). Send {\"type\":\"auth\",\"token\":\"<sessionId>\"} within 10 seconds and wait for {\"type\":\"ready\"}. Events: chat.message.new, chat.message.deleted, chat.poll.updated (myOptionId is empty in it, keep your own), chat.group.updated. Send {\"type\":\"ping\"} to check it. Frame types beginning call. are reserved for calls. After reconnecting, catch up with Messages ?after=<last seq>.\n\nA parent acts as a sub account on any of these requests with the X-Sub-Account header.",
+      "item": [
+        {
+          "name": "Create Group",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Morning Van\",\n    \"description\": \"F-8 school run\",\n    \"memberIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. memberIds are approved drivers or passengers of the service."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat group create",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Morning Van\",\n    \"description\": \"F-8 school run\",\n    \"memberIds\": [\n        \"7677ff0a-4f07-4a2a-bf21-b4130960c203\"\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Group created successfully\",\n    \"data\": {\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat group create by passenger refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Nope\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"only the owner of the service can do this\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat group create outsider refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Bad\",\n    \"memberIds\": [\n        \"96714ece-f3ca-495c-919f-c6a341cc06af\"\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"Chat Outsider is not an approved member of the service\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.groupId) !== undefined && (r.data.groupId) !== null) {",
+                  "    pm.environment.set(\"chat_group_id\", r.data.groupId);",
+                  "    console.log(\"chat_group_id saved:\", r.data.groupId);",
+                  "} else {",
+                  "    console.error(\"chat_group_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Groups",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/groups",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "groups"
+              ]
+            },
+            "description": "Every group of every service you own, drive for or ride with. myStatus is owner, approved, pending or none; unreadCount and lastMessage only when you are in it."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat groups passenger",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/groups",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "groups"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"groups\": [\n            {\n                \"id\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"name\": \"Morning Van\",\n                \"description\": \"F-8 school run\",\n                \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n                \"serviceName\": \"Chat QA 3583\",\n                \"ownerId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"myStatus\": \"none\",\n                \"memberCount\": 2,\n                \"unreadCount\": 0,\n                \"createdAt\": \"2026-12-14T12:33:05.67345+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Ask To Join",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/join",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "join"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A member of the service asks to be let in."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat join request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/join",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "join"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"e8cf3bfb-9ba5-41ed-b097-9c4268edfd65\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat join request twice refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/join",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "join"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"you are already in this group or have asked to join it\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.requestId) !== undefined && (r.data.requestId) !== null) {",
+                  "    pm.environment.set(\"chat_request_id\", r.data.requestId);",
+                  "    console.log(\"chat_request_id saved:\", r.data.requestId);",
+                  "} else {",
+                  "    console.error(\"chat_request_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Withdraw Join Request",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/join?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "join"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Any time before the owner answers."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat join withdraw",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/join?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "join"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Ask To Join Again",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/join",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "join"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A member of the service asks to be let in."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat join request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/join",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "join"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"e8cf3bfb-9ba5-41ed-b097-9c4268edfd65\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat join request twice refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/join",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "join"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"you are already in this group or have asked to join it\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.requestId) !== undefined && (r.data.requestId) !== null) {",
+                  "    pm.environment.set(\"chat_request_id\", r.data.requestId);",
+                  "    console.log(\"chat_request_id saved:\", r.data.requestId);",
+                  "} else {",
+                  "    console.error(\"chat_request_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Join Requests",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/requests?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat join requests",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/requests?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "requests"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"requests\": [\n            {\n                \"requestId\": \"e8cf3bfb-9ba5-41ed-b097-9c4268edfd65\",\n                \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                \"name\": \"Chat Rider One\",\n                \"mobile\": \"+923535830004\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-14T12:33:05.72191+05:00\"\n            },\n            {\n                \"requestId\": \"0a696967-6e18-4267-81ee-2ccefa43289e\",\n                \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+923535830005\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-14T12:33:05.74829+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Decide Join Requests",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/requests",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"decisions\": [\n        {\n            \"requestId\": \"{{chat_request_id}}\",\n            \"approve\": true\n        }\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. Each request is applied on its own."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat join decide",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/requests",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "requests"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"decisions\": [\n        {\n            \"requestId\": \"e8cf3bfb-9ba5-41ed-b097-9c4268edfd65\",\n            \"approve\": true\n        },\n        {\n            \"requestId\": \"0a696967-6e18-4267-81ee-2ccefa43289e\",\n            \"approve\": false\n        }\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Requests updated successfully\",\n    \"data\": {\n        \"results\": [\n            {\n                \"requestId\": \"e8cf3bfb-9ba5-41ed-b097-9c4268edfd65\",\n                \"approved\": true,\n                \"applied\": true\n            },\n            {\n                \"requestId\": \"0a696967-6e18-4267-81ee-2ccefa43289e\",\n                \"approved\": false,\n                \"applied\": true\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Group Detail",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Members (numbers for the owner only) and linked shifts."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat group detail",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n            \"name\": \"Morning Van\",\n            \"description\": \"F-8 school run\",\n            \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n            \"serviceName\": \"Chat QA 3583\",\n            \"ownerId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n            \"myStatus\": \"approved\",\n            \"memberCount\": 5,\n            \"unreadCount\": 0,\n            \"createdAt\": \"2026-12-14T12:33:05.67345+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"name\": \"Chat Owner\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n                \"name\": \"Chat Driver\",\n                \"role\": \"driver\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                \"name\": \"Chat Rider One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"79d11b76-83e8-406a-b550-72525c845e9c\",\n                \"name\": \"Chat Rider Three\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                \"name\": \"Chat Rider Two\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Rename Group",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"name\": \"Morning Van F-8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat group rename",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"name\": \"Morning Van F-8\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Group updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "People Who Can Be Added",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/candidates?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "candidates"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat candidates",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/candidates?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "candidates"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"candidates\": [\n            {\n                \"userId\": \"79d11b76-83e8-406a-b550-72525c845e9c\",\n                \"name\": \"Chat Rider Three\",\n                \"mobile\": \"+923535830006\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            },\n            {\n                \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+923535830005\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Add Members",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/members",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "members"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"userIds\": [\n        \"{{passenger2_id}}\"\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat add members",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/members",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "members"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"userIds\": [\n        \"af5db186-f7ed-4d06-b492-efad64d28525\",\n        \"79d11b76-83e8-406a-b550-72525c845e9c\"\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Members updated successfully\",\n    \"data\": {\n        \"added\": 2\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Send Message",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/message",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "message"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"text\": \"Who needs the van tomorrow?\",\n    \"clientMessageId\": \"c-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Up to 2000 characters. Send the same clientMessageId again after a lost reply and nothing is posted twice."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat send message",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/message",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "message"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n    \"clientMessageId\": \"c-1\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"4a2063aa-bb30-446b-84eb-e1ac692a15cd\",\n        \"seq\": 53,\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"senderId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n        \"senderName\": \"Chat Owner\",\n        \"kind\": \"text\",\n        \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n        \"clientMessageId\": \"c-1\",\n        \"deleted\": false,\n        \"createdAt\": \"2026-12-14T12:33:05.822283321+05:00\"\n    }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.id) !== undefined && (r.data.id) !== null) {",
+                  "    pm.environment.set(\"chat_message_id\", r.data.id);",
+                  "    console.log(\"chat_message_id saved:\", r.data.id);",
+                  "} else {",
+                  "    console.error(\"chat_message_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Messages",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/messages?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                },
+                {
+                  "key": "before",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "after",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Oldest first, the newest page by default. before=<seq> scrolls back, after=<seq> catches up. polls holds the polls of the page. kind is text, poll or system."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat messages",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "messages"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"4a2063aa-bb30-446b-84eb-e1ac692a15cd\",\n                \"seq\": 53,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:05.822283+05:00\"\n            },\n            {\n                \"id\": \"b36367b7-0d5f-4ab2-acb4-ed09527b26fe\",\n                \"seq\": 54,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"Me please\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:07.887152+05:00\"\n            }\n        ],\n        \"polls\": [],\n        \"hasMore\": false\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 chat messages with polls and trip",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596&limit=100",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "messages"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "100"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"4a2063aa-bb30-446b-84eb-e1ac692a15cd\",\n                \"seq\": 53,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:05.822283+05:00\"\n            },\n            {\n                \"id\": \"b36367b7-0d5f-4ab2-acb4-ed09527b26fe\",\n                \"seq\": 54,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"\",\n                \"deleted\": true,\n                \"createdAt\": \"2026-12-14T12:33:07.887152+05:00\"\n            },\n            {\n                \"id\": \"93a030cf-cc91-43c9-b734-2485f68bf165\",\n                \"seq\": 55,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:08.032744+05:00\"\n            },\n            {\n                \"id\": \"f95114ba-1374-4872-a312-0296d54a7338\",\n                \"seq\": 56,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:10.142944+05:00\"\n            },\n            {\n                \"id\": \"368d6a4a-8b52-46e4-9c3e-7100d038ae4a\",\n                \"seq\": 57,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Shift CH-3583-O was created from the poll \\\"Where will you board?\\\"\",\n                \"data\": {\n                    \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n                    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:10.282699+05:00\"\n            },\n            {\n                \"id\": \"bceed667-b7f5-43d3-9eb1-adcff147657d\",\n                \"seq\": 58,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner started the trip of CH-3583-O. First pickup: Bahria Phase 4 at 13:03\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-14\",\n                    \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n                    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:11.43691+05:00\"\n            },\n            {\n                \"id\": \"eacc9241-8a33-4946-b367-714cd258ecf1\",\n                \"seq\": 59,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Bahria Phase 4. Next stop: DHA Phase 2\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-14\",\n                    \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n                    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\",\n                    \"stopSequence\": \"1\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:12.461449+05:00\"\n            },\n            {\n                \"id\": \"bb972d23-18b7-4339-a643-7b7c749890d8\",\n                \"seq\": 60,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached DHA Phase 2. Next stop: Roots School F-8\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-14\",\n                    \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n                    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\",\n                    \"stopSequence\": \"2\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:12.482771+05:00\"\n            },\n            {\n                \"id\": \"29e46275-55fe-4703-a80d-c3abbaf0cbec\",\n                \"seq\": 61,\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Roots School F-8. The trip of CH-3583-O is complete\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-14\",\n                    \"serviceId\": \"0423a046-c1d6-4b0c-a9e6-79d2a50d4faa\",\n                    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\",\n                    \"stopSequence\": \"3\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-14T12:33:12.503338+05:00\"\n            }\n        ],\n        \"polls\": [\n            {\n                \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n                \"vehicleNumber\": \"CH-3583-O\",\n                \"driverId\": \"\",\n                \"driverName\": \"\",\n                \"totalSeats\": 6,\n                \"remainingSeats\": 4,\n                \"open\": false,\n                \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\",\n                \"myOptionId\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"options\": [\n                    {\n                        \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"13:03\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"13:09\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                                \"name\": \"Chat Rider Two\"\n                            }\n                        ]\n                    }\n                ],\n                \"createdAt\": \"2026-12-14T12:33:08.030023+05:00\"\n            },\n            {\n                \"id\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n                \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"316a6258-4588-478e-88a7-eb4c95b9f83e\",\n                \"vehicleNumber\": \"CH-3583-2\",\n                \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n                \"driverName\": \"Chat Driver\",\n                \"totalSeats\": 1,\n                \"remainingSeats\": 0,\n                \"open\": false,\n                \"myOptionId\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\",\n                \"options\": [\n                    {\n                        \"id\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"13:03\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"f1aa648a-8214-41a5-b82f-649a84121540\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"13:09\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 0,\n                        \"voters\": []\n                    }\n                ],\n                \"createdAt\": \"2026-12-14T12:33:10.142042+05:00\"\n            }\n        ],\n        \"hasMore\": false\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat messages not member refused",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "messages"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"you are not a member of this group\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Mark Read",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/read",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "read"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"seq\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Send the seq of the newest message shown."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat mark read",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/read",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "read"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"seq\": 54\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Message",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/message?message_id={{chat_message_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "message"
+              ],
+              "query": [
+                {
+                  "key": "message_id",
+                  "value": "{{chat_message_id}}"
+                }
+              ]
+            },
+            "description": "Its sender, or the owner."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat delete message",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/message?message_id=b36367b7-0d5f-4ab2-acb4-ed09527b26fe",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "message"
+                  ],
+                  "query": [
+                    {
+                      "key": "message_id",
+                      "value": "b36367b7-0d5f-4ab2-acb4-ed09527b26fe"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Poll",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"{{vehicle_id}}\",\n    \"driverId\": \"\",\n    \"closesAt\": \"\",\n    \"saveAsTemplate\": \"Morning stops\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"03:00\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"03:20\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. 2 to 20 options, each with its own time. driverId and closesAt (YYYY-MM-DD HH:MM) are optional. Send templateId to fill in from a saved poll."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll create",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"13:03\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"13:09\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ],\n    \"saveAsTemplate\": \"Morning stops\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 6,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:08.030023353+05:00\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat poll create by member refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"13:03\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"13:09\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"only the owner of the service can do this\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat poll one option refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"13:03\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        }\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"a poll needs between 2 and 20 options\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.id) !== undefined && (r.data.id) !== null) {",
+                  "    pm.environment.set(\"chat_poll_id\", r.data.id);",
+                  "    console.log(\"chat_poll_id saved:\", r.data.id);",
+                  "} else {",
+                  "    console.error(\"chat_poll_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Poll",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll?poll_id={{chat_poll_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll"
+              ],
+              "query": [
+                {
+                  "key": "poll_id",
+                  "value": "{{chat_poll_id}}"
+                }
+              ]
+            },
+            "description": "Options with their voters. Save an option id for Vote."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll?poll_id=0acc18db-0157-4a0b-9d2d-2639aad83c85",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll"
+                  ],
+                  "query": [
+                    {
+                      "key": "poll_id",
+                      "value": "0acc18db-0157-4a0b-9d2d-2639aad83c85"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"myOptionId\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n        \"options\": [\n            {\n                \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:08.030023+05:00\"\n    }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.options[0].id) !== undefined && (r.data.options[0].id) !== null) {",
+                  "    pm.environment.set(\"chat_option_id\", r.data.options[0].id);",
+                  "    console.log(\"chat_option_id saved:\", r.data.options[0].id);",
+                  "} else {",
+                  "    console.error(\"chat_option_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vote",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/vote",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "vote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"pollId\": \"{{chat_poll_id}}\",\n    \"optionId\": \"{{chat_option_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Passengers only, one stop each, changeable while the poll is open. Takes no more voters than the vehicle has seats."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll vote",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n    \"optionId\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n        \"options\": [\n            {\n                \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:08.030023+05:00\"\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 chat poll vote as sub account",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"e14843e4-0e07-420d-9fb0-cec1e5d79b3f\",\n    \"optionId\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"e14843e4-0e07-420d-9fb0-cec1e5d79b3f\",\n        \"groupId\": \"5a70faab-ba2e-409b-912b-f4ad80994e53\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\",\n        \"options\": [\n            {\n                \"id\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"ac33c530-14a0-4d69-bb7a-30ab202220b5\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"8f49d645-cfab-48c4-90a7-7e292264885e\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:18.170104+05:00\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat poll full refused",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n    \"optionId\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"all 1 seats of this vehicle are taken\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Retract Vote",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/vote?poll_id={{chat_poll_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "vote"
+              ],
+              "query": [
+                {
+                  "key": "poll_id",
+                  "value": "{{chat_poll_id}}"
+                }
+              ]
+            },
+            "description": "While the poll is open."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll retract vote",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote?poll_id=0acc18db-0157-4a0b-9d2d-2639aad83c85",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ],
+                  "query": [
+                    {
+                      "key": "poll_id",
+                      "value": "0acc18db-0157-4a0b-9d2d-2639aad83c85"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"af5db186-f7ed-4d06-b492-efad64d28525\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:08.030023+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Vote Again",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/vote",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "vote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"pollId\": \"{{chat_poll_id}}\",\n    \"optionId\": \"{{chat_option_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Passengers only, one stop each, changeable while the poll is open. Takes no more voters than the vehicle has seats."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll vote",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n    \"optionId\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n        \"options\": [\n            {\n                \"id\": \"ba8888b8-886f-46a1-825e-9e0d7ef17b29\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9eb832f1-0682-4a00-9ad3-4b804226c981\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:08.030023+05:00\"\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 chat poll vote as sub account",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"e14843e4-0e07-420d-9fb0-cec1e5d79b3f\",\n    \"optionId\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"e14843e4-0e07-420d-9fb0-cec1e5d79b3f\",\n        \"groupId\": \"5a70faab-ba2e-409b-912b-f4ad80994e53\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n        \"vehicleNumber\": \"CH-3583-O\",\n        \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\",\n        \"options\": [\n            {\n                \"id\": \"bcf92370-9f04-4d8d-ba31-3dbf7e001080\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"ac33c530-14a0-4d69-bb7a-30ab202220b5\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"8f49d645-cfab-48c4-90a7-7e292264885e\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:18.170104+05:00\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 chat poll full refused",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "vote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n    \"optionId\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"all 1 seats of this vehicle are taken\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Save Template",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/template",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "template"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"name\": \"Morning stops\",\n    \"pollId\": \"{{chat_poll_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. From a poll, or with question, vehicleId and options spelled out."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat template save",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/template",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "template"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"name\": \"Copy\",\n    \"pollId\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Template created successfully\",\n    \"data\": {\n        \"id\": \"8052fa7b-658c-4d25-b019-4d36b2be1d31\",\n        \"name\": \"Copy\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"316a6258-4588-478e-88a7-eb4c95b9f83e\",\n        \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n        \"options\": [\n            {\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09\n            },\n            {\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:10.238820533+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Templates",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/templates?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "templates"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat templates",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/templates?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "templates"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"templates\": [\n            {\n                \"id\": \"03d266ed-e1c0-4701-b8d2-52ab342e356c\",\n                \"name\": \"Morning stops\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"6e11f7be-45d9-48c2-ae86-46a2801133e3\",\n                \"driverId\": \"\",\n                \"options\": [\n                    {\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"13:03\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09\n                    },\n                    {\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"13:09\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13\n                    }\n                ],\n                \"createdAt\": \"2026-12-14T12:33:08.034767+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.templates[0].id) !== undefined && (r.data.templates[0].id) !== null) {",
+                  "    pm.environment.set(\"chat_template_id\", r.data.templates[0].id);",
+                  "    console.log(\"chat_template_id saved:\", r.data.templates[0].id);",
+                  "} else {",
+                  "    console.error(\"chat_template_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Poll From Template",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"templateId\": \"{{chat_template_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Anything sent here overrides the template."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll from template",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"templateId\": \"03d266ed-e1c0-4701-b8d2-52ab342e356c\",\n    \"vehicleId\": \"316a6258-4588-478e-88a7-eb4c95b9f83e\",\n    \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"316a6258-4588-478e-88a7-eb4c95b9f83e\",\n        \"vehicleNumber\": \"CH-3583-2\",\n        \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 1,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"f1aa648a-8214-41a5-b82f-649a84121540\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:10.14204218+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Close Poll",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/close",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "close"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"pollId\": \"{{chat_poll_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat poll close",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/close",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "close"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll updated successfully\",\n    \"data\": {\n        \"id\": \"80291d98-5ff0-4b23-a5d3-9fcd221a7946\",\n        \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"316a6258-4588-478e-88a7-eb4c95b9f83e\",\n        \"vehicleNumber\": \"CH-3583-2\",\n        \"driverId\": \"7677ff0a-4f07-4a2a-bf21-b4130960c203\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 0,\n        \"open\": false,\n        \"options\": [\n            {\n                \"id\": \"f0b924df-5fc3-4d98-add9-2251b7befa81\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"13:03\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"0e72867f-8d2e-435e-9e74-67434887e4bb\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"f1aa648a-8214-41a5-b82f-649a84121540\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"13:09\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-14T12:33:10.142042+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Shift From Poll",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/shift/from-poll",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "shift",
+                "from-poll"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"pollId\": \"{{chat_poll_id}}\",\n    \"driverId\": \"{{owner_id}}\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5\n    ],\n    \"startDate\": \"{{start_date}}\",\n    \"endDate\": \"\",\n    \"term\": false,\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"03:50\"\n        }\n    ],\n    \"excludePassengerIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. The stops are the poll's options plus extraStops, ordered by time; every voter rides from the stop they picked. driverId is needed when the poll has none. returnShift {locations} builds the way back and needs the same number of stops. All the usual seat and clash checks apply. The poll closes, and its group hears the shift's trips."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 shift from poll",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/shift/from-poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "shift",
+                    "from-poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-14\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"13:23\"\n        }\n    ],\n    \"driverId\": \"ed0f0177-aa29-4c9d-91ff-29688c2de467\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 2,\n            \"remainingSeats\": 4\n        },\n        \"openUrl\": \"https://sathsawari.com/s/6bbaA0mlc4p\"\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 shift from poll with return",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/shift/from-poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "shift",
+                    "from-poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"e14843e4-0e07-420d-9fb0-cec1e5d79b3f\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-16\",\n    \"endDate\": \"\",\n    \"returnShift\": {\n        \"locations\": [\n            {\n                \"location\": \"Park Road\",\n                \"lat\": 33.6,\n                \"lng\": 73.0,\n                \"time\": \"21:00\"\n            },\n            {\n                \"location\": \"School Gate\",\n                \"lat\": 33.7,\n                \"lng\": 73.1,\n                \"time\": \"21:20\"\n            }\n        ]\n    }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"a2e4175c-c214-42dc-a172-53be01ac52d5\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 1,\n            \"remainingSeats\": 5\n        },\n        \"openUrl\": \"https://sathsawari.com/s/Kd9j1PkJbZ2\",\n        \"returnShiftId\": \"fc0511ef-1449-4c02-8729-cb9d53f95baa\",\n        \"returnOpenUrl\": \"https://sathsawari.com/s/L1YU95FSdYp\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 shift from poll no driver refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/shift/from-poll",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "shift",
+                    "from-poll"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"pollId\": \"0acc18db-0157-4a0b-9d2d-2639aad83c85\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-14\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"13:23\"\n        }\n    ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"choose a driver, the poll has none\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.shiftId) !== undefined && (r.data.shiftId) !== null) {",
+                  "    pm.environment.set(\"chat_shift_id\", r.data.shiftId);",
+                  "    console.log(\"chat_shift_id saved:\", r.data.shiftId);",
+                  "} else {",
+                  "    console.error(\"chat_shift_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unlink Shift",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/shift?group_id={{chat_group_id}}&shift_id={{chat_shift_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "shift"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                },
+                {
+                  "key": "shift_id",
+                  "value": "{{chat_shift_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat unlink shift",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/shift?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596&shift_id=7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "shift"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    },
+                    {
+                      "key": "shift_id",
+                      "value": "7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Link Shift To Group",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/shift",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "shift"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{chat_group_id}}\",\n    \"shiftId\": \"{{chat_shift_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Owner only. For a shift that was not built from a poll: the group then hears its trips."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat link shift",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/shift",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "shift"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"8e2b63bc-b4f9-470e-8057-8029e2c39596\",\n    \"shiftId\": \"7d615b6d-a8a7-4cc1-bedb-c7dff017bc4c\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Group updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Template",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/poll/template?template_id={{chat_template_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "poll",
+                "template"
+              ],
+              "query": [
+                {
+                  "key": "template_id",
+                  "value": "{{chat_template_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat template delete",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/poll/template?template_id=8052fa7b-658c-4d25-b019-4d36b2be1d31",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "poll",
+                    "template"
+                  ],
+                  "query": [
+                    {
+                      "key": "template_id",
+                      "value": "8052fa7b-658c-4d25-b019-4d36b2be1d31"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Remove Member",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/member?group_id={{chat_group_id}}&user_id={{passenger2_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "member"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                },
+                {
+                  "key": "user_id",
+                  "value": "{{passenger2_id}}"
+                }
+              ]
+            },
+            "description": "Owner only."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat remove member",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/member?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596&user_id=af5db186-f7ed-4d06-b492-efad64d28525",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "member"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    },
+                    {
+                      "key": "user_id",
+                      "value": "af5db186-f7ed-4d06-b492-efad64d28525"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Leave Group",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group/leave?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group",
+                "leave"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Leaving the Pick & Drop service also ends access to its groups."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat leave group",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group/leave?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group",
+                    "leave"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Group",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/group?group_id={{chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "group"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Owner only. Shifts built from its polls stay."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 chat group delete",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/group?group_id=8e2b63bc-b4f9-470e-8057-8029e2c39596",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "group"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "8e2b63bc-b4f9-470e-8057-8029e2c39596"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [

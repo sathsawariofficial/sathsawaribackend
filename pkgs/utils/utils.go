@@ -1300,3 +1300,190 @@ func DeleteImage(path string) {
 		logger.LogError("media", err)
 	}
 }
+
+////////////////////////////// CHAT //////////////////////////////
+
+// ChatMessageViewOf turns a stored message into the one a client is given. What a
+// deleted message said is never sent again.
+func ChatMessageViewOf(message postgress.ChatMessage, senderName string) ChatMessageView {
+	view := ChatMessageView{
+		Id:              message.ID,
+		Seq:             message.Seq,
+		GroupId:         message.GroupID,
+		SenderId:        message.SenderID,
+		SenderName:      senderName,
+		Kind:            message.Kind,
+		Text:            message.Body,
+		PollId:          message.PollID,
+		ClientMessageId: message.ClientMessageID,
+		CreatedAt:       message.CreatedAt,
+	}
+
+	if message.DeletedAt != nil {
+		view.Deleted = true
+		view.Text = ""
+		view.PollId = ""
+		return view
+	}
+
+	if !IsStringEmpty(message.Data) {
+		if err := json.Unmarshal([]byte(message.Data), &view.Data); err != nil {
+			logger.LogError(constants.DEFAULT_SESSION, err)
+		}
+	}
+
+	return view
+}
+
+// PublishChatEvent sends one event to the open chat sockets of these users, on
+// whichever server they are. A failure is logged and no more: a client that missed it
+// reads it from the api the next time it looks.
+func PublishChatEvent(sessionId string, userIds []string, eventType string, data any) {
+	if len(userIds) == 0 {
+		return
+	}
+
+	frame, err := json.Marshal(ChatFrame{Type: eventType, Data: data})
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	if err = redis.PublishMessage(database.DatabaseConn.RedisConn, redis.CHAT_CHANNEL, redis.ChatEvent{UserIds: userIds, Frame: frame}); err != nil {
+		logger.LogError(sessionId, "failed to publish a chat event error: "+err.Error())
+	}
+}
+
+// Chat pushes have a queue and workers of their own. A busy group can raise hundreds
+// of them at once, and the one notification worker everything else goes through must
+// not have a driver's arrival waiting behind them. They are not kept in the
+// notifications list either, the conversation is where they are read.
+var (
+	chatPushQueue chan ChatPush
+	chatPushStart sync.Once
+)
+
+func QueueChatPush(sessionId string, push ChatPush) {
+	chatPushStart.Do(func() {
+		chatPushQueue = make(chan ChatPush, constants.Chat_Push_Queue)
+		for range constants.Chat_Push_Workers {
+			go deliverChatPushes()
+		}
+	})
+
+	select {
+	case chatPushQueue <- push:
+	default:
+		logger.LogWarning(sessionId, "chat push queue is full, dropping a push for "+push.UserId)
+	}
+}
+
+func deliverChatPushes() {
+	for push := range chatPushQueue {
+		sendChatPush(push)
+	}
+}
+
+func sendChatPush(push ChatPush) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.LogError(constants.WROKER_SESSION, fmt.Errorf("panic recovered: %v", r))
+		}
+	}()
+
+	ctx := context.Background()
+
+	fcm, err := database.GetUserFCM(ctx, push.UserId)
+	if err != nil || IsStringEmpty(fcm.FCM) {
+		return
+	}
+
+	data := make(map[string]string, len(push.Data)+2)
+	for key, value := range push.Data {
+		data[key] = value
+	}
+	data[constants.NOTIFICATION_KEY_TYPE] = constants.NOTIFICATION_TYPE_CHAT_MESSAGE
+
+	title := push.Title
+	if label := database.GetSubAccountLabel(ctx, push.UserId); label != "" {
+		title = label + ": " + title
+		data[constants.SUB_ACCOUNT_DATA_KEY] = push.UserId
+	}
+
+	if err = SendPush(fcm.FCM, title, push.Body, constants.NOTIFICATION_TYPE_CHAT_MESSAGE, data); err != nil {
+		logger.LogError(constants.WROKER_SESSION, err)
+	}
+}
+
+// ChatPushTargets picks who is pushed: everybody in the audience but those skipped,
+// and one push per phone, so a parent with two children in a group is not told the
+// same thing three times.
+func ChatPushTargets(audience []postgress.ChatRecipient, skip map[string]bool) []string {
+	byPhone := map[string]string{}
+	for _, recipient := range audience {
+		if skip[recipient.UserID] {
+			continue
+		}
+
+		phone := recipient.ParentID
+		if IsStringEmpty(phone) {
+			phone = recipient.UserID
+		}
+
+		// the parent's own place in the group wins over a child's
+		if _, taken := byPhone[phone]; !taken || recipient.UserID == phone {
+			byPhone[phone] = recipient.UserID
+		}
+	}
+
+	// whoever sent it does not hear it on their own phone either, through a child
+	for id := range skip {
+		delete(byPhone, id)
+	}
+
+	targets := make([]string, 0, len(byPhone))
+	for _, userId := range byPhone {
+		targets = append(targets, userId)
+	}
+
+	return targets
+}
+
+// ChatSocketUserIds is who an audience's sockets are registered under.
+func ChatSocketUserIds(audience []postgress.ChatRecipient) []string {
+	ids := make([]string, 0, len(audience))
+	for _, recipient := range audience {
+		ids = append(ids, recipient.UserID)
+	}
+
+	return ids
+}
+
+// DeliverChatMessage hands a message that has been committed to the group: to every
+// open socket, and as a push of pushBody to each phone not skipped. An empty pushBody
+// pushes nobody.
+func DeliverChatMessage(sessionId string, group postgress.ChatGroup, message postgress.ChatMessage, senderName, pushBody string, skipPush map[string]bool) {
+	audience, err := database.ChatAudience(database.DatabaseConn.Postgres, group.ID)
+	if err != nil {
+		logger.LogError(sessionId, "failed to read the chat audience error: "+err.Error())
+		return
+	}
+
+	PublishChatEvent(sessionId, ChatSocketUserIds(audience), constants.Chat_Event_Message_New, ChatMessageViewOf(message, senderName))
+
+	if IsStringEmpty(pushBody) {
+		return
+	}
+
+	for _, userId := range ChatPushTargets(audience, skipPush) {
+		QueueChatPush(sessionId, ChatPush{
+			UserId: userId,
+			Title:  group.Name,
+			Body:   pushBody,
+			Data: map[string]string{
+				constants.NOTIFICATION_KEY_GROUP_ID:   group.ID,
+				constants.NOTIFICATION_KEY_MESSAGE_ID: message.ID,
+			},
+		})
+	}
+}

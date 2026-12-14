@@ -1093,3 +1093,107 @@ const (
 	Media_Profiles = "profiles"
 	Media_Vehicles = "vehicles"
 )
+
+////////////////////////////// CHAT //////////////////////////////
+
+const (
+	NOTIFICATION_TYPE_CHAT_MESSAGE       = "chat_message"
+	NOTIFICATION_TYPE_CHAT_POLL          = "chat_poll"
+	NOTIFICATION_TYPE_CHAT_JOIN_REQUEST  = "chat_join_request"
+	NOTIFICATION_TYPE_CHAT_JOIN_DECISION = "chat_join_decision"
+	NOTIFICATION_TYPE_CHAT_GROUP         = "chat_group"
+
+	NOTIFICATION_KEY_GROUP_ID   = "groupId"
+	NOTIFICATION_KEY_MESSAGE_ID = "messageId"
+	NOTIFICATION_KEY_POLL_ID    = "pollId"
+
+	NOTIFICATION_TITLE_CHAT_JOIN_REQUEST = "New group join request"
+	NOTIFICATION_TITLE_CHAT_APPROVED     = "Group request approved"
+	NOTIFICATION_TITLE_CHAT_REJECTED     = "Group request rejected"
+	NOTIFICATION_TITLE_CHAT_ADDED        = "Added to a group"
+	NOTIFICATION_TITLE_CHAT_REMOVED      = "Removed from a group"
+
+	NOTIFICATION_MESSAGE_CHAT_JOIN_REQUEST = "%s asked to join %s"
+	NOTIFICATION_MESSAGE_CHAT_APPROVED     = "You are now in %s"
+	NOTIFICATION_MESSAGE_CHAT_REJECTED     = "Your request to join %s was not approved"
+	NOTIFICATION_MESSAGE_CHAT_ADDED        = "You were added to %s"
+	NOTIFICATION_MESSAGE_CHAT_REMOVED      = "You were removed from %s"
+	NOTIFICATION_MESSAGE_CHAT_POLL         = "New poll: %s"
+
+	Chat_Group_Status_Active  = "active"
+	Chat_Group_Status_Deleted = "deleted"
+
+	Chat_Member_Pending   = "pending"
+	Chat_Member_Approved  = "approved"
+	Chat_Member_Rejected  = "rejected"
+	Chat_Member_Removed   = "removed"
+	Chat_Member_Left      = "left"
+	Chat_Member_Withdrawn = "withdrawn"
+	// what a caller is to a group when they hold no member row
+	Chat_Standing_Owner = "owner"
+	Chat_Standing_None  = "none"
+
+	Chat_Message_Text   = "text"
+	Chat_Message_Poll   = "poll"
+	Chat_Message_System = "system"
+
+	Chat_Poll_Open   = "open"
+	Chat_Poll_Closed = "closed"
+
+	// the events sent down the chat socket. Names beginning with "call." are kept for
+	// call signalling, which will travel on the same socket.
+	Chat_Event_Ready           = "ready"
+	Chat_Event_Pong            = "pong"
+	Chat_Event_Error           = "error"
+	Chat_Event_Message_New     = "chat.message.new"
+	Chat_Event_Message_Deleted = "chat.message.deleted"
+	Chat_Event_Poll_Updated    = "chat.poll.updated"
+	Chat_Event_Group_Updated   = "chat.group.updated"
+	Chat_Event_Call_Prefix     = "call."
+
+	Chat_Name_Max_Len        = 100
+	Chat_Description_Max_Len = 500
+	Chat_Message_Max_Len     = 2000
+	Chat_Question_Max_Len    = 200
+	Chat_Client_Id_Max_Len   = 64
+	Chat_Poll_Options_Min    = 2
+	Chat_Members_Per_Call    = 200
+	Chat_Groups_Per_Service  = 50
+	Chat_Templates_Per_Group = 30
+	Chat_Messages_Page_Size  = 50
+	Chat_Messages_Page_Max   = 100
+	Chat_Send_Limit          = 30
+	Chat_Send_Window_Seconds = 10
+	Chat_Socket_Ping_Seconds = 30
+	Chat_Socket_Auth_Seconds = 10
+	Chat_Socket_Max_Frame    = 16 * 1024
+	Chat_Socket_Send_Buffer  = 64
+	Chat_Socket_Per_User     = 10
+	Chat_Push_Workers        = 8
+	Chat_Push_Queue          = 5000
+
+	Chat_Group_Not_Found      = "group not found"
+	Chat_Not_Member           = "you are not a member of this group"
+	Chat_Owner_Only           = "only the owner of the service can do this"
+	Chat_Already_Asked        = "you are already in this group or have asked to join it"
+	Chat_Request_Not_Found    = "there is no pending request to act on"
+	Chat_Not_Service_Member   = "%s is not an approved member of the service"
+	Chat_Message_Not_Found    = "message not found"
+	Chat_Sending_Too_Fast     = "you are sending messages too quickly, wait a moment"
+	Chat_Poll_Not_Found       = "poll not found"
+	Chat_Poll_Is_Closed       = "this poll is closed"
+	Chat_Poll_Option_Missing  = "that option is not part of this poll"
+	Chat_Poll_Full            = "all %d seats of this vehicle are taken"
+	Chat_Only_Passengers_Vote = "only passengers of the group can vote"
+	Chat_Poll_Has_Shift       = "a shift has already been built from this poll"
+	Chat_Poll_No_Driver       = "choose a driver, the poll has none"
+	Chat_Template_Not_Found   = "template not found"
+	Chat_Limit_Reached        = "no more than %d %s can be kept"
+	Chat_Shift_Not_Linked     = "that shift is not linked to this group"
+
+	Chat_System_Shift_Created = "Shift %s was created from the poll \"%s\""
+	Chat_System_Trip_Started  = "%s started the trip of %s. First pickup: %s at %s"
+	Chat_System_Stop_Reached  = "%s has reached %s"
+	Chat_System_Stop_Next     = "%s has reached %s. Next stop: %s"
+	Chat_System_Trip_Done     = "The trip of %s is complete"
+)

@@ -16,11 +16,11 @@ go build -o /opt/rideshare-v2/rideshare .
 
 # 2. rehearse while production is still running, then throw the copy away
 PGPASSWORD=... tools/migrate_db.sh --host HOST --user USER --source rideshare \
-    --target rideshare_rehearsal --binary /opt/rideshare-v2/rideshare --live-ok
+    --target rideshare_rehearsal --live-ok
 
 # 3. cutover: STOP the old server first, then
 PGPASSWORD=... tools/migrate_db.sh --host HOST --user USER --source rideshare \
-    --target rideshare_v2 --binary /opt/rideshare-v2/rideshare
+    --target rideshare_v2
 tools/migrate_config.py /opt/rideshare/conf/configuration.json \
     /opt/rideshare-v2/conf/configuration.json \
     --db-name rideshare_v2 --media-path /opt/rideshare-v2/media
@@ -34,3 +34,27 @@ tools/migrate_config.py /opt/rideshare/conf/configuration.json \
 - Run `migrate_config.py` once. A second run makes a new `encryptionKey` and signs
   everybody out.
 - Back up the media folder along with the database.
+
+Migrated earlier and going live later? Stop the old server, then bring the new
+database up to date before step 4. The config stays as it is.
+
+```bash
+PGPASSWORD=... tools/refresh_db.sh --host HOST --user USER --source rideshare --target rideshare_v2
+```
+
+It rebuilds the new database from the old one and keeps the previous copy as
+`rideshare_v2_old_<time>`. It refuses if the new server has written data of its own;
+`--discard-new` overrides that for test data. Never use it after going live.
+
+`migrate_db.sh` needs only the PostgreSQL client tools and `tools/sql/`. The two
+`schema_*.sql` files there are a dump of what this branch's server creates, so
+regenerate them if the models or `postgress/bootstrap.go` change before the cutover:
+
+```bash
+createdb schema_gen
+./rideshare -config CONFIG_POINTING_AT_schema_gen -migrate-only
+pg_dump -d schema_gen --schema-only --no-owner --no-privileges --section=pre-data  # schema_tables.sql
+# drop the \restrict and \unrestrict lines pg_dump adds, older psql rejects them
+pg_dump -d schema_gen --schema-only --no-owner --no-privileges --section=post-data # schema_indexes.sql
+dropdb schema_gen
+```

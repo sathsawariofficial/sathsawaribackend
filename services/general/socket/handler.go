@@ -3,6 +3,7 @@ package socket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
@@ -10,6 +11,7 @@ import (
 	"rideshare/pkgs/middleware"
 	"rideshare/pkgs/utils"
 	"strings"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -119,4 +121,76 @@ func StatsSocketMultiplexer(sessionId string, request []byte) []byte {
 	logger.LogDebug2("Response returned from StatsSocketMultiplexer", sessionId, string(response))
 
 	return response
+}
+
+// ChatSocketHandler is the live side of chat. The client signs in with its first frame,
+// {"type":"auth","token":sessionId}, and is from then on sent what happens in its
+// groups. Everything is written through the REST api, so the socket carries no business
+// of its own. Frame types beginning with "call." are reserved for call signalling,
+// which will travel on this same connection.
+func ChatSocketHandler(w http.ResponseWriter, r *http.Request) {
+	sessionId := utils.RandomId()
+
+	upgrader := utils.GetSocketUpgrader()
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		logger.LogError(sessionId, "WebSocket upgrade error: "+err.Error())
+		return
+	}
+	defer conn.Close()
+
+	conn.SetReadLimit(constants.Chat_Socket_Max_Frame)
+	conn.SetReadDeadline(time.Now().Add(constants.Chat_Socket_Auth_Seconds * time.Second))
+
+	var frame ChatRequestFrame
+	if err = conn.ReadJSON(&frame); err != nil {
+		return
+	}
+
+	var client *chatClient
+	if frame.Type != "auth" {
+		err = errors.New(constants.Invalid_Session)
+	} else {
+		client, err = openChatClient(r.Context(), sessionId, conn, frame)
+	}
+	if err != nil {
+		logger.LogError(sessionId, "chat socket refused: "+err.Error())
+		conn.WriteMessage(websocket.TextMessage, chatFrame(constants.Chat_Event_Error, map[string]string{"message": err.Error()}))
+		return
+	}
+	defer chat.remove(client)
+
+	done := make(chan struct{})
+	defer close(done)
+	go client.write(done)
+
+	client.queue(chatFrame(constants.Chat_Event_Ready, map[string]string{"userId": client.userId}))
+
+	// a socket that answers neither our pings nor with anything of its own is gone
+	alive := func() {
+		conn.SetReadDeadline(time.Now().Add(2 * constants.Chat_Socket_Ping_Seconds * time.Second))
+	}
+	alive()
+	conn.SetPongHandler(func(string) error {
+		alive()
+		return nil
+	})
+
+	for {
+		var next ChatRequestFrame
+		if err = conn.ReadJSON(&next); err != nil {
+			logger.LogDebug("chat socket closed", sessionId, err.Error())
+			return
+		}
+		alive()
+
+		switch {
+		case next.Type == "ping":
+			client.queue(chatFrame(constants.Chat_Event_Pong, nil))
+		case strings.HasPrefix(next.Type, constants.Chat_Event_Call_Prefix):
+			client.queue(chatFrame(constants.Chat_Event_Error, map[string]string{"message": "calls are not available yet"}))
+		default:
+			client.queue(chatFrame(constants.Chat_Event_Error, map[string]string{"message": fmt.Sprintf(constants.Invalid_Data, "Type")}))
+		}
+	}
 }

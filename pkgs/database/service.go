@@ -2681,3 +2681,98 @@ func CancelRideBooking(orgCtx context.Context, bookingId, mobileNumber, driverId
 
 	return
 }
+
+////////////////////////////// CHAT //////////////////////////////
+
+// chatMemberStands is the rule for a member row (aliased m, its group aliased g) still
+// counting: the row is approved, the account and the role it was taken in are active,
+// and the person is still an approved member of the group's service on that side. A
+// person who leaves the service therefore stops reading its groups without anything
+// having to remember to take them out.
+const chatMemberStands = `m.status = 'approved'
+	AND EXISTS (SELECT 1 FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role = m.role
+		WHERE u.id = m.user_id AND u.status = 'active' AND r.status = 'active')
+	AND ((m.role = 'passenger' AND EXISTS (SELECT 1 FROM pick_drop_passengers p
+			WHERE p.service_id = g.service_id AND p.passenger_id = m.user_id AND p.status = 'approved'))
+		OR (m.role = 'driver' AND EXISTS (SELECT 1 FROM pick_drop_drivers d
+			WHERE d.service_id = g.service_id AND d.driver_id = m.user_id AND d.status = 'approved')))`
+
+// ChatMemberStandsCondition is chatMemberStands for a query of its own, which has to
+// alias chat_group_members as m and chat_groups as g.
+func ChatMemberStandsCondition() string {
+	return chatMemberStands
+}
+
+// ChatAudience is everybody who reads a group right now: the owner of its service and
+// every member whose place still stands.
+func ChatAudience(db *gorm.DB, groupId string) (recipients []postgress.ChatRecipient, err error) {
+	err = db.Raw(`
+		SELECT s.owner_driver_id AS user_id, 'driver' AS role, '' AS parent_id
+		FROM chat_groups g
+		JOIN pick_drop_services s ON s.id = g.service_id
+		WHERE g.id = ?
+		UNION
+		SELECT m.user_id, m.role, COALESCE(users.parent_id, '') AS parent_id
+		FROM chat_group_members m
+		JOIN chat_groups g ON g.id = m.group_id
+		JOIN users ON users.id = m.user_id
+		WHERE g.id = ? AND `+chatMemberStands, groupId, groupId).Scan(&recipients).Error
+
+	return
+}
+
+// ActiveChatGroupsOfShift is the groups that hear a shift's trips.
+func ActiveChatGroupsOfShift(db *gorm.DB, shiftId string) (groups []postgress.ChatGroup, err error) {
+	err = db.Table("chat_groups").
+		Select("chat_groups.*").
+		Joins("JOIN chat_group_shifts ON chat_group_shifts.group_id = chat_groups.id").
+		Joins("JOIN pick_drop_services ON pick_drop_services.id = chat_groups.service_id").
+		Where("chat_group_shifts.shift_id = ?", shiftId).
+		Where("chat_groups.status = ?", constants.Chat_Group_Status_Active).
+		Where("pick_drop_services.status = ?", constants.Status_Active).
+		Find(&groups).Error
+
+	return
+}
+
+// PostChatMessage writes a message inside the caller's transaction. It holds the
+// group's row until that transaction ends, so the sequence numbers of one group are
+// committed in the order they were handed out and a client catching up from the last
+// one it saw can never miss one that was still being written.
+func PostChatMessage(tx *gorm.DB, message *postgress.ChatMessage) error {
+	var group postgress.ChatGroup
+	if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+		Where("id = ?", message.GroupID).
+		Where("status = ?", constants.Chat_Group_Status_Active).
+		Take(&group).Error; err != nil {
+		return err
+	}
+
+	if message.ID == "" {
+		message.ID = GenerateUUID()
+	}
+	message.CreatedAt = time.Now()
+
+	if err := tx.Create(message).Error; err != nil {
+		return err
+	}
+
+	return tx.Model(&postgress.ChatMessage{}).Where("id = ?", message.ID).Pluck("seq", &message.Seq).Error
+}
+
+// ChatPollVotes is the votes of a poll that still count: those of passengers whose place
+// in the poll's group still stands. Somebody who left the group or the service stops
+// counting, and stops holding a seat.
+func ChatPollVotes(db *gorm.DB, pollId string) (votes []postgress.ChatVote, err error) {
+	err = db.Raw(`
+		SELECT v.user_id, users.name AS user_name, v.option_id
+		FROM chat_poll_votes v
+		JOIN chat_polls p ON p.id = v.poll_id
+		JOIN chat_groups g ON g.id = p.group_id
+		JOIN chat_group_members m ON m.group_id = g.id AND m.user_id = v.user_id AND m.role = 'passenger'
+		JOIN users ON users.id = v.user_id
+		WHERE v.poll_id = ? AND `+chatMemberStands+`
+		ORDER BY v.created_at, v.user_id`, pollId).Scan(&votes).Error
+
+	return
+}
