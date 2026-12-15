@@ -1,6 +1,7 @@
 -- This branch's tables, as the server creates them. Generated, see tools/README.md.
 
 
+
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
@@ -12,7 +13,16 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+
+
+
+
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+
+
+
+
+
 
 CREATE FUNCTION public.sync_delete_rides_to_search_replica() RETURNS trigger
     LANGUAGE plpgsql
@@ -22,6 +32,8 @@ CREATE FUNCTION public.sync_delete_rides_to_search_replica() RETURNS trigger
                 RETURN OLD;
             END;
             $$;
+
+
 
 CREATE FUNCTION public.sync_rides_to_search_replica() RETURNS trigger
     LANGUAGE plpgsql
@@ -53,9 +65,11 @@ CREATE FUNCTION public.sync_rides_to_search_replica() RETURNS trigger
             END;
             $$;
 
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
 
 CREATE TABLE public.admin_profiles (
     user_id text NOT NULL,
@@ -64,6 +78,8 @@ CREATE TABLE public.admin_profiles (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.announcement_requests (
     id text NOT NULL,
@@ -78,12 +94,16 @@ CREATE TABLE public.announcement_requests (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.app_settings (
     key text NOT NULL,
     value jsonb NOT NULL,
     updated_by text,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.approch_infos (
     id text NOT NULL,
@@ -96,6 +116,8 @@ CREATE TABLE public.approch_infos (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.audit_logs (
     id text NOT NULL,
     admin_id text NOT NULL,
@@ -106,6 +128,8 @@ CREATE TABLE public.audit_logs (
     ip text,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.broadcast_notification_requests (
     id text NOT NULL,
@@ -121,6 +145,140 @@ CREATE TABLE public.broadcast_notification_requests (
     updated_at timestamp with time zone
 );
 
+
+
+CREATE TABLE public.chat_group_members (
+    id text NOT NULL,
+    group_id text NOT NULL,
+    user_id text NOT NULL,
+    role text NOT NULL,
+    status text NOT NULL,
+    requested_at timestamp with time zone NOT NULL,
+    decided_by text,
+    decided_at timestamp with time zone,
+    ended_by text,
+    ended_at timestamp with time zone,
+    created_at timestamp with time zone,
+    updated_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_group_shifts (
+    group_id text NOT NULL,
+    shift_id text NOT NULL,
+    created_by text,
+    created_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_groups (
+    id text NOT NULL,
+    service_id text NOT NULL,
+    name text NOT NULL,
+    description text,
+    status text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone,
+    updated_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_messages (
+    id text NOT NULL,
+    group_id text NOT NULL,
+    sender_id text NOT NULL,
+    kind text NOT NULL,
+    body text,
+    poll_id text,
+    data text,
+    client_message_id text,
+    deleted_by text,
+    deleted_at timestamp with time zone,
+    created_at timestamp with time zone,
+    seq bigint NOT NULL
+);
+
+
+
+CREATE SEQUENCE public.chat_messages_seq_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+
+ALTER SEQUENCE public.chat_messages_seq_seq OWNED BY public.chat_messages.seq;
+
+
+
+CREATE TABLE public.chat_poll_options (
+    id text NOT NULL,
+    poll_id text NOT NULL,
+    "position" bigint NOT NULL,
+    text text NOT NULL,
+    "time" text NOT NULL,
+    lat numeric,
+    lng numeric
+);
+
+
+
+CREATE TABLE public.chat_poll_templates (
+    id text NOT NULL,
+    group_id text NOT NULL,
+    name text NOT NULL,
+    question text NOT NULL,
+    vehicle_id text,
+    driver_id text,
+    options jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone,
+    updated_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_poll_votes (
+    poll_id text NOT NULL,
+    user_id text NOT NULL,
+    option_id text NOT NULL,
+    created_at timestamp with time zone,
+    updated_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_polls (
+    id text NOT NULL,
+    group_id text NOT NULL,
+    question text NOT NULL,
+    vehicle_id text NOT NULL,
+    driver_id text,
+    status text NOT NULL,
+    closes_at timestamp with time zone,
+    closed_at timestamp with time zone,
+    shift_id text,
+    created_by text NOT NULL,
+    created_at timestamp with time zone,
+    updated_at timestamp with time zone
+);
+
+
+
+CREATE TABLE public.chat_reads (
+    group_id text NOT NULL,
+    user_id text NOT NULL,
+    read_seq bigint NOT NULL,
+    updated_at timestamp with time zone
+);
+
+
+
 CREATE TABLE public.complaint_messages (
     id text NOT NULL,
     complaint_id text NOT NULL,
@@ -129,6 +287,8 @@ CREATE TABLE public.complaint_messages (
     body text NOT NULL,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.complaints (
     id text NOT NULL,
@@ -145,6 +305,8 @@ CREATE TABLE public.complaints (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_passenger_availabilities (
     id text NOT NULL,
     passenger_id text NOT NULL,
@@ -154,6 +316,8 @@ CREATE TABLE public.del_passenger_availabilities (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_passenger_availability_locations (
     id text NOT NULL,
@@ -167,6 +331,8 @@ CREATE TABLE public.del_passenger_availability_locations (
     created_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_pick_drop_advertisement_locations (
     id text NOT NULL,
     advertisement_id text,
@@ -177,6 +343,8 @@ CREATE TABLE public.del_pick_drop_advertisement_locations (
     "time" text,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_pick_drop_advertisements (
     id text NOT NULL,
@@ -195,6 +363,8 @@ CREATE TABLE public.del_pick_drop_advertisements (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_rides (
     id text NOT NULL,
@@ -216,6 +386,8 @@ CREATE TABLE public.del_rides (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_shift_locations (
     id text NOT NULL,
     shift_id text,
@@ -227,6 +399,8 @@ CREATE TABLE public.del_shift_locations (
     created_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_shift_request_locations (
     id text NOT NULL,
     shift_request_id text,
@@ -237,6 +411,8 @@ CREATE TABLE public.del_shift_request_locations (
     "time" text,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_shift_requests (
     id text NOT NULL,
@@ -254,6 +430,8 @@ CREATE TABLE public.del_shift_requests (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_shifts (
     id text NOT NULL,
@@ -277,6 +455,8 @@ CREATE TABLE public.del_shifts (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_users (
     id text NOT NULL,
     mobile text,
@@ -292,6 +472,8 @@ CREATE TABLE public.del_users (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.del_vehicles (
     id text NOT NULL,
     driver_id text NOT NULL,
@@ -301,6 +483,8 @@ CREATE TABLE public.del_vehicles (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.del_verification_requests (
     id text NOT NULL,
@@ -318,10 +502,14 @@ CREATE TABLE public.del_verification_requests (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.driver_devices (
     driver_id text,
     device_id text
 );
+
+
 
 CREATE TABLE public.driver_profiles (
     user_id text NOT NULL,
@@ -333,6 +521,8 @@ CREATE TABLE public.driver_profiles (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.driver_ratings (
     id text NOT NULL,
@@ -346,12 +536,16 @@ CREATE TABLE public.driver_ratings (
     created_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.missing_locations (
     device_id text,
     place text,
     user_lat numeric,
     user_lng numeric
 );
+
+
 
 CREATE TABLE public.notification_requests (
     id text NOT NULL,
@@ -365,6 +559,8 @@ CREATE TABLE public.notification_requests (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.passenger_availabilities (
     id text NOT NULL,
     passenger_id text NOT NULL,
@@ -373,6 +569,8 @@ CREATE TABLE public.passenger_availabilities (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.passenger_availability_locations (
     id text NOT NULL,
@@ -386,11 +584,15 @@ CREATE TABLE public.passenger_availability_locations (
     created_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.passenger_profiles (
     user_id text NOT NULL,
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.passenger_ratings (
     id text NOT NULL,
@@ -399,6 +601,8 @@ CREATE TABLE public.passenger_ratings (
     passenger_mobile_number text NOT NULL,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.pick_drop_advertisement_locations (
     id text NOT NULL,
@@ -410,6 +614,8 @@ CREATE TABLE public.pick_drop_advertisement_locations (
     "time" text NOT NULL,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.pick_drop_advertisements (
     id text NOT NULL,
@@ -428,6 +634,8 @@ CREATE TABLE public.pick_drop_advertisements (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.pick_drop_driver_payments (
     id text NOT NULL,
     service_id text NOT NULL,
@@ -444,6 +652,8 @@ CREATE TABLE public.pick_drop_driver_payments (
     CONSTRAINT chk_pick_drop_driver_payments_amount CHECK ((amount > 0))
 );
 
+
+
 CREATE TABLE public.pick_drop_drivers (
     id text NOT NULL,
     service_id text NOT NULL,
@@ -458,6 +668,8 @@ CREATE TABLE public.pick_drop_drivers (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.pick_drop_fee_payments (
     id text NOT NULL,
@@ -478,6 +690,8 @@ CREATE TABLE public.pick_drop_fee_payments (
     CONSTRAINT chk_pick_drop_fee_payments_amount CHECK ((amount > 0))
 );
 
+
+
 CREATE TABLE public.pick_drop_passenger_fees (
     id text NOT NULL,
     service_id text NOT NULL,
@@ -489,6 +703,8 @@ CREATE TABLE public.pick_drop_passenger_fees (
     updated_at timestamp with time zone,
     CONSTRAINT chk_pick_drop_passenger_fees_amount CHECK ((amount >= 0))
 );
+
+
 
 CREATE TABLE public.pick_drop_passengers (
     id text NOT NULL,
@@ -504,6 +720,8 @@ CREATE TABLE public.pick_drop_passengers (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.pick_drop_services (
     id text NOT NULL,
     name text NOT NULL,
@@ -515,6 +733,8 @@ CREATE TABLE public.pick_drop_services (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.pick_drop_vehicles (
     id text NOT NULL,
@@ -531,6 +751,8 @@ CREATE TABLE public.pick_drop_vehicles (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.place_notification_settings (
     id text NOT NULL,
     user_type text NOT NULL,
@@ -541,6 +763,8 @@ CREATE TABLE public.place_notification_settings (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.ride_bookings (
     id text NOT NULL,
@@ -553,6 +777,8 @@ CREATE TABLE public.ride_bookings (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.ride_requests (
     id text NOT NULL,
@@ -568,6 +794,8 @@ CREATE TABLE public.ride_requests (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.ride_searches (
     ride_id text NOT NULL,
     start_location text NOT NULL,
@@ -577,6 +805,8 @@ CREATE TABLE public.ride_searches (
     available_seats integer NOT NULL,
     is_active boolean NOT NULL
 );
+
+
 
 CREATE TABLE public.ride_templates (
     id text NOT NULL,
@@ -594,6 +824,8 @@ CREATE TABLE public.ride_templates (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.rides (
     id text NOT NULL,
@@ -615,6 +847,8 @@ CREATE TABLE public.rides (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_announcements (
     id text NOT NULL,
     shift_id text NOT NULL,
@@ -625,6 +859,8 @@ CREATE TABLE public.shift_announcements (
     recipients bigint,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.shift_attendances (
     id text NOT NULL,
@@ -643,6 +879,8 @@ CREATE TABLE public.shift_attendances (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_join_requests (
     id text NOT NULL,
     shift_id text NOT NULL,
@@ -659,6 +897,8 @@ CREATE TABLE public.shift_join_requests (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_locations (
     id text NOT NULL,
     shift_id text NOT NULL,
@@ -670,6 +910,8 @@ CREATE TABLE public.shift_locations (
     created_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_occurrence_stops (
     id text NOT NULL,
     occurrence_id text NOT NULL,
@@ -680,6 +922,8 @@ CREATE TABLE public.shift_occurrence_stops (
     reached_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.shift_occurrences (
     id text NOT NULL,
@@ -708,6 +952,8 @@ CREATE TABLE public.shift_occurrences (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_passengers (
     id text NOT NULL,
     shift_id text NOT NULL,
@@ -724,6 +970,8 @@ CREATE TABLE public.shift_passengers (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.shift_request_locations (
     id text NOT NULL,
     shift_request_id text NOT NULL,
@@ -734,6 +982,8 @@ CREATE TABLE public.shift_request_locations (
     "time" text NOT NULL,
     created_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.shift_requests (
     id text NOT NULL,
@@ -750,6 +1000,8 @@ CREATE TABLE public.shift_requests (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.shifts (
     id text NOT NULL,
@@ -774,6 +1026,8 @@ CREATE TABLE public.shifts (
     CONSTRAINT chk_shifts_occupied_seats CHECK (((occupied_seats >= 0) AND (occupied_seats <= seat_capacity)))
 );
 
+
+
 CREATE TABLE public.smsfcms (
     id text NOT NULL,
     app text,
@@ -783,6 +1037,8 @@ CREATE TABLE public.smsfcms (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.user_fcms (
     id text NOT NULL,
     user_id text NOT NULL,
@@ -790,6 +1046,8 @@ CREATE TABLE public.user_fcms (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.user_roles (
     id text NOT NULL,
@@ -801,6 +1059,8 @@ CREATE TABLE public.user_roles (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.users (
     id text NOT NULL,
@@ -817,6 +1077,8 @@ CREATE TABLE public.users (
     updated_at timestamp with time zone
 );
 
+
+
 CREATE TABLE public.vehicles (
     id text NOT NULL,
     driver_id text NOT NULL,
@@ -830,6 +1092,8 @@ CREATE TABLE public.vehicles (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
 
 CREATE TABLE public.verification_requests (
     id text NOT NULL,
@@ -845,5 +1109,11 @@ CREATE TABLE public.verification_requests (
     created_at timestamp with time zone,
     updated_at timestamp with time zone
 );
+
+
+
+ALTER TABLE ONLY public.chat_messages ALTER COLUMN seq SET DEFAULT nextval('public.chat_messages_seq_seq'::regclass);
+
+
 
 

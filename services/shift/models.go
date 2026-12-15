@@ -596,3 +596,43 @@ type shiftRequestSearch struct {
 	StartTime string
 	EndTime   string
 }
+
+// TripLocationRequest is one point from the driver's phone, as a form in the shape the
+// Traccar client SDK sends it, or the same names as JSON. Speed is in knots, timestamp
+// in seconds since 1970. Which trip it belongs to is the one the driver is driving.
+type TripLocationRequest struct {
+	Latitude  *float64 `form:"lat" json:"lat"`
+	Longitude *float64 `form:"lon" json:"lon"`
+	Timestamp int64    `form:"timestamp" json:"timestamp"`
+	Accuracy  float64  `form:"accuracy" json:"accuracy"`
+	Speed     float64  `form:"speed" json:"speed"`
+	Bearing   float64  `form:"bearing" json:"bearing"`
+}
+
+// TripLocation is where the driver of a trip last was.
+type TripLocation struct {
+	Latitude   float64   `json:"latitude"`
+	Longitude  float64   `json:"longitude"`
+	Accuracy   float64   `json:"accuracy"`
+	SpeedKmh   float64   `json:"speedKmh"`
+	Bearing    float64   `json:"bearing"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
+// TripLocationResponse says whether a trip is being followed, until when, and where
+// its driver last was. Location is null until the driver's phone has sent a point.
+type TripLocationResponse struct {
+	ShiftId      string        `json:"shiftId"`
+	Date         string        `json:"date"`
+	Status       string        `json:"status"`
+	Sharing      bool          `json:"sharing"`
+	SharingUntil *time.Time    `json:"sharingUntil"`
+	Location     *TripLocation `json:"location"`
+}
+
+// storedTripLocation is a point as redis keeps it, with whose phone sent it, so that a
+// trip handed to another driver does not show where the previous one is.
+type storedTripLocation struct {
+	DriverId string       `json:"driverId"`
+	Location TripLocation `json:"location"`
+}

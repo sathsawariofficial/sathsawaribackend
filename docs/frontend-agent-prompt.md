@@ -1690,3 +1690,15 @@ App work:
 - [ ] Passenger: on a `shift_absence` push, refresh the trip; show "Marked absent by your driver" when their own entry has `markedBy: "driver"`, with the existing *I'm travelling* action while the trip has not started.
 - [ ] Show the new refusals as is.
 - [ ] Postman: folder **6 · Shifts · Driver**, request *Mark Passengers Absent* (the no show, someone not on the trip, the owner refused, a completed trip refused), and *Trip Detail* → *Owner sees who is absent on a trip*.
+
+---
+
+## Part M (15 Dec): registering a number that is still waiting on its code
+
+## 75. A new refusal from `POST /user/register/{role}`
+
+While a registration is waiting on its code, only the password that started it can start it again, for 15 minutes. Any other password gets `400` with:
+
+> A code has already been sent to this number. Enter it, sign in with the password you registered with, or try again in 15 minutes
+
+Show `message` as it is and offer **Sign in** and **Enter code**. Nothing changes for the same password, for `POST /otp/resend`, or for a number that is not waiting on a code. No request or response fields change.

@@ -1466,3 +1466,80 @@ func CreateShiftFromPollHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, successResp(fmt.Sprintf(constants.Created_Successfully, "Shift"), resp))
 }
+
+// the driver's phone says where it is while their trip is under way. A 409 means there
+// is nothing to share it for, and the app should stop sending
+func ShareTripLocationHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	driverId := ctx.GetString(constants.User_KEY)
+
+	var request TripLocationRequest
+	if err := ctx.ShouldBind(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Failed_To_Do_Job, "share the location"),
+		})
+		return
+	}
+
+	if err := ValidateTripLocation(&request); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := ShareTripLocation(ctx, sessionId, driverId, request)
+	if err != nil {
+		code := http.StatusBadRequest
+		if err.Error() == constants.Location_Not_Shared {
+			code = http.StatusConflict
+		}
+		ctx.JSON(code, utils.APIResponse{Code: code, Message: err.Error()})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}
+
+// where a trip is, for its owner, its driver and the owner of its vehicle
+func GetTripLocationHandler(ctx *gin.Context) {
+	tripLocationHandler(ctx, false)
+}
+
+// where a trip is, for a passenger on it
+func GetPassengerTripLocationHandler(ctx *gin.Context) {
+	tripLocationHandler(ctx, true)
+}
+
+func tripLocationHandler(ctx *gin.Context, asPassenger bool) {
+	sessionId := xid.New().String()
+
+	userId := ctx.GetString(constants.User_KEY)
+	shiftId := ctx.Query(constants.Shift_Key)
+	date := ctx.Query(constants.Date_Key)
+
+	if err := ValidateTripQuery(shiftId, &date); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	resp, err := GetTripLocation(ctx, sessionId, userId, shiftId, date, asPassenger)
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: err.Error(),
+		})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, successResp(constants.Success, resp))
+}

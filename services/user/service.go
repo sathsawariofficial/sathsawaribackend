@@ -51,6 +51,7 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 		}
 
 		response.Roles = []string{request.Role}
+		holdRegistration(sessionId, request.MobileNumber, activationOperation(request.Role), request.EXTPassword)
 		if response.OTP, err = sendActivationOTP(ctx, sessionId, request); err != nil {
 			return
 		}
@@ -510,11 +511,22 @@ func sendActivationOTP(ctx *gin.Context, sessionId string, request RegistrationR
 func restartRegistration(ctx *gin.Context, sessionId string, request RegistrationRequest) (string, error) {
 	operation := activationOperation(request.Role)
 
+	claimed, err := claimRegistration(sessionId, request.MobileNumber, operation, request.Password)
+	if err != nil {
+		return "", err
+	}
+
 	otp, err := utils.SendOTP(ctx, sessionId, request.MobileNumber, operation)
 	if err != nil {
 		logger.LogError(sessionId, err)
+		// no code went out, so a claim made just now holds nothing
+		if claimed {
+			_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.RegistrationClaimKey(request.MobileNumber, operation))
+		}
 		return "", limitError(err)
 	}
+
+	holdRegistration(sessionId, request.MobileNumber, operation, request.EXTPassword)
 
 	details, err := json.Marshal(map[string]string{
 		"name":     request.Name,
@@ -533,6 +545,51 @@ func restartRegistration(ctx *gin.Context, sessionId string, request Registratio
 	return utils.ExposeOTP(otp), nil
 }
 
+// claimRegistration refuses to begin a waiting registration again with a password other
+// than the one that began it. It takes the claim when nobody holds it, in one step, so
+// two requests arriving together cannot both take it, and says whether it did.
+func claimRegistration(sessionId, mobile, operation, password string) (bool, error) {
+	rdb := database.DatabaseConn.RedisConn
+	key := utils.RegistrationClaimKey(mobile, operation)
+
+	hashed, err := utils.HashPassword(sessionId, password)
+	if err == nil {
+		var claimed bool
+		if claimed, err = redis.SetIfAbsent(rdb, key, hashed, registrationClaimTTL()); claimed {
+			return true, nil
+		}
+	}
+
+	var held string
+	if err == nil {
+		held, err = redis.GetRedisValue(rdb, key)
+	}
+	if err != nil {
+		logger.LogError(sessionId, "registration claim error: "+err.Error())
+		return false, fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+	}
+
+	if utils.ComparePassword(held, password) != nil {
+		logger.LogError(sessionId, "another password tried to begin a waiting registration again")
+		return false, fmt.Errorf(constants.Registration_In_Progress, constants.Registration_Claim_Minutes)
+	}
+
+	return false, nil
+}
+
+// holdRegistration gives the claim to this password for a full window. Its failure is
+// only logged, the registration itself has already happened.
+func holdRegistration(sessionId, mobile, operation, hashedPassword string) {
+	if err := redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, utils.RegistrationClaimKey(mobile, operation),
+		hashedPassword, registrationClaimTTL()); err != nil {
+		logger.LogError(sessionId, "registration claim not stored error: "+err.Error())
+	}
+}
+
+func registrationClaimTTL() time.Duration {
+	return constants.Registration_Claim_Minutes * time.Minute
+}
+
 func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) (string, error) {
 	if role == "" {
 		return "", nil
@@ -543,6 +600,13 @@ func resendActivationOTP(ctx *gin.Context, sessionId, mobile, role string) (stri
 	if err := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.PendingKey(mobile, activationOperation(role))); err != nil {
 		logger.LogError(sessionId, err)
 		return "", fmt.Errorf(constants.Unable_To_Do_Job, constants.Perform_this_operation)
+	}
+
+	// signing in proved the password, so the waiting registration is theirs
+	if user, userErr := database.GetUserByMobile(ctx, mobile); userErr == nil {
+		holdRegistration(sessionId, mobile, activationOperation(role), user.Password)
+	} else {
+		logger.LogError(sessionId, userErr)
 	}
 
 	otp, err := utils.SendOTP(ctx, sessionId, mobile, activationOperation(role))

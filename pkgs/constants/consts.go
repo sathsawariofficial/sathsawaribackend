@@ -51,6 +51,7 @@ const (
 	Mobile_Already_Registered = "This mobile number already has an account. Sign in with it to add this role, or use the password of the account it belongs to"
 	Role_Not_Held             = "This account is not a %s"
 	Role_Suspended            = "The %s role on this account is suspended. Contact support to have it restored"
+	Registration_In_Progress  = "A code has already been sent to this number. Enter it, sign in with the password you registered with, or try again in %d minutes"
 	Role_Not_Self_Registrable = "A %s account cannot be registered this way"
 	Last_Role                 = "This is the only role on the account, deleting it deletes the account"
 	Last_Active_Role          = "This is the only thing your account can still do, so switching it off would lock you out. Delete the account instead if that is what you want"
@@ -526,10 +527,12 @@ const (
 	// writes that trip, so it is kept to a season rather than to any date at all.
 	Attendance_Horizon_Days = 90
 	// the most passengers a driver marks in one call
-	Max_Bulk_Attendance     = 100
-	Shift_Requests_Max_Open = 5
-	Past_Services_Listed    = 20
-	Rejoin_Cooldown_Days    = 7
+	Max_Bulk_Attendance = 100
+	// how long a registration waiting on its code belongs to the password that started it
+	Registration_Claim_Minutes = 15
+	Shift_Requests_Max_Open    = 5
+	Past_Services_Listed       = 20
+	Rejoin_Cooldown_Days       = 7
 	// a shift may be set up at most this many days before its first day
 	Shift_Max_Start_Days = 90
 
@@ -1196,4 +1199,20 @@ const (
 	Chat_System_Stop_Reached  = "%s has reached %s"
 	Chat_System_Stop_Next     = "%s has reached %s. Next stop: %s"
 	Chat_System_Trip_Done     = "The trip of %s is complete"
+)
+
+// Live location of a trip under way. The driver's app sends it, the latest point only
+// is kept, in redis, and everybody on the trip is told it over the chat socket. It is
+// shared until this long after the trip's end time, or after the time it would have
+// taken from a late start, whichever is later, so that a driver who never marks the
+// last stop is not followed around for the hours until the trip is closed.
+const (
+	Trip_Location_Grace_Minutes = 30
+	Trip_Location_TTL_Hours     = 12
+	Kmh_Per_Knot                = 1.852
+
+	Chat_Event_Trip_Location = "trip.location"
+	Chat_Event_Trip_Ended    = "trip.ended"
+
+	Location_Not_Shared = "You have no trip under way to share your location for"
 )

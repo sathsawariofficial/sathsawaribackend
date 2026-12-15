@@ -317,11 +317,21 @@ func SocketSession(ctx context.Context, sessionId, token string) (userId, encryp
 	return userId, claims.EncryptedUserId, SessionAlive(ctx, userId, claims.EncryptedUserId)
 }
 
+// SessionHeld says whether the session is still there, which is all that logging out
+// and a password change remove. It asks redis alone, cheap enough for every frame.
+func SessionHeld(encryptedUserId string) error {
+	if _, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, encryptedUserId); err != nil {
+		return errors.New(constants.Invalid_Session)
+	}
+
+	return nil
+}
+
 // SessionAlive says whether somebody is still signed in and allowed to act, which
 // logging out, a password change and a suspension all end.
 func SessionAlive(ctx context.Context, userId, encryptedUserId string) error {
-	if _, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, encryptedUserId); err != nil {
-		return errors.New(constants.Invalid_Session)
+	if err := SessionHeld(encryptedUserId); err != nil {
+		return err
 	}
 
 	return checkUserAccess(ctx, userId, "")

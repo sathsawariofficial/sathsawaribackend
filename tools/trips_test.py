@@ -3,13 +3,17 @@
 under way, the rule that a vehicle is on one trip at a time, and the scheduler closing
 the trips nobody finished. flow_test walks the happy path and its refusals, this tries
 to break it, and reads the database to see what really happened."""
+import base64
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,6 +23,8 @@ API = BASE + "/api/v1"
 OPEN_TOKEN = open(os.environ["OPEN_TOKEN_FILE"]).read().strip()
 DB = os.environ.get("QA_DB", "rideshare_qa")
 PW = "Golang@12122"
+WS_HOST = os.environ.get("QA_WS_HOST", "localhost")
+WS_PORT = int(os.environ.get("QA_WS_PORT", "5001"))
 SUF = os.environ.get("QA_SUFFIX", "8001")
 
 PASS, FAIL = [], []
@@ -39,6 +45,64 @@ def call(method, path, token, body=None):
             return e.code, json.loads(raw or b"{}")
         except Exception:
             return e.code, {"raw": raw.decode(errors="replace")}
+
+
+class Socket:
+    """The little of a websocket client these tests need, on the standard library."""
+
+    def __init__(self, path="/ws/chat"):
+        self.sock = socket.create_connection((WS_HOST, WS_PORT), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {WS_HOST}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                           "Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        self.buffer = b""
+        while b"\r\n\r\n" not in self.buffer:
+            self.buffer += self.sock.recv(4096)
+        head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
+        assert b" 101 " in head.split(b"\r\n")[0], head
+
+    def send(self, obj):
+        payload = json.dumps(obj).encode()
+        mask = os.urandom(4)
+        size = len(payload)
+        head = bytes([0x81, 0x80 | size]) if size < 126 else bytes([0x81, 0x80 | 126]) + struct.pack(">H", size)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def _read(self, n):
+        while len(self.buffer) < n:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise EOFError
+            self.buffer += chunk
+        out, self.buffer = self.buffer[:n], self.buffer[n:]
+        return out
+
+    def frame(self, timeout=5):
+        self.sock.settimeout(timeout)
+        while True:
+            first, second = self._read(2)
+            size = second & 0x7F
+            if size == 126:
+                size = struct.unpack(">H", self._read(2))[0]
+            elif size == 127:
+                size = struct.unpack(">Q", self._read(8))[0]
+            payload = self._read(size)
+            if first & 0x0F == 8:
+                raise EOFError
+            if first & 0x0F == 1:
+                return json.loads(payload)
+
+    def drain(self, wait=1.0):
+        frames = []
+        try:
+            while True:
+                frames.append(self.frame(wait))
+        except (socket.timeout, TimeoutError, EOFError):
+            return frames
+
+    def close(self):
+        self.sock.close()
 
 
 def sql(q):
@@ -200,6 +264,90 @@ check("A2 one stop row is kept",
           f"WHERE o.shift_id='{X}' AND o.occurrence_date='{TODAY}'") == "1")
 check("A2 and the trip remembers the stop", occurrence(X, "reached_sequence") == "1")
 
+# the driver's phone, in the form the Traccar client SDK posts, and what the others get
+def post_form(token, **fields):
+    req = urllib.request.Request(API + "/shift/trip/location", data=urllib.parse.urlencode(fields).encode(), method="POST")
+    req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def listen(token):
+    sock = Socket()
+    sock.send({"type": "auth", "token": token})
+    sock.frame()
+    return sock
+
+
+def next_event(sock, kind, timeout=5):
+    try:
+        while True:
+            frame = sock.frame(timeout)
+            if frame is None:
+                return None
+            if frame.get("type") == kind:
+                return frame.get("data")
+    except OSError:
+        return None
+
+
+def where(token, shift_id=None, prefix=""):
+    return call("GET", f"{prefix}/shift/trip/location?shift_id={shift_id or X}&date={TODAY}", token)
+
+
+owner_ws, rider_ws, outsider_ws = listen(OWNER), listen(PA), listen(PC)
+now = int(time.time())
+st, r = post_form(D2, id="phone-1", lat="33.70001", lon="73.05001", speed="10", bearing="180", accuracy="5",
+                  timestamp=str(now), batt="80", charge="false")
+check("L1 a form post the way the SDK sends it is taken", st == 200 and d(r, "location", "speedKmh") == 18.5, (st, r))
+for name, sock in (("owner", owner_ws), ("passenger", rider_ws)):
+    event = next_event(sock, "trip.location")
+    check(f"L2 the {name} is sent the point", bool(event) and event["shiftId"] == X and event["location"]["latitude"] == 33.70001, event)
+check("L3 somebody not on the trip is sent nothing", next_event(outsider_ws, "trip.location", 2) is None)
+st, r = post_form(D2, lat="1.5", lon="2.5", timestamp=str(now - 60))
+check("L4 a point older than the last one is dropped",
+      st == 200 and where(OWNER)[1]["data"]["location"]["latitude"] == 33.70001, (st, r))
+check("L4 and nobody is sent it", next_event(rider_ws, "trip.location", 2) is None)
+st, r = post_form(D2, lat="33.7", lon="73.0", timestamp=str(now + 86400))
+check("L5 a phone clock running ahead is pulled back to now", st == 200 and d(r, "location", "recordedAt")[:4] == TODAY[:4]
+      and d(r, "location", "recordedAt")[:10] == TODAY, (st, r))
+for bad in ({"lat": "91", "lon": "73"}, {"lat": "NaN", "lon": "73"}, {"lat": "33", "lon": "73", "speed": "Inf"}, {"lat": "33"}):
+    st, r = post_form(D2, **bad)
+    check(f"L6 {bad} is refused", st == 400, (st, r))
+st, r = post_form(D3, lat="33", lon="73")
+check("L7 a driver with no trip under way cannot post", st == 409, (st, r))
+st, r = where(D3)
+check("L8 a driver not on it cannot read it", st == 400, (st, r))
+st, r = where(PB, prefix="/passenger")
+check("L8 a passenger on it can", st == 200 and d(r, "sharing") is True, (st, r))
+
+ends_at = occurrence(X, "ends_at")
+sql(f"UPDATE shift_occurrences SET starts_at='{TODAY} 00:00', ends_at='{TODAY} 00:01', started_at=now() - interval '3 hours' "
+    f"WHERE shift_id='{X}' AND occurrence_date='{TODAY}'")
+st, r = post_form(D2, lat="33", lon="73")
+check("L9 long after its end time nothing more is taken", st == 409, (st, r))
+st, r = where(OWNER)
+check("L9 or shown", st == 200 and d(r, "sharing") is False and d(r, "location") is None, (st, r))
+sql(f"UPDATE shift_occurrences SET starts_at='{TODAY} {clock(10)}', ends_at='{ends_at}', started_at=now() "
+    f"WHERE shift_id='{X}' AND occurrence_date='{TODAY}'")
+
+# changed underneath, so that the handover pushes counted in B8 are still sent once
+handover = f"UPDATE shift_occurrences SET driver_id='{{}}' WHERE shift_id='{X}' AND occurrence_date='{TODAY}'"
+sql(handover.format(D3_ID))
+st, r = where(OWNER)
+check("L10 a new driver does not show where the last one was", st == 200 and d(r, "location") is None, (st, r))
+st, r = post_form(D2, lat="33", lon="73")
+check("L10 the old driver can no longer post", st == 409, (st, r))
+sql(handover.format(D2_ID))
+if os.environ.get("SERVER_LOG"):
+    logged = open(os.environ["SERVER_LOG"], errors="replace").read()
+    check("L11 no coordinates in the server's log", "33.70001" not in logged)
+check("L12 nothing is sent about ending while the trip runs", next_event(owner_ws, "trip.ended", 1) is None)
+ended_ws = listen(PB)
+
 st, r = call("POST", "/passenger/shift/rating", PA, {"shiftId": X, "date": TODAY, "rating": 5, "comment": "On time"})
 check("A3 a trip its driver started early can be rated before its start time", st == 200, (st, r))
 
@@ -271,6 +419,8 @@ st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 4})
 check("B5 a stop somebody was still waiting at cannot be gone past", st == 400 and "Stop X2" in str(r.get("message")), (st, r))
 call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 2})
 st, r = call("POST", "/shift/trip/reached", D3, {"shiftId": X, "sequence": 4})
+event = next_event(ended_ws, "trip.ended", 8)
+check("L13 followers are told when the last stop ends the trip", bool(event) and event["shiftId"] == X and event["sharing"] is False, event)
 check("B5 the driver finishes the trip", st == 200 and d(r, "trip", "status") == "completed", (st, r))
 check("B5 every stop is accounted for",
       sql(f"SELECT string_agg(s.sequence || ':' || s.status, ',' ORDER BY s.sequence) FROM shift_occurrence_stops s "

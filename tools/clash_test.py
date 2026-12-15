@@ -88,7 +88,9 @@ st, r = call("POST", "/vehicle/register", OWNER,
              {"vehicleNumber": f"CL-{SUF}-B", "vehicleInfo": "Corolla", "numberOfSeats": 4,
               "hasAC": True, "hasHeating": False, "pin": "242424"})
 V2 = d(r, "vehicleId")
-st, r = call("POST", "/pickdrop", OWNER, {"name": f"Clash Service {SUF}", "description": "qa", "vehicleIds": [V1, V2]})
+st, r = call("POST", "/pickdrop", OWNER, {"name": f"Clash Service {SUF}", "description": "qa", "vehicleIds": [V1, V2], "advertisement": {"title": "QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 S = d(r, "serviceId")
 check("V0 the service is up with two vehicles", st == 200 and bool(S), (st, r))
 

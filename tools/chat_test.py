@@ -517,6 +517,27 @@ check("G1 chat messages do not fill the notifications list",
 check("G2 a poll does",
       int(sql(f"SELECT count(*) FROM notification_requests WHERE user_id='{P2_ID}' AND notification_type='chat_poll'") or 0) == 2)
 
+# =============================================================================
+section("I · a lapsed vote, and a socket whose session ended")
+# =============================================================================
+st, r = call("POST", "/chat/group", OWNER, {"name": "One Seat", "memberIds": [P2_ID, P3_ID]})
+G3 = d(r, "groupId")
+st, r = call("POST", "/chat/poll", OWNER, {"groupId": G3, "question": "One seat?", "vehicleId": V2, "options": options})
+ONE, one_opt = d(r, "id"), [o["id"] for o in (d(r, "options") or [])]
+call("PUT", "/chat/poll/vote", P2, {"pollId": ONE, "optionId": one_opt[0]})
+call("DELETE", f"/chat/group/member?group_id={G3}&user_id={P2_ID}", OWNER)
+st, r = call("PUT", "/chat/poll/vote", P3, {"pollId": ONE, "optionId": one_opt[1]})
+check("I1 a removed member's seat can be taken", st == 200, (st, r))
+call("POST", "/chat/group/members", OWNER, {"groupId": G3, "userIds": [P2_ID]})
+st, r = call("GET", f"/chat/poll?poll_id={ONE}", OWNER)
+check("I2 and their vote does not come back into it", sum(o["votes"] for o in (d(r, "options") or [])) == 1, (st, r))
+
+wsl, _ = connect(P2)
+call("GET", "/user/logout", P2)
+call("POST", "/chat/message", OWNER, {"groupId": G3, "text": "after logout"})
+check("I3 a logged out socket hears nothing more", not any(f["type"].startswith("chat.") for f in wsl.drain()))
+wsl.close()
+
 os.makedirs(os.path.join(ROOT, ".sath"), exist_ok=True)
 with open(os.path.join(ROOT, ".sath", "chat_responses.json"), "w") as f:
     json.dump({"results": RECORD}, f, indent=1)

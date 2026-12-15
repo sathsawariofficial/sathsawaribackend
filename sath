@@ -156,6 +156,9 @@ IDENTITY — one account per person, however many things they do here:
 - SMS goes through Telenor first (pkgs/integrations/telenor, on when its url,
   msisdn and password are set), then the older provider. local_sms_service routes
   codes to the partner device instead and must be on for any local or test run.
+- A registration waiting on its code is held to the password that began it for
+  constants.Registration_Claim_Minutes (utils.RegistrationClaimKey): another password
+  is refused, so nobody swaps their details in under a code the owner is about to type.
 - Sub accounts (a parent's managed children) are users with account_type child and
   a parent_id, never signed into. A parent acts as one through the X-Sub-Account
   header, handled by middleware.ActingAs, which swaps the user id for the sub
@@ -486,10 +489,18 @@ cmd_identity() {
   local suffix; suffix="$(date +%H%M)"
   local failed=0
 
-  for suite in identity integrity clash alerts trips verification share admin_console profile term_shift; do
+  # the suites that reach redis or the chat socket go where the config points, share
+  # and term_shift wipe the redis they are given
+  local redis_port ws_port media_dir
+  media_dir="$(python3 -c "import json;print(json.load(open('$CONFIG'))['general'].get('media_path',''))")"
+  redis_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['database']['redis']['port'])")"
+  ws_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['socket_port'])")"
+
+  for suite in identity integrity clash alerts trips verification share admin_console profile term_shift chat; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \
+        QA_REDIS_PORT="$redis_port" QA_WS_PORT="$ws_port" MEDIA_DIR="$media_dir" \
         QA_DB="$db" QA_SUFFIX="${suffix}${RANDOM:0:1}" python3 "tools/${suite}_test.py" ) || failed=1
   done
 

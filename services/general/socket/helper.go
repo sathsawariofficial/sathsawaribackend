@@ -52,6 +52,10 @@ func (client *chatClient) write(done <-chan struct{}) {
 		case <-done:
 			return
 		case frame := <-client.send:
+			// logging out ends what the socket hears at once, not at the next ping
+			if err = middleware.SessionHeld(client.encryptedUserId); err != nil {
+				return
+			}
 			client.conn.SetWriteDeadline(time.Now().Add(chatWriteTimeout))
 			err = client.conn.WriteMessage(websocket.TextMessage, frame)
 		case <-ticker.C:

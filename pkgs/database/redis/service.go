@@ -33,6 +33,11 @@ func GetRedisValue(rdb *redis.Client, key string) (value string, err error) {
 	return
 }
 
+// SetIfAbsent writes a key only when nothing holds it, and says whether it did.
+func SetIfAbsent(rdb *redis.Client, key, value string, ttl time.Duration) (bool, error) {
+	return rdb.SetNX(key, value, ttl).Result()
+}
+
 // ExtendTTL gives a key that exists a new life, and does nothing to one that does not.
 func ExtendTTL(rdb *redis.Client, key string, ttl time.Duration) error {
 	return rdb.Expire(key, ttl).Err()

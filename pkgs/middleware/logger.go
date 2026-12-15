@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"rideshare/pkgs/logger"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
@@ -22,6 +23,15 @@ func Logger() gin.HandlerFunc {
 		blw := &bodyLogWriter{body: bytes.NewBufferString(""), ResponseWriter: ctx.Writer}
 		ctx.Writer = blw
 
+		// where somebody is does not belong in the logs, and a trip under way would
+		// fill them with it every few seconds
+		private := strings.HasSuffix(ctx.FullPath(), "/trip/location")
+
+		requestBody := ""
+		if !private {
+			requestBody = getGinRequest(session, ctx)
+		}
+
 		// Log the request details
 		logger.LogDebug("Received Request [logging middleware] ", session, LogBody{
 			IP:          ctx.ClientIP(),
@@ -29,12 +39,17 @@ func Logger() gin.HandlerFunc {
 			Host:        ctx.Request.Host,
 			Method:      ctx.Request.Method,
 			Header:      ctx.Request.Header,
-			Query:       ctx.Request.URL.Query(),     // Add query parameters
-			RequestBody: getGinRequest(session, ctx), // Capture the request body
+			Query:       ctx.Request.URL.Query(), // Add query parameters
+			RequestBody: requestBody,
 		})
 
 		// Proceed to the next handler
 		ctx.Next()
+
+		responseBody := blw.body.String()
+		if private {
+			responseBody = ""
+		}
 
 		// Log the response details
 		logger.LogDebug("Response Returned [logging middleware] ", session, LogBody{
@@ -44,7 +59,7 @@ func Logger() gin.HandlerFunc {
 			Method:       ctx.Request.Method,
 			ResponseCode: ctx.Writer.Status(),
 			Header:       ctx.Writer.Header(),
-			Body:         blw.body.String(),
+			Body:         responseBody,
 		})
 	}
 }

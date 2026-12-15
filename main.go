@@ -415,6 +415,10 @@ func main() {
 				// the driver marks passengers absent, or travelling again, ahead of the
 				// day or while the trip is under way
 				shiftProtected.PATCH("/trip/attendance", shift.DriverMarkAttendanceHandler)
+				// where the driver is while the trip is under way: their phone sends it, the
+				// others on the trip read it here and are sent it over /ws/chat
+				shiftProtected.POST("/trip/location", shift.ShareTripLocationHandler)
+				shiftProtected.GET("/trip/location", shift.GetTripLocationHandler)
 				shiftProtected.GET("/trip", shift.GetTripHandler)
 				shiftProtected.GET("/trips", shift.GetDriverTripsHandler)
 				shiftProtected.GET("/service/trips", shift.GetServiceTripsHandler)
@@ -475,6 +479,7 @@ func main() {
 				passengerActing.PATCH("/shift/attendance", shift.MarkAttendanceHandler)
 				passengerActing.GET("/shift/trips", shift.GetPassengerTripsHandler)
 				passengerActing.GET("/shift/trip", shift.GetPassengerTripHandler)
+				passengerActing.GET("/shift/trip/location", shift.GetPassengerTripLocationHandler)
 				passengerActing.GET("/shift/announcements", shift.GetPassengerAnnouncementsHandler)
 
 				// rating the driver of a ride they booked, or of a shift trip they travelled

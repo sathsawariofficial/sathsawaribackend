@@ -3,10 +3,12 @@ package shift
 import (
 	"errors"
 	"fmt"
+	"math"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/utils"
 	"strings"
+	"time"
 )
 
 func ValidateId(id, key string) error {
@@ -650,6 +652,31 @@ func ValidateShiftFromPoll(request *CreateShiftFromPollRequest) (err error) {
 		if request.ExtraStops[index].Time, err = utils.NormalizeClock(request.ExtraStops[index].Time); err != nil {
 			return fmt.Errorf(constants.Invalid_Data, fmt.Sprintf("time of extra stop %d, use HH:MM", index+1))
 		}
+	}
+
+	return nil
+}
+
+// ValidateTripLocation also fills in the time of a point that carries none, and pulls
+// one from a phone whose clock runs ahead back to now.
+func ValidateTripLocation(request *TripLocationRequest) error {
+	if request.Latitude == nil || request.Longitude == nil {
+		return fmt.Errorf(constants.Missing_Data, "lat and lon")
+	}
+
+	// written this way round so that NaN is refused too
+	if !(*request.Latitude >= -90 && *request.Latitude <= 90 && *request.Longitude >= -180 && *request.Longitude <= 180) {
+		return fmt.Errorf(constants.Invalid_Data, "lat or lon")
+	}
+
+	for _, value := range []float64{request.Accuracy, request.Speed, request.Bearing} {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return fmt.Errorf(constants.Invalid_Data, "accuracy, speed or bearing")
+		}
+	}
+
+	if now := time.Now().Unix(); request.Timestamp <= 0 || request.Timestamp > now {
+		request.Timestamp = now
 	}
 
 	return nil

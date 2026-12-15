@@ -231,6 +231,13 @@ func PendingKey(mobileNumber, operation string) string {
 	return fmt.Sprintf("%s:%s:pending", mobileNumber, operation)
 }
 
+// RegistrationClaimKey holds the password hash of whoever began the registration that
+// is waiting on a code. Until it expires, another password cannot begin it again, so a
+// stranger cannot swap their details in under the code the owner is about to type.
+func RegistrationClaimKey(mobileNumber, operation string) string {
+	return PendingKey(mobileNumber, operation+"_CLAIM")
+}
+
 func ConvertStrToTime(dateTime string) (time.Time, error) {
 	return time.Parse(constants.DateTimeLayout, dateTime)
 }

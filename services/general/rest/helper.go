@@ -193,6 +193,8 @@ func activateRoleByMobile(orgCtx *gin.Context, sessionId, mobileNumber, role str
 	}
 
 	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, pendingKey)
+	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn,
+		utils.RegistrationClaimKey(mobileNumber, constants.ACTIVATE_ROLE_OPERATION+strings.ToUpper(role)))
 
 	return
 }

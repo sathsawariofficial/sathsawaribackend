@@ -675,6 +675,9 @@ func ReachStop(ctx *gin.Context, sessionId, driverId string, request ReachStopRe
 
 	notifyStopReached(ctx, sessionId, change)
 	tellChatStopReached(sessionId, change)
+	if change.Completed {
+		endTripLocation(ctx, sessionId, change.Occurrence)
+	}
 
 	resp, err = GetTrip(ctx, sessionId, driverId, change.Occurrence.ShiftID, change.Occurrence.OccurrenceDate)
 
@@ -959,6 +962,25 @@ func DecideShiftJoins(ctx *gin.Context, sessionId, ownerId string, request Decid
 	}
 
 	logger.LogInfo("Response returned from DecideShiftJoins", sessionId)
+
+	return
+}
+
+// ShareTripLocation takes a point from the phone of the driver whose trip is under way.
+func ShareTripLocation(ctx *gin.Context, sessionId, driverId string, request TripLocationRequest) (resp TripLocationResponse, err error) {
+	if resp, err = shareTripLocation(ctx, sessionId, driverId, request); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "share the location"))
+	}
+
+	return
+}
+
+// GetTripLocation is where a trip's driver is, for its owner, the owner of its vehicle,
+// its driver or, asking as a passenger, one of its passengers.
+func GetTripLocation(ctx *gin.Context, sessionId, userId, shiftId, date string, asPassenger bool) (resp TripLocationResponse, err error) {
+	if resp, err = tripLocationView(ctx, sessionId, userId, shiftId, date, asPassenger); err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "read the location"))
+	}
 
 	return
 }

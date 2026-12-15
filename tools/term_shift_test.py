@@ -158,7 +158,9 @@ P2, P2_ID = onboard(M(5), "passenger", "Term Rider Two")
 P3, P3_ID = onboard(M(6), "passenger", "Term Rider Three")
 OUT, OUT_ID = onboard(M(7), "passenger", "Term Outsider")
 
-st, r = call("POST", "/pickdrop", OWNER, {"name": f"Term QA {SUF}", "description": "", "vehicleIds": [VO]})
+st, r = call("POST", "/pickdrop", OWNER, {"name": f"Term QA {SUF}", "description": "", "vehicleIds": [VO], "advertisement": {"title": "QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 S = d(r, "serviceId")
 check("S0 the service is enabled", st == 200 and bool(S), (st, r))
 

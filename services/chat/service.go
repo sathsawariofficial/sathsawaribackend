@@ -951,9 +951,11 @@ func Vote(ctx *gin.Context, sessionId, userId string, request VoteRequest) (view
 			return e
 		}
 		taken := 0
+		standing := []string{userId}
 		for _, vote := range votes {
 			if vote.UserID != userId {
 				taken++
+				standing = append(standing, vote.UserID)
 			}
 		}
 
@@ -963,6 +965,18 @@ func Vote(ctx *gin.Context, sessionId, userId string, request VoteRequest) (view
 		}
 		if taken >= vehicle.NumberOfSeats {
 			return utils.Refuse(fmt.Sprintf(constants.Chat_Poll_Full, vehicle.NumberOfSeats))
+		}
+
+		// the vote of somebody no longer in the group is not counted, but would be
+		// again if they came back. Where this vote leaves it no seat, it is dropped
+		var others int64
+		if e = tx.Model(&postgress.ChatPollVote{}).Where("poll_id = ? AND user_id <> ?", poll.ID, userId).Count(&others).Error; e != nil {
+			return e
+		}
+		if int(others) >= vehicle.NumberOfSeats {
+			if e = tx.Where("poll_id = ? AND user_id NOT IN ?", poll.ID, standing).Delete(&postgress.ChatPollVote{}).Error; e != nil {
+				return e
+			}
 		}
 
 		return tx.Clauses(clause.OnConflict{

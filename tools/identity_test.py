@@ -135,10 +135,15 @@ st2, r2 = register(e, "driver", "Second")
 check("B1 re-registering a pending role is allowed (restart)", st2 == 200, (st2, r2))
 check("B1 and it is still one account", d(r1, "userId") == d(r2, "userId"), (r1, r2))
 
+st, r = register(e, "driver", "Stranger", password="Str4nger!Pass")
+check("B1 another password cannot begin it again while a code is out", st == 400, (st, r))
+
 otp = d(r2, "tempOTP")
 activate(e, "driver", otp)
 st, r = register(e, "driver", "Third")
 check("B2 re-registering an ACTIVE role is refused", st == 400, (st, r))
+st, r = login(e, password="Str4nger!Pass")
+check("B2 and the stranger's password never took", st != 200, (st, r))
 
 # =============================================================================
 section("C · a role can be switched off without touching the person")
@@ -424,7 +429,9 @@ call("POST", "/driver/pin", tok_u, {"pin": "232323"})
 call("POST", "/vehicle/register", tok_u,
      {"vehicleNumber": f"SVC-{SUF}-1", "vehicleInfo": "Van", "numberOfSeats": 6,
       "hasAC": True, "hasHeating": False, "pin": "232323"})
-st, r = call("POST", "/pickdrop", tok_u, {"name": "QA School Run", "description": "qa"})
+st, r = call("POST", "/pickdrop", tok_u, {"name": "QA School Run", "description": "qa", "advertisement": {"title": "QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 check("U0 they own a Pick & Drop service", st == 200, (st, r))
 st, r = call("DELETE", "/driver/delete", tok_u, {"pin": "232323"})
 check("U1 giving up driving while owning a service is refused", st == 400, (st, r))

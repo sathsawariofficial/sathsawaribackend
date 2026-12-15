@@ -133,7 +133,9 @@ OWNER, OWNER_ID, VO = driver_with_vehicle(1, "Share Owner", f"SH-{SUF}-O")
 OTHER, OTHER_ID, VX = driver_with_vehicle(2, "Share Other", f"SH-{SUF}-X")
 RIDER, RIDER_ID = onboard(M(3), "passenger", "Share Rider")
 
-st, r = call("POST", "/pickdrop", OWNER, {"name": f"Share QA {SUF}", "description": "", "vehicleIds": [VO]})
+st, r = call("POST", "/pickdrop", OWNER, {"name": f"Share QA {SUF}", "description": "", "vehicleIds": [VO], "advertisement": {"title": "QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 S = d(r, "serviceId")
 S_LINK = d(r, "openUrl")
 check("S0 enabling a service gives its link back", st == 200 and bool(S_LINK) and "/p/" in S_LINK, (st, r))
@@ -183,7 +185,9 @@ check("A12 the code is kept on the disabled service",
 st, r = call("GET", "/passenger/pickdrop/search?search=Share%20QA&page=1", RIDER)
 check("A13 a disabled service is no longer found", not [x for x in (d(r, "services") or []) if x.get("id") == S], (st, r))
 
-st, r = call("POST", "/pickdrop", OWNER, {"name": f"Share QA again {SUF}", "description": "", "vehicleIds": [VO]})
+st, r = call("POST", "/pickdrop", OWNER, {"name": f"Share QA again {SUF}", "description": "", "vehicleIds": [VO], "advertisement": {"title": "QA school run", "description": "", "fare": 6000, "daysOfWeek": [1, 2, 3, 4, 5],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0},
+                                                             {"location": "Stop B", "lat": 33.7, "lng": 73.1}]}})
 S2 = d(r, "serviceId")
 S2_LINK = d(r, "openUrl")
 check("A14 offering a service again makes a new one with its own link", st == 200 and S2 != S and S2_LINK != S_LINK, (st, r))

@@ -1352,11 +1352,26 @@ r = call("Start a trip that is not due yet (refused)", "POST", "/api/v1/shift/tr
 check("The refusal says when it can be started", "can be started from" in str(r.get("message")), str(r.get("message")))
 call("Mark a stop before the trip started (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
      {"shiftId": T, "sequence": 1}, expect=400, note="the driver starts the trip first")
+POINT = {"lat": 33.6844, "lon": 73.0479, "speed": 16.2, "bearing": 90, "accuracy": 8}
+call("Share location before the trip started (refused)", "POST", "/api/v1/shift/trip/location", DRV2, POINT, expect=409,
+     note="there is no trip under way to follow")
 r = call("Start today's trip", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
          note="everybody travelling is told it started, the first stop's passengers that they are next, and the owner")
 check("The trip is under way and heads for the first stop",
       data(r, "trip", "status") == "in_transit" and data(r, "trip", "nextStop", "sequence") == 1 and data(r, "trip", "startedAt"),
       json.dumps(data(r, "trip"))[:160])
+r = call("Driver shares their location", "POST", "/api/v1/shift/trip/location", DRV2, POINT,
+         note="kept as the trip's latest point and sent to everybody following over /ws/chat")
+check("The location is shared until a set time", data(r, "sharing") is True and data(r, "sharingUntil")
+      and data(r, "location", "speedKmh") == 30, json.dumps(data(r))[:160])
+r = call("Where the trip is (owner)", "GET", f"/api/v1/shift/trip/location?shift_id={T}&date={TODAY_S}", OWNER)
+check("The owner sees where the driver is", data(r, "location", "latitude") == 33.6844, json.dumps(data(r))[:160])
+r = call("Where the trip is (passenger)", "GET", f"/api/v1/passenger/shift/trip/location?shift_id={T}&date={TODAY_S}", P1)
+check("The passenger sees where the driver is", data(r, "location", "longitude") == 73.0479, json.dumps(data(r))[:160])
+call("Where a trip you are not on is (refused)", "GET",
+     f"/api/v1/passenger/shift/trip/location?shift_id={T}&date={TODAY_S}", P3, expect=400,
+     note="only the passengers of that trip")
+call("Share a location with no coordinates (refused)", "POST", "/api/v1/shift/trip/location", DRV2, {"speed": 3}, expect=400)
 call("Delete a shift while its trip is under way (refused)", "DELETE", f"/api/v1/shift?shift_id={T}", OWNER,
      expect=400, note="its riders are on the road, the shift can be deleted once the trip ends")
 call("Start the same trip again (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
@@ -1416,6 +1431,11 @@ r = call("Reach the last stop", "POST", "/api/v1/shift/trip/reached", DRV2, {"sh
 check("The last stop completes the trip",
       data(r, "trip", "status") == "completed" and data(r, "trip", "completedAt") and data(r, "trip", "nextStop") is None,
       json.dumps(data(r, "trip"))[:160])
+r = call("Where a completed trip is", "GET", f"/api/v1/shift/trip/location?shift_id={T}&date={TODAY_S}", OWNER,
+         note="nothing is shared once the trip is over")
+check("A completed trip is not followed", data(r, "sharing") is False and data(r, "location") is None, json.dumps(data(r))[:160])
+call("Share location after the trip ended (refused)", "POST", "/api/v1/shift/trip/location", DRV2, POINT, expect=409,
+     note="the app stops sending")
 call("Mark a stop of a completed trip (refused)", "POST", "/api/v1/shift/trip/reached", DRV2,
      {"shiftId": T, "sequence": 2}, expect=400, note="the trip is over")
 call("Start a completed trip again (refused)", "POST", "/api/v1/shift/trip/start", DRV2, {"shiftId": T},
@@ -2197,6 +2217,9 @@ call("Driver · Unbook the rider", "POST", "/api/v1/driver/seat/book", LC,
 
 r = call("Lifecycle passenger · Register", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
          {"deviceId": "lcp", "mobile": LC_P_M, "name": "Lifecycle Passenger", "gender": "female", "password": "Golang@12122"})
+call("Register again with another password while a code is out (refused)", "POST", "/api/v1/user/register/passenger", OPEN_TOKEN,
+     {"deviceId": "stranger", "mobile": LC_P_M, "name": "Somebody Else", "gender": "male", "password": "Str4nger!Pass"},
+     expect=400, note="a registration waiting on its code belongs to the password that began it, for 15 minutes")
 call("Lifecycle passenger · Verify OTP", "POST", "/api/v1/otp/verify", OPEN_TOKEN,
      {"mobile": LC_P_M, "otp": data(r, "tempOTP"), "operation": "ACTIVATE_ROLE_PASSENGER"})
 r = call("Lifecycle passenger · Login", "POST", "/api/v1/user/login", OPEN_TOKEN,

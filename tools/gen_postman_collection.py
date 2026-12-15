@@ -923,6 +923,24 @@ shifts_driver = {"name": "6 · Shifts · Driver", "item": [
                   "Mark a stop that is not on the route (refused)", "Mark a stop before the trip started (refused)",
                   "Mark a stop of a completed trip (refused)"]),
 
+    req("Share Location", "POST", "/api/v1/shift/trip/location", "driver2_session",
+        body={"lat": 33.6844, "lon": 73.0479, "speed": 16.2, "bearing": 90, "accuracy": 8},
+        desc=("Where the driver is, sent by their phone every few seconds while their trip is under way. No shift id: "
+              "it is the trip the caller is driving. Takes a form (application/x-www-form-urlencoded, what the "
+              "Traccar client SDK sends) or JSON: lat and lon required; speed in knots, bearing, accuracy in metres "
+              "and timestamp in seconds since 1970 optional. A point older than the last one is dropped. Only the "
+              "latest point is kept. 409 means there is nothing to share it for (no trip under way, or it is 30 "
+              "minutes past its end time, counted from a late start): stop sending. Followers are also sent each point over the websocket /ws/chat (see folder 18 for signing in) as trip.location, with this same data, and trip.ended once the last stop is marked."),
+        examples=["Driver shares their location", "Share location before the trip started (refused)",
+                  "Share location after the trip ended (refused)", "Share a location with no coordinates (refused)"]),
+
+    req("Trip Location", "GET", "/api/v1/shift/trip/location", "driver2_session",
+        query=[q("shift_id", "{{shift_today_id}}"), q("date", "{{today}}")],
+        desc=("Where the driver of a trip was last, for the owner, the driver of that day and the owner of the "
+              "vehicle. sharing is true while the trip is being followed, until sharingUntil; location is null "
+              "until a point has arrived, and speedKmh in it is km/h. Followers are also sent each point over the websocket /ws/chat (see folder 18 for signing in) as trip.location, with this same data, and trip.ended once the last stop is marked."),
+        examples=["Where the trip is (owner)", "Where a completed trip is"]),
+
     req("Mark Passengers Absent", "PATCH", "/api/v1/shift/trip/attendance", "driver2_session",
         body={"shiftId": "{{shift_today_id}}", "date": "{{today}}", "passengerIds": ["{{passenger1_id}}"], "status": "absent"},
         desc=("The driver of one trip marks passengers absent, or present again (status absent or present), up to "
@@ -989,6 +1007,11 @@ shifts_passenger = {"name": "7 · Shifts · Passenger", "item": [
               "only and isMe on the caller's own entry. A trip still to come shows who will be absent."),
         examples=["Trip detail (passenger)", "A coming trip with its attendance (other passenger)",
                   "Trip detail of a trip you are not on (refused)"]),
+
+    req("Trip Location", "GET", "/api/v1/passenger/shift/trip/location", "passenger_session",
+        query=[q("shift_id", "{{shift_today_id}}"), q("date", "{{today}}")],
+        desc=("Where the driver is, for a passenger of the trip, as Trip Location in the driver folder. Followers are also sent each point over the websocket /ws/chat (see folder 18 for signing in) as trip.location, with this same data, and trip.ended once the last stop is marked."),
+        examples=["Where the trip is (passenger)", "Where a trip you are not on is (refused)"]),
 
     req("Mark Absent", "PATCH", "/api/v1/passenger/shift/attendance", "passenger_session",
         body={"shiftId": "{{shift_id}}", "date": "{{start_date}}", "status": "absent"},
@@ -1337,9 +1360,12 @@ lifecycle = {"name": "9 · Account Lifecycle & Support", "item": [
               "gender": "female", "password": "Golang@12122"},
         tests=save("lifecycle_passenger_otp", "r.data.tempOTP"),
         desc=("Names are trimmed and their spaces collapsed first, so a name made only of spaces is refused. "
-              "Names never carry < or >, and only Pakistani (+92) numbers can open an account."),
+              "Names never carry < or >, and only Pakistani (+92) numbers can open an account.\n\n"
+              "While a code is out for a number, only the password that began the registration may begin it "
+              "again, for 15 minutes."),
         examples=["Lifecycle passenger · Register", "Register with a name made of spaces (refused)",
-                  "Register with markup in the name (refused)", "Register a number from outside Pakistan (refused)"]),
+                  "Register with markup in the name (refused)", "Register a number from outside Pakistan (refused)",
+                  "Register again with another password while a code is out (refused)"]),
     req("Lifecycle Passenger · Verify OTP", "POST", "/api/v1/otp/verify", "open_token",
         body={"mobile": "+923400000009", "otp": "{{lifecycle_passenger_otp}}", "operation": "ACTIVATE_ROLE_PASSENGER"},
         examples=["Lifecycle passenger · Verify OTP"]),

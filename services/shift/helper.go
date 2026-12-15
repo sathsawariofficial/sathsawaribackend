@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -3902,4 +3903,221 @@ func tellChatStopReached(sessionId string, change tripChange) {
 	}
 
 	tellChatGroups(sessionId, occurrence, change.Reached, body, skip)
+}
+
+// sharingUntil is when a trip under way stops being followed.
+func sharingUntil(occurrence postgress.ShiftOccurrence) (until time.Time, err error) {
+	start, err := time.ParseInLocation(constants.Minute_Datetime_Layout, occurrence.StartsAt, constants.Business_Location)
+	if err != nil {
+		return
+	}
+
+	if until, err = time.ParseInLocation(constants.Minute_Datetime_Layout, occurrence.EndsAt, constants.Business_Location); err != nil {
+		return
+	}
+
+	if occurrence.StartedAt != nil {
+		if late := occurrence.StartedAt.Add(until.Sub(start)); late.After(until) {
+			until = late
+		}
+	}
+
+	return until.Add(time.Duration(constants.Trip_Location_Grace_Minutes) * time.Minute).In(constants.Business_Location), nil
+}
+
+// tripFollowers is who may follow a trip besides its driver: the owner of the service,
+// the owner of the vehicle and every passenger on it, absent for the day or not.
+func tripFollowers(db *gorm.DB, occurrence postgress.ShiftOccurrence) (userIds []string, err error) {
+	err = db.Raw(`
+		SELECT passenger_id FROM shift_attendances WHERE occurrence_id = ?
+		UNION SELECT owner_driver_id FROM pick_drop_services WHERE id = ?
+		UNION SELECT driver_id FROM vehicles WHERE id = ?
+	`, occurrence.ID, occurrence.ServiceID, occurrence.VehicleID).Scan(&userIds).Error
+
+	followers := userIds[:0]
+	for _, userId := range userIds {
+		if userId != occurrence.DriverID && !utils.IsStringEmpty(userId) {
+			followers = append(followers, userId)
+		}
+	}
+
+	return followers, err
+}
+
+// lastTripLocation is where the trip's driver of the moment last was, nil when nothing
+// has come from their phone.
+func lastTripLocation(sessionId string, occurrence postgress.ShiftOccurrence) *TripLocation {
+	value, err := redis.GetRedisValue(database.DatabaseConn.RedisConn, redis.TRIP_LOCATION_KEY+occurrence.ID)
+	if err != nil {
+		return nil
+	}
+
+	var stored storedTripLocation
+	if err = json.Unmarshal([]byte(value), &stored); err != nil {
+		logger.LogError(sessionId, err)
+		return nil
+	}
+
+	if stored.DriverId != occurrence.DriverID {
+		return nil
+	}
+
+	return &stored.Location
+}
+
+// shareTripLocation keeps a point from the driver of the trip under way and sends it to
+// everybody following. A point older than the one already kept is dropped.
+func shareTripLocation(orgCtx *gin.Context, sessionId, driverId string, request TripLocationRequest) (resp TripLocationResponse, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var occurrence postgress.ShiftOccurrence
+	if err = db.Where("driver_id = ?", driverId).
+		Where("status = ?", constants.Occurrence_Status_In_Transit).
+		First(&occurrence).Error; err != nil {
+		if isNotFound(err) {
+			err = utils.Refuse(constants.Location_Not_Shared)
+		}
+		return
+	}
+
+	until, err := sharingUntil(occurrence)
+	if err != nil {
+		return
+	}
+
+	if !time.Now().Before(until) {
+		err = utils.Refuse(constants.Location_Not_Shared)
+		return
+	}
+
+	resp = TripLocationResponse{
+		ShiftId:      occurrence.ShiftID,
+		Date:         occurrence.OccurrenceDate,
+		Status:       occurrence.Status,
+		Sharing:      true,
+		SharingUntil: &until,
+	}
+
+	point := TripLocation{
+		Latitude:   *request.Latitude,
+		Longitude:  *request.Longitude,
+		Accuracy:   request.Accuracy,
+		SpeedKmh:   math.Round(request.Speed*constants.Kmh_Per_Knot*10) / 10,
+		Bearing:    request.Bearing,
+		RecordedAt: time.Unix(request.Timestamp, 0).In(constants.Business_Location),
+	}
+
+	if last := lastTripLocation(sessionId, occurrence); last != nil && point.RecordedAt.Before(last.RecordedAt) {
+		resp.Location = last
+		return
+	}
+
+	encoded, err := json.Marshal(storedTripLocation{DriverId: driverId, Location: point})
+	if err != nil {
+		return
+	}
+
+	if err = redis.SetRedisValueTTL(database.DatabaseConn.RedisConn, redis.TRIP_LOCATION_KEY+occurrence.ID,
+		string(encoded), time.Duration(constants.Trip_Location_TTL_Hours)*time.Hour); err != nil {
+		return
+	}
+
+	resp.Location = &point
+
+	followers, err := tripFollowers(db, occurrence)
+	if err != nil {
+		return
+	}
+
+	utils.PublishChatEvent(sessionId, followers, constants.Chat_Event_Trip_Location, resp)
+
+	return
+}
+
+// tripLocationView is what a follower of one trip sees of where it is.
+func tripLocationView(orgCtx *gin.Context, sessionId, userId, shiftId, date string, asPassenger bool) (resp TripLocationResponse, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	occurrence, found, err := getOccurrence(db, shiftId, date)
+	if err != nil {
+		return
+	}
+
+	if !found {
+		err = utils.Refuse(fmt.Sprintf(constants.Not_An_Occurrence, date))
+		return
+	}
+
+	if asPassenger {
+		var seats int64
+		if err = db.Model(&postgress.ShiftAttendance{}).
+			Where("occurrence_id = ? AND passenger_id = ?", occurrence.ID, userId).
+			Count(&seats).Error; err != nil {
+			return
+		}
+
+		if seats == 0 {
+			err = utils.Refuse(constants.Not_Shift_Passenger)
+			return
+		}
+	} else {
+		allowed, e := mayReadTrip(db, userId, occurrence)
+		if e != nil {
+			err = e
+			return
+		}
+
+		if !allowed {
+			err = utils.Refuse(constants.Operation_Not_Permitted)
+			return
+		}
+	}
+
+	resp = TripLocationResponse{ShiftId: occurrence.ShiftID, Date: occurrence.OccurrenceDate, Status: occurrence.Status}
+
+	if occurrence.Status != constants.Occurrence_Status_In_Transit {
+		return
+	}
+
+	until, err := sharingUntil(occurrence)
+	if err != nil {
+		return
+	}
+
+	if time.Now().Before(until) {
+		resp.Sharing = true
+		resp.SharingUntil = &until
+		resp.Location = lastTripLocation(sessionId, occurrence)
+	}
+
+	return
+}
+
+// endTripLocation forgets where a finished trip's driver was and tells those following
+// it that there is nothing more to follow.
+func endTripLocation(orgCtx *gin.Context, sessionId string, occurrence postgress.ShiftOccurrence) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	if err := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, redis.TRIP_LOCATION_KEY+occurrence.ID); err != nil {
+		logger.LogError(sessionId, err)
+	}
+
+	followers, err := tripFollowers(database.DatabaseConn.Postgres.WithContext(ctx), occurrence)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	utils.PublishChatEvent(sessionId, followers, constants.Chat_Event_Trip_Ended, TripLocationResponse{
+		ShiftId: occurrence.ShiftID,
+		Date:    occurrence.OccurrenceDate,
+		Status:  occurrence.Status,
+	})
 }
