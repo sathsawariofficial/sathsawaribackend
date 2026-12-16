@@ -609,6 +609,12 @@ func bookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSeatR
 		return uuid, fmt.Errorf(constants.Registeration_Failed, "driver")
 	}
 
+	if err := database.OpenRideChat(tx, request.RideId); err != nil {
+		logger.LogError(sessionId, err)
+		tx.Rollback()
+		return uuid, fmt.Errorf(constants.Registeration_Failed, "driver")
+	}
+
 	return uuid, tx.Commit().Error
 }
 

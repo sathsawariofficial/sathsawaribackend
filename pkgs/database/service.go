@@ -2900,3 +2900,15 @@ func ChatPollVotes(db *gorm.DB, pollId string) (votes []postgress.ChatVote, err 
 
 	return
 }
+
+// OpenRideChat makes the chat of a ride when a seat is booked on it, so that it exists
+// for the driver and the rider to write in before either has opened it. Run it inside
+// the booking's transaction. A chat already open is left as it is.
+func OpenRideChat(tx *gorm.DB, rideId string) error {
+	return tx.Exec(`
+		INSERT INTO chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at)
+		SELECT ?, '', r.id, r.start_location || ' → ' || r.end_location, 'Departs ' || r.start_datetime, ?, r.driver_id, now(), now()
+		FROM rides r WHERE r.id = ? AND r.is_active = true
+		ON CONFLICT (ride_id) WHERE ride_id <> '' DO NOTHING`,
+		GenerateUUID(), constants.Chat_Group_Status_Active, rideId).Error
+}

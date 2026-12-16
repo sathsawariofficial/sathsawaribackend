@@ -100,6 +100,12 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (b
 		return bookingId, false, fmt.Errorf(constants.Registeration_Failed, "booking")
 	}
 
+	if err = database.OpenRideChat(tx, request.RideId); err != nil {
+		logger.LogError(sessionId, err)
+		tx.Rollback()
+		return bookingId, false, fmt.Errorf(constants.Registeration_Failed, "booking")
+	}
+
 	return bookingId, false, tx.Commit().Error
 }
 

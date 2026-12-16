@@ -2263,9 +2263,12 @@ chat = {"name": "18 · Chat Groups & Polls", "description": SOCKET_NOTE, "item":
              GROUP_Q + [q("before", "", True), q("after", "", True), q("limit", "50", True)],
              ["chat messages", "chat messages with polls and trip", "chat messages not member refused"],
              "Oldest first, the newest page by default. before=<seq> scrolls back, after=<seq> catches up. polls holds "
-             "the polls of the page. kind is text, poll or system."),
+             "the polls of the page. kind is text, poll or system. lastReadSeq and firstUnreadSeq are the caller's read "
+             "position as it stood before this call (firstUnreadSeq 0 = nothing unread): draw an 'unread messages' line "
+             "above the message with that seq. Opening reads nothing, Mark Read does."),
     chat_post("Mark Read", "/read", "passenger_session", {"groupId": "{{chat_group_id}}", "seq": 1},
-              ["chat mark read"], "Send the seq of the newest message shown."),
+              ["chat mark read"], "Send the seq of the newest message shown, once the person has seen the unread messages. "
+              "It moves lastReadSeq and the line is gone the next time."),
     chat_get("Delete Message", "/message", "owner_session", [q("message_id", "{{chat_message_id}}")],
              ["chat delete message"], "Only its sender, the owner included.", method="DELETE"),
     chat_post("Create Poll", "/poll", "owner_session",
@@ -2332,8 +2335,8 @@ chat["item"] = [_chat[name] if name in _chat else dict(_chat[name.replace(" Agai
 RIDE_GROUP_Q = [q("group_id", "{{ride_chat_group_id}}")]
 
 ride_chat = {"name": "19 · Ride Chat (Carpool)", "description": (
-    "The chat of one carpool ride: its driver and whoever holds a seat on it. It opens once somebody has booked, "
-    "and it ends with the ride. Book a seat in the Passenger folder first, with the number of the signed in "
+    "The chat of one carpool ride: its driver and whoever holds a seat on it. It is made when the first seat is booked "
+    "(so either side can write before the other has opened it), and it ends with the ride. Book a seat in the Passenger folder first, with the number of the signed in "
     "passenger.\n\n"
     "Reading, writing and marking read are the same calls as a group's (folder 18: Messages, Send Message, Mark Read, "
     "Delete Message), with the group id from here, and new messages arrive on the same /ws/chat socket as "
@@ -2353,8 +2356,8 @@ ride_chat = {"name": "19 · Ride Chat (Carpool)", "description": (
         tests=save("ride_chat_group_id", "r.data.group.id")),
     req("My Ride Chats", "GET", CHAT + "/rides", "passenger_session",
         desc=("Every open ride you drive or hold a seat on that somebody has booked, busiest first, each with "
-              "unreadCount and lastMessage. Chats are opened on the way, so a rider finds a chat the driver has not "
-              "opened yet."),
+              "unreadCount and lastMessage. A chat exists from the first booking, so a rider finds messages the driver "
+              "wrote before they ever opened it, as unreadCount, lastReadSeq and firstUnreadSeq."),
         examples=["List ride chats"]),
     req("Open Ride Chat As Sub Account", "GET", CHAT + "/ride", "passenger_session", query=[q("ride_id", "{{ride_id}}")],
         headers={"X-Sub-Account": "{{zainab_id}}"},

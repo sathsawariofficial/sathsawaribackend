@@ -197,6 +197,19 @@ func ListGroups(ctx *gin.Context, sessionId, userId string) (groups []GroupSumma
 	return
 }
 
+// readMarker is how far userId has read a group and the first message of somebody else
+// beyond that, 0 when there is none.
+func readMarker(db *gorm.DB, groupId, userId string, lastRead, firstUnread *int64) error {
+	if err := db.Raw(`SELECT COALESCE((SELECT read_seq FROM chat_reads WHERE group_id = ? AND user_id = ?), 0)`,
+		groupId, userId).Scan(lastRead).Error; err != nil {
+		return err
+	}
+
+	return db.Raw(`SELECT COALESCE(MIN(seq), 0) FROM chat_messages
+		WHERE group_id = ? AND sender_id <> ? AND deleted_at IS NULL AND seq > ?`,
+		groupId, userId, *lastRead).Scan(firstUnread).Error
+}
+
 // describeActivity adds what only somebody in a group sees of it.
 func describeActivity(db *gorm.DB, userId string, summary *GroupSummary) error {
 	if err := db.Raw(`
@@ -204,6 +217,9 @@ func describeActivity(db *gorm.DB, userId string, summary *GroupSummary) error {
 		WHERE group_id = ? AND sender_id <> ? AND deleted_at IS NULL
 			AND seq > COALESCE((SELECT read_seq FROM chat_reads WHERE group_id = ? AND user_id = ?), 0)`,
 		summary.Id, userId, summary.Id, userId).Scan(&summary.UnreadCount).Error; err != nil {
+		return err
+	}
+	if err := readMarker(db, summary.Id, userId, &summary.LastReadSeq, &summary.FirstUnreadSeq); err != nil {
 		return err
 	}
 
@@ -666,6 +682,9 @@ func GetMessages(ctx *gin.Context, sessionId, userId, groupId string, before, af
 	resp = MessagesResponse{Messages: []utils.ChatMessageView{}, Polls: []PollView{}}
 
 	_, err = memberAccess(db, userId, groupId)
+	if err == nil {
+		err = readMarker(db, groupId, userId, &resp.LastReadSeq, &resp.FirstUnreadSeq)
+	}
 	var messages []postgress.ChatMessage
 	if err == nil {
 		messages, resp.HasMore, err = readMessages(db, groupId, before, after, limit)

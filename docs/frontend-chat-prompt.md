@@ -108,7 +108,7 @@ A decision with `applied: false` was not carried out. Show its `reason` and refr
 ### Messages
 | Call | Body or query | Returns in `data` |
 |---|---|---|
-| `GET /chat/messages` | `?group_id=&before=&after=&limit=` | `messages[]` oldest first, `polls[]`, `hasMore` |
+| `GET /chat/messages` | `?group_id=&before=&after=&limit=` | `messages[]` oldest first, `polls[]`, `hasMore`, `lastReadSeq`, `firstUnreadSeq` (as before this call) |
 | `POST /chat/message` | `{groupId, text, clientMessageId}` | the Message |
 | `DELETE /chat/message` | `?message_id=` | |
 | `POST /chat/read` | `{groupId, seq}` | |
@@ -120,6 +120,8 @@ A decision with `applied: false` was not carried out. Show its `reason` and refr
 - More than 30 messages in 10 seconds is refused.
 - Deleting a poll's message also closes that poll.
 - Call `POST /chat/read` with the newest `seq` on screen.
+- **Unread line:** opening a chat reads nothing. `GET /chat/messages` and every group object carry `lastReadSeq` and `firstUnreadSeq` (0 = nothing unread). Draw an "unread messages" line above the message with `seq == firstUnreadSeq` (load the page from `lastReadSeq` back a little if it is not on the first page), scroll to it, then send `POST /chat/read` with the newest seq. The line is gone next time, because `lastReadSeq` has moved.
+- A ride's chat now exists from the first booking, so either side can send before the other has opened it: list it with `GET /chat/rides`, the other side finds the messages unread.
 
 ### Polls
 | Call | Body or query | Returns in `data` | Who |
@@ -282,3 +284,17 @@ Group objects now carry `kind` (`"service"` or `"ride"`), and `rideId` on a ride
 - After a reconnect, `GET /chat/rides` is the truth: anything missing from it has ended.
 
 **Done when:** a driver and two riders chat live on a booked ride, an outsider and a rider who cancelled get refusals, and when the ride ends all three apps drop the chat on their own.
+
+## 11. Update 2026-12-16: send before the other side has opened, and the unread line
+
+**Prompt for the frontend (Compose Multiplatform app):**
+
+> Two chat changes, backend already live; no new endpoints.
+>
+> 1. **Carpool chat now exists from the first booking.** Before, a ride's chat was only created when someone opened it, so the driver or a rider could not write until the other had opened it. Now, as soon as a seat is booked, `GET /chat/rides` lists the chat for the driver and for every rider. Remove any "wait for the other person to open the chat" logic. Load `GET /chat/rides` when the app opens, on `chat.message.new` for a group you do not know yet (refetch the list) and on pull to refresh. Do not hide a ride chat because it has no messages. Shift/Pick & Drop group chats are unchanged: they exist from group creation, so if a send fails there, show the server's error text and report it.
+> 2. **Unread line.** Opening a chat does not mark anything read. Every group object (`/chat/groups`, `/chat/rides`, `/chat/group`, `/chat/ride`) and `GET /chat/messages` now carry `lastReadSeq` and `firstUnreadSeq` (0 = nothing unread; both are the position before this call).
+>    - On opening a chat, call `GET /chat/messages?group_id=`. If `firstUnreadSeq > 0`, insert a divider row "N unread messages" (N = `unreadCount` from the group object) directly above the message whose `seq == firstUnreadSeq`, and scroll to it. If that message is not in the newest page, page back with `before=` until it is.
+>    - Keep the divider on screen while the chat stays open, even after you mark read. Messages arriving live while it is open go below, no new divider.
+>    - Once the person has seen the unread messages (screen open and scrolled to the bottom, or the divider visible), call `POST /chat/read {groupId, seq: <newest seq>}` and set the list badge to 0. The next open has `firstUnreadSeq = 0` and no divider.
+>    - Your own messages are never counted as unread and never get a divider.
+>    - Same behaviour for ride chats and shift/service group chats, they share these calls.

@@ -110,12 +110,16 @@ type GroupSummary struct {
 	Kind   string `json:"kind"`
 	RideId string `json:"rideId,omitempty"`
 	// owner, approved, pending or none
-	MyStatus        string                 `json:"myStatus"`
-	MemberCount     int64                  `json:"memberCount"`
-	PendingRequests int64                  `json:"pendingRequests,omitempty"`
-	UnreadCount     int64                  `json:"unreadCount"`
-	LastMessage     *utils.ChatMessageView `json:"lastMessage,omitempty"`
-	CreatedAt       time.Time              `json:"createdAt"`
+	MyStatus        string `json:"myStatus"`
+	MemberCount     int64  `json:"memberCount"`
+	PendingRequests int64  `json:"pendingRequests,omitempty"`
+	UnreadCount     int64  `json:"unreadCount"`
+	// how far the caller has read, and the first message of somebody else after that
+	// (0 if none): the app draws its "unread messages" line above it
+	LastReadSeq    int64                  `json:"lastReadSeq"`
+	FirstUnreadSeq int64                  `json:"firstUnreadSeq"`
+	LastMessage    *utils.ChatMessageView `json:"lastMessage,omitempty"`
+	CreatedAt      time.Time              `json:"createdAt"`
 }
 
 type MemberItem struct {
@@ -204,6 +208,10 @@ type MessagesResponse struct {
 	// the polls the messages of this page carry, as they stand now
 	Polls   []PollView `json:"polls"`
 	HasMore bool       `json:"hasMore"`
+	// as they stood before this call; opening a chat reads nothing by itself, the app
+	// sends /chat/read once the person has seen the messages
+	LastReadSeq    int64 `json:"lastReadSeq"`
+	FirstUnreadSeq int64 `json:"firstUnreadSeq"`
 }
 
 type TemplateItem struct {
