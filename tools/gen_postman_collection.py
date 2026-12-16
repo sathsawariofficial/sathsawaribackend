@@ -77,6 +77,17 @@ except Exception:
     pass
 
 
+# the chat of a carpool ride, from tools/ride_chat_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "ride_chat_responses.json")) as _f:
+        _ride_chat = json.load(_f)["results"]
+    for _r in _ride_chat:
+        _r["request"] = _r.pop("body", None)
+    RECORDED.update({r["label"]: r for r in _ride_chat})
+except Exception:
+    pass
+
+
 def example(label):
     """Build a postman saved-response block out of one recorded call."""
     rec = RECORDED.get(label)
@@ -2256,7 +2267,7 @@ chat = {"name": "18 · Chat Groups & Polls", "description": SOCKET_NOTE, "item":
     chat_post("Mark Read", "/read", "passenger_session", {"groupId": "{{chat_group_id}}", "seq": 1},
               ["chat mark read"], "Send the seq of the newest message shown."),
     chat_get("Delete Message", "/message", "owner_session", [q("message_id", "{{chat_message_id}}")],
-             ["chat delete message"], "Its sender, or the owner.", method="DELETE"),
+             ["chat delete message"], "Only its sender, the owner included.", method="DELETE"),
     chat_post("Create Poll", "/poll", "owner_session",
               {"groupId": "{{chat_group_id}}", "question": "Where will you board?", "vehicleId": "{{vehicle_id}}",
                "driverId": "", "closesAt": "", "saveAsTemplate": "Morning stops",
@@ -2317,6 +2328,49 @@ chat["item"] = [_chat[name] if name in _chat else dict(_chat[name.replace(" Agai
     "Create Poll From Template", "Close Poll", "Create Shift From Poll", "Unlink Shift", "Link Shift To Group",
     "Delete Template", "Remove Member", "Leave Group", "Delete Group"]]
 
+# ------------------------------------------------------ 19 ride chat ----
+RIDE_GROUP_Q = [q("group_id", "{{ride_chat_group_id}}")]
+
+ride_chat = {"name": "19 · Ride Chat (Carpool)", "description": (
+    "The chat of one carpool ride: its driver and whoever holds a seat on it. It opens once somebody has booked, "
+    "and it ends with the ride. Book a seat in the Passenger folder first, with the number of the signed in "
+    "passenger.\n\n"
+    "Reading, writing and marking read are the same calls as a group's (folder 18: Messages, Send Message, Mark Read, "
+    "Delete Message), with the group id from here, and new messages arrive on the same /ws/chat socket as "
+    "chat.message.new. What a ride chat does not have: polls, templates, joining, leaving, adding people, renaming. "
+    "Everybody, the driver too, can only delete their own messages.\n\n"
+    "Ending: when the ride's end time passes (the worker closes it) or the driver cancels it, the whole conversation "
+    "moves to the del_chat_groups, del_chat_messages and del_chat_reads tables, nothing of it can be read through the "
+    "api any more, and everybody who was in it is sent {\"type\":\"chat.group.ended\",\"data\":{\"groupId\":..,"
+    "\"rideId\":..}} on the socket: drop it from the list. A rider who cancels their seat loses the chat at once. "
+    "Shift chats are different, they are long term and are never archived."), "item": [
+    req("Open Ride Chat", "GET", CHAT + "/ride", "owner_session", query=[q("ride_id", "{{ride_id}}")],
+        desc=("Opens the chat of a ride, making it if this is the first time, for its driver or a rider holding a seat. "
+              "kind is ride, name is the route, members lists the driver first, and numbers are shown to the driver "
+              "only. Refused for anybody else, for a ride nobody has booked, and for a ride that is over."),
+        examples=["Open the chat of a ride (driver)", "Open the chat of a ride (rider)",
+                  "Ride chat before any booking (refused)", "Open the chat of a ride (outsider, refused)"],
+        tests=save("ride_chat_group_id", "r.data.group.id")),
+    req("My Ride Chats", "GET", CHAT + "/rides", "passenger_session",
+        desc=("Every open ride you drive or hold a seat on that somebody has booked, busiest first, each with "
+              "unreadCount and lastMessage. Chats are opened on the way, so a rider finds a chat the driver has not "
+              "opened yet."),
+        examples=["List ride chats"]),
+    req("Open Ride Chat As Sub Account", "GET", CHAT + "/ride", "passenger_session", query=[q("ride_id", "{{ride_id}}")],
+        headers={"X-Sub-Account": "{{zainab_id}}"},
+        desc=("A parent acting as a child reads the chats of rides the parent's number booked under the child's name. "
+              "Book the seat with the child's exact name; a child with no seat under its name is refused."),
+        examples=["Open the chat of a ride (sub account)"]),
+    chat_post("Send Message To Ride Chat", "/message", "passenger_session",
+              {"groupId": "{{ride_chat_group_id}}", "text": "Good morning, where do we meet?", "clientMessageId": "ride-1"},
+              ["Send a message to a ride chat"], "Same as Send Message in folder 18."),
+    chat_get("Read Ride Chat", "/messages", "owner_session", RIDE_GROUP_Q, ["Read a ride chat"],
+             "Same as Messages in folder 18. ?after=<last seq> catches up."),
+    chat_get("Delete Own Message", "/message", "passenger_session", [q("message_id", "{{chat_message_id}}")],
+             ["Rider deletes their own message", "Driver deletes a rider's message (refused)"],
+             "Everybody, the driver too, can only delete their own messages in a ride chat.", method="DELETE"),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -2353,7 +2407,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

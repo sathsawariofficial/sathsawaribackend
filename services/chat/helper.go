@@ -95,8 +95,9 @@ func standingOf(access groupAccess, userId string) string {
 func accessTo(db *gorm.DB, userId, groupId string) (access groupAccess, err error) {
 	err = groupQuery(db, userId).Where("g.id = ?", groupId).Take(&access).Error
 	if err != nil {
+		// the chat of a ride belongs to no service, so the query above never finds it
 		if isNotFound(err) {
-			err = utils.Refuse(constants.Chat_Group_Not_Found)
+			return rideAccess(db, userId, groupId)
 		}
 		return
 	}
@@ -142,7 +143,10 @@ func ownerAccess(db *gorm.DB, userId, groupId string) (access groupAccess, err e
 		return
 	}
 
-	if access.Standing != constants.Chat_Standing_Owner {
+	// the driver of a ride is its owner for deleting what others wrote, nothing else
+	if !utils.IsStringEmpty(access.RideID) {
+		err = utils.Refuse(constants.Chat_Ride_Group)
+	} else if access.Standing != constants.Chat_Standing_Owner {
 		err = utils.Refuse(constants.Chat_Owner_Only)
 	}
 
@@ -544,6 +548,178 @@ func templateOf(db *gorm.DB, groupId, templateId string) (template postgress.Cha
 	err = db.Where("id = ? AND group_id = ?", templateId, groupId).Take(&template).Error
 	if isNotFound(err) {
 		err = utils.Refuse(constants.Chat_Template_Not_Found)
+	}
+
+	return
+}
+
+////////////////////////////// RIDE CHATS //////////////////////////////
+
+// rideStanding is what somebody is to a ride: owner for its driver, approved for whoever
+// holds a seat, found by the number the seat was booked with, none for anybody else.
+func rideStanding(db *gorm.DB, userId string, ride postgress.Ride) (standing string, err error) {
+	if ride.DriverID == userId {
+		return constants.Chat_Standing_Owner, nil
+	}
+
+	var seats int64
+	err = db.Table("ride_bookings").
+		Joins("JOIN users ON users.mobile = ride_bookings.mobile_number AND users.status = ?", constants.Status_Active).
+		Where("ride_bookings.ride_id = ? AND users.id = ?", ride.ID, userId).
+		Count(&seats).Error
+	if err != nil {
+		return constants.Chat_Standing_None, err
+	}
+
+	// a sub account has no number: it holds the seats its parent booked in its name
+	if seats == 0 {
+		err = db.Raw(`
+			SELECT COUNT(*) FROM ride_bookings b
+			JOIN users parent ON parent.mobile = b.mobile_number AND parent.status = 'active'
+			JOIN users child ON child.parent_id = parent.id AND child.status = 'active'
+			WHERE b.ride_id = ? AND child.id = ? AND `+database.RideSeatIsChilds, ride.ID, userId).Scan(&seats).Error
+	}
+	if err != nil || seats == 0 {
+		return constants.Chat_Standing_None, err
+	}
+
+	return constants.Chat_Member_Approved, nil
+}
+
+// rideChatName is what a ride's chat is called, worked out when it is read so that an
+// edited ride is not left under its old route.
+func rideChatName(ride postgress.Ride) (name, description string) {
+	return ride.StartLocation + " → " + ride.EndLocation, "Departs " + ride.StartDatetime
+}
+
+// rideAccess reads the chat of a ride as this user sees it. It exists for the ride's
+// driver and the people holding a seat on it, for as long as the ride is open: anybody
+// else, and anything once the ride is over, is a group that does not exist.
+func rideAccess(db *gorm.DB, userId, groupId string) (access groupAccess, err error) {
+	missing := utils.Refuse(constants.Chat_Group_Not_Found)
+
+	var group postgress.ChatGroup
+	if err = db.Where("id = ? AND ride_id <> '' AND status = ?", groupId, constants.Chat_Group_Status_Active).Take(&group).Error; err != nil {
+		if isNotFound(err) {
+			err = missing
+		}
+		return
+	}
+
+	var ride postgress.Ride
+	if err = db.Where("id = ? AND is_active = ?", group.RideID, true).Take(&ride).Error; err != nil {
+		if isNotFound(err) {
+			err = missing
+		}
+		return
+	}
+
+	standing, err := rideStanding(db, userId, ride)
+	if err != nil {
+		return
+	}
+	if standing == constants.Chat_Standing_None {
+		return access, missing
+	}
+
+	audience, err := database.ChatAudience(db, group.ID)
+	if err != nil {
+		return
+	}
+
+	name, description := rideChatName(ride)
+
+	return groupAccess{
+		GroupID:     group.ID,
+		GroupName:   name,
+		Description: description,
+		OwnerID:     ride.DriverID,
+		RideID:      ride.ID,
+		// summaryOf counts the owner on top of the members
+		MemberCount: int64(max(len(audience)-1, 0)),
+		CreatedAt:   group.CreatedAt,
+		MyStatus:    standing,
+		Standing:    standing,
+	}, nil
+}
+
+// ensureRideChat opens the chat of a ride the caller drives or has a seat on, if it is
+// not open yet, and gives its group id. It waits for somebody to have booked, a ride
+// nobody is on has nobody to talk to. The ride's row is held while the group is made,
+// so a ride closing at the same moment either archives the new chat or is seen as over.
+func ensureRideChat(db *gorm.DB, userId, rideId string) (groupId string, err error) {
+	missing := utils.Refuse(constants.Chat_Ride_Not_Found)
+
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var ride postgress.Ride
+		if e := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("id = ? AND is_active = ?", rideId, true).Take(&ride).Error; e != nil {
+			if isNotFound(e) {
+				return missing
+			}
+			return e
+		}
+
+		standing, e := rideStanding(tx, userId, ride)
+		if e != nil {
+			return e
+		}
+		if standing == constants.Chat_Standing_None {
+			return missing
+		}
+
+		var seats int64
+		if e = tx.Table("ride_bookings").Where("ride_id = ?", ride.ID).Count(&seats).Error; e != nil {
+			return e
+		}
+		if seats == 0 {
+			return missing
+		}
+
+		name, description := rideChatName(ride)
+		if e = tx.Exec(`
+			INSERT INTO chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at)
+			VALUES (?, '', ?, ?, ?, ?, ?, now(), now())
+			ON CONFLICT (ride_id) WHERE ride_id <> '' DO NOTHING`,
+			database.GenerateUUID(), ride.ID, name, description, constants.Chat_Group_Status_Active, ride.DriverID).Error; e != nil {
+			return e
+		}
+
+		return tx.Model(&postgress.ChatGroup{}).Where("ride_id = ?", ride.ID).Pluck("id", &groupId).Error
+	})
+
+	return
+}
+
+// listRideMembers is the driver and the people on a ride. Only the driver sees numbers.
+func listRideMembers(db *gorm.DB, access groupAccess, withNumbers bool) (members []MemberItem, err error) {
+	audience, err := database.ChatAudience(db, access.GroupID)
+	if err != nil {
+		return
+	}
+
+	ids := utils.ChatSocketUserIds(audience)
+	var rows []struct {
+		ID     string
+		Name   string
+		Mobile string
+	}
+	if err = db.Table("users").Select("id, name, COALESCE(mobile, '') AS mobile").Where("id IN ?", ids).Order("name").Scan(&rows).Error; err != nil {
+		return
+	}
+
+	for _, row := range rows {
+		item := MemberItem{UserId: row.ID, Name: row.Name, Role: constants.Role_Passenger, Owner: row.ID == access.OwnerID}
+		if item.Owner {
+			item.Role = constants.Role_Driver
+			// the driver comes first
+			members = append([]MemberItem{item}, members...)
+			continue
+		}
+		if withNumbers {
+			item.Mobile = row.Mobile
+		}
+		members = append(members, item)
 	}
 
 	return

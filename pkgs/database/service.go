@@ -8,6 +8,7 @@ import (
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
+	"rideshare/pkgs/database/redis"
 	"rideshare/pkgs/logger"
 	"sort"
 	"strconv"
@@ -604,6 +605,17 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.UserAccount, updateById 
 		return
 	}
 
+	rideIds := make([]string, 0, len(rides))
+	for _, ride := range rides {
+		rideIds = append(rideIds, ride.ID)
+	}
+
+	endedChats, err := ArchiveRideChats(tx, rideIds, constants.Chat_Archive_Cancelled)
+	if err != nil {
+		tx.Rollback()
+		return false, errors.New(constants.General_Error)
+	}
+
 	for _, ride := range rides {
 		delRide := postgress.DELRide{
 			ID:                   ride.ID,
@@ -686,6 +698,8 @@ func DeleteDriver(orgCtx *gin.Context, driver postgress.UserAccount, updateById 
 	if err = tx.Commit().Error; err != nil {
 		return false, err
 	}
+
+	PublishRideChatsEnded("", endedChats)
 
 	return accountRemoved, nil
 }
@@ -2703,6 +2717,11 @@ func ChatMemberStandsCondition() string {
 	return chatMemberStands
 }
 
+// RideSeatIsChilds is the rule for a booking (aliased b) being a sub account's (aliased
+// child): bookings only carry the phone number, which is the parent's, so a booking made
+// under the child's name is the child's. Names are compared without case or extra spaces.
+const RideSeatIsChilds = `lower(btrim(regexp_replace(b.name, '\s+', ' ', 'g'))) = lower(btrim(regexp_replace(child.name, '\s+', ' ', 'g')))`
+
 // ChatAudience is everybody who reads a group right now: the owner of its service and
 // every member whose place still stands.
 func ChatAudience(db *gorm.DB, groupId string) (recipients []postgress.ChatRecipient, err error) {
@@ -2716,7 +2735,112 @@ func ChatAudience(db *gorm.DB, groupId string) (recipients []postgress.ChatRecip
 		FROM chat_group_members m
 		JOIN chat_groups g ON g.id = m.group_id
 		JOIN users ON users.id = m.user_id
-		WHERE g.id = ? AND `+chatMemberStands, groupId, groupId).Scan(&recipients).Error
+		WHERE g.id = ? AND `+chatMemberStands+`
+		UNION
+		SELECT g.created_by, 'driver', ''
+		FROM chat_groups g
+		WHERE g.id = ? AND g.ride_id <> ''
+		AND EXISTS (SELECT 1 FROM users d WHERE d.id = g.created_by AND d.status = 'active')
+		UNION
+		SELECT riders.id, 'passenger', COALESCE(riders.parent_id, '')
+		FROM chat_groups g
+		JOIN ride_bookings b ON b.ride_id = g.ride_id
+		JOIN users riders ON riders.mobile = b.mobile_number AND riders.status = 'active'
+		WHERE g.id = ?
+		UNION
+		SELECT child.id, 'passenger', child.parent_id
+		FROM chat_groups g
+		JOIN ride_bookings b ON b.ride_id = g.ride_id
+		JOIN users parent ON parent.mobile = b.mobile_number AND parent.status = 'active'
+		JOIN users child ON child.parent_id = parent.id AND child.status = 'active'
+		WHERE g.id = ? AND `+RideSeatIsChilds, groupId, groupId, groupId, groupId, groupId).Scan(&recipients).Error
+
+	return
+}
+
+// EndedRideChat is a ride's chat that has just been archived, with who was reading it.
+type EndedRideChat struct {
+	GroupID  string
+	RideID   string
+	Audience []postgress.ChatRecipient
+}
+
+// PublishRideChatsEnded tells whoever was reading the chats of rides that have just
+// been archived, so their apps drop them. Call it after the transaction committed. A
+// failure is logged and no more: an app that missed it finds the chat gone the next
+// time it looks.
+func PublishRideChatsEnded(sessionId string, ended []EndedRideChat) {
+	for _, chat := range ended {
+		ids := make([]string, 0, len(chat.Audience))
+		for _, recipient := range chat.Audience {
+			ids = append(ids, recipient.UserID)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+
+		frame, err := json.Marshal(map[string]any{
+			"type": constants.Chat_Event_Group_Ended,
+			"data": map[string]string{constants.NOTIFICATION_KEY_GROUP_ID: chat.GroupID, "rideId": chat.RideID},
+		})
+		if err != nil {
+			logger.LogError(sessionId, err)
+			continue
+		}
+
+		if err = redis.PublishMessage(DatabaseConn.RedisConn, redis.CHAT_CHANNEL, redis.ChatEvent{UserIds: ids, Frame: frame}); err != nil {
+			logger.LogError(sessionId, "failed to publish a chat event error: "+err.Error())
+		}
+	}
+}
+
+// ArchiveRideChats moves the chats of these rides out of the live tables, inside the
+// caller's transaction: the group, its messages and its read marks are copied to the
+// del_chat_* tables and then deleted. It is for rides that are over or cancelled, so a
+// ride's conversation does not outlive the trip. Rides with no chat are skipped. The
+// audience is read before anything goes, for telling open apps once the caller commits.
+func ArchiveRideChats(tx *gorm.DB, rideIds []string, reason string) (ended []EndedRideChat, err error) {
+	if len(rideIds) == 0 {
+		return
+	}
+
+	var groups []postgress.ChatGroup
+	if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("ride_id IN ?", rideIds).Find(&groups).Error; err != nil || len(groups) == 0 {
+		return
+	}
+
+	groupIds := make([]string, 0, len(groups))
+	for _, group := range groups {
+		audience, e := ChatAudience(tx, group.ID)
+		if e != nil {
+			return nil, e
+		}
+		ended = append(ended, EndedRideChat{GroupID: group.ID, RideID: group.RideID, Audience: audience})
+		groupIds = append(groupIds, group.ID)
+	}
+
+	statements := []string{
+		`INSERT INTO del_chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at, archive_reason, archived_at)
+			SELECT id, service_id, ride_id, name, description, status, created_by, created_at, updated_at, ?, now()
+			FROM chat_groups WHERE id IN ? ON CONFLICT (id) DO NOTHING`,
+		`INSERT INTO del_chat_messages (id, seq, group_id, sender_id, kind, body, poll_id, data, client_message_id, deleted_by, deleted_at, created_at)
+			SELECT id, seq, group_id, sender_id, kind, body, poll_id, data, client_message_id, deleted_by, deleted_at, created_at
+			FROM chat_messages WHERE group_id IN ? ON CONFLICT (id) DO NOTHING`,
+		`INSERT INTO del_chat_reads (group_id, user_id, read_seq, updated_at)
+			SELECT group_id, user_id, read_seq, updated_at FROM chat_reads WHERE group_id IN ?
+			ON CONFLICT (group_id, user_id) DO NOTHING`,
+		`DELETE FROM chat_reads WHERE group_id IN ?`,
+		`DELETE FROM chat_messages WHERE group_id IN ?`,
+		`DELETE FROM chat_groups WHERE id IN ?`,
+	}
+	arguments := [][]any{{reason, groupIds}, {groupIds}, {groupIds}, {groupIds}, {groupIds}, {groupIds}}
+
+	for index, statement := range statements {
+		if err = tx.Exec(statement, arguments[index]...).Error; err != nil {
+			return nil, err
+		}
+	}
 
 	return
 }

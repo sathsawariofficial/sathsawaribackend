@@ -1458,14 +1458,58 @@ type ShiftRequestDetails struct {
 // people. The owner is in every group of their service without a member row. A group
 // is never removed from the table, deleting it only marks it.
 type ChatGroup struct {
+	ID          string `json:"id" gorm:"primary_key"`
+	ServiceID   string `json:"service_id" gorm:"index;not null"`
+	Name        string `json:"name" gorm:"not null"`
+	Description string `json:"description"`
+	Status      string `json:"status" gorm:"not null"`
+	CreatedBy   string `json:"created_by" gorm:"not null"`
+	// set on the chat of one carpool ride, which has no service and no member rows:
+	// its driver and whoever holds a seat on the ride are in it. It lasts as long as the
+	// ride does, then moves to the del_chat_* tables.
+	RideID    string    `json:"ride_id" gorm:"not null;default:''"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DELChatGroup, DELChatMessage and DELChatRead are what a ride's chat becomes when the
+// ride ends or is cancelled: the same rows, kept out of the live tables. Nothing reads
+// them back, they are there for support and disputes.
+type DELChatGroup struct {
 	ID          string    `json:"id" gorm:"primary_key"`
-	ServiceID   string    `json:"service_id" gorm:"index;not null"`
-	Name        string    `json:"name" gorm:"not null"`
+	ServiceID   string    `json:"service_id"`
+	RideID      string    `json:"ride_id" gorm:"index"`
+	Name        string    `json:"name"`
 	Description string    `json:"description"`
-	Status      string    `json:"status" gorm:"not null"`
-	CreatedBy   string    `json:"created_by" gorm:"not null"`
+	Status      string    `json:"status"`
+	CreatedBy   string    `json:"created_by"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// ended when the ride ran its course, cancelled when it was deleted
+	ArchiveReason string    `json:"archive_reason"`
+	ArchivedAt    time.Time `json:"archived_at"`
+}
+
+type DELChatMessage struct {
+	ID              string     `json:"id" gorm:"primary_key"`
+	Seq             int64      `json:"seq"`
+	GroupID         string     `json:"group_id" gorm:"index"`
+	SenderID        string     `json:"sender_id"`
+	Kind            string     `json:"kind"`
+	Body            string     `json:"body"`
+	PollID          string     `json:"poll_id"`
+	Data            string     `json:"data"`
+	ClientMessageID string     `json:"client_message_id"`
+	DeletedBy       string     `json:"deleted_by"`
+	DeletedAt       *time.Time `json:"deleted_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type DELChatRead struct {
+	GroupID   string    `json:"group_id" gorm:"primaryKey"`
+	UserID    string    `json:"user_id" gorm:"primaryKey"`
+	ReadSeq   int64     `json:"read_seq"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ChatGroupMember is one passenger or driver of the service in a group, or asking to

@@ -9,6 +9,7 @@ import (
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -232,9 +233,13 @@ func GetGroup(ctx *gin.Context, sessionId, userId, groupId string) (resp GroupDe
 
 		if access.Standing == constants.Chat_Standing_Owner || access.Standing == constants.Chat_Member_Approved {
 			if err = describeActivity(db, userId, &resp.Group); err == nil {
-				resp.Members, err = listMembers(db, access, access.Standing == constants.Chat_Standing_Owner)
+				if utils.IsStringEmpty(access.RideID) {
+					resp.Members, err = listMembers(db, access, access.Standing == constants.Chat_Standing_Owner)
+				} else {
+					resp.Members, err = listRideMembers(db, access, access.Standing == constants.Chat_Standing_Owner)
+				}
 			}
-			if err == nil {
+			if err == nil && utils.IsStringEmpty(access.RideID) {
 				resp.Shifts, err = linkedShifts(db, groupId)
 			}
 		}
@@ -244,6 +249,90 @@ func GetGroup(ctx *gin.Context, sessionId, userId, groupId string) (resp GroupDe
 	}
 
 	return
+}
+
+////////////////////////////// RIDE CHATS //////////////////////////////
+
+// ListRideChats is the chat of every open ride the caller drives or holds a seat on,
+// opened on the way if it was not yet. Chats are not made when a seat is booked, so
+// this and GetRideChat are where they come to exist.
+func ListRideChats(ctx *gin.Context, sessionId, userId string) (chats []GroupSummary, err error) {
+	db, cancel := withDB(ctx)
+	defer cancel()
+
+	chats = []GroupSummary{}
+
+	var rideIds []string
+	err = db.Raw(`
+		SELECT r.id FROM rides r
+		WHERE r.is_active = true
+			AND EXISTS (SELECT 1 FROM ride_bookings b WHERE b.ride_id = r.id)
+			AND (r.driver_id = ?
+				OR EXISTS (SELECT 1 FROM ride_bookings b JOIN users u ON u.mobile = b.mobile_number AND u.status = 'active'
+					WHERE b.ride_id = r.id AND u.id = ?)
+				OR EXISTS (SELECT 1 FROM ride_bookings b
+					JOIN users parent ON parent.mobile = b.mobile_number AND parent.status = 'active'
+					JOIN users child ON child.parent_id = parent.id AND child.status = 'active'
+					WHERE b.ride_id = r.id AND child.id = ? AND `+database.RideSeatIsChilds+`))
+		ORDER BY r.start_datetime, r.id
+		LIMIT ?`, userId, userId, userId, constants.Chat_Ride_Chats_Max).Pluck("id", &rideIds).Error
+
+	for index := 0; err == nil && index < len(rideIds); index++ {
+		var groupId string
+		if groupId, err = ensureRideChat(db, userId, rideIds[index]); err != nil {
+			// the ride closed or the seat was cancelled since it was listed
+			if errors.As(err, new(constants.Refusal)) {
+				err = nil
+			}
+			continue
+		}
+
+		var access groupAccess
+		if access, err = rideAccess(db, userId, groupId); err != nil {
+			if errors.As(err, new(constants.Refusal)) {
+				err = nil
+			}
+			continue
+		}
+
+		summary := summaryOf(access)
+		if err = describeActivity(db, userId, &summary); err == nil {
+			chats = append(chats, summary)
+		}
+	}
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the ride chats"))
+		return
+	}
+
+	// the busiest first, a chat nobody has written in after the ones somebody has
+	sort.SliceStable(chats, func(a, b int) bool {
+		return chatActivity(chats[a]).After(chatActivity(chats[b]))
+	})
+
+	return
+}
+
+func chatActivity(summary GroupSummary) time.Time {
+	if summary.LastMessage != nil {
+		return summary.LastMessage.CreatedAt
+	}
+
+	return time.Time{}
+}
+
+// GetRideChat is the chat of one ride, opened if it was not yet, with who is in it.
+func GetRideChat(ctx *gin.Context, sessionId, userId, rideId string) (resp GroupDetailResponse, err error) {
+	db, cancel := withDB(ctx)
+	defer cancel()
+
+	groupId, err := ensureRideChat(db, userId, rideId)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the ride chat"))
+		return
+	}
+
+	return GetGroup(ctx, sessionId, userId, groupId)
 }
 
 ////////////////////////////// JOINING AND MEMBERS //////////////////////////////
@@ -691,14 +780,14 @@ func DeleteMessage(ctx *gin.Context, sessionId, userId, messageId string) (err e
 	defer cancel()
 
 	var message postgress.ChatMessage
-	var access groupAccess
 
 	if err = db.Where("id = ? AND deleted_at IS NULL", messageId).Take(&message).Error; err != nil {
 		if isNotFound(err) {
 			err = utils.Refuse(constants.Chat_Message_Not_Found)
 		}
-	} else if access, err = memberAccess(db, userId, message.GroupID); err == nil {
-		if message.SenderID != userId && access.Standing != constants.Chat_Standing_Owner {
+	} else if _, err = memberAccess(db, userId, message.GroupID); err == nil {
+		// everybody, a service's owner and a ride's driver too, can only take back their own words
+		if message.SenderID != userId {
 			err = utils.Refuse(constants.Operation_Not_Permitted)
 		}
 	}

@@ -105,6 +105,10 @@ type GroupSummary struct {
 	ServiceId   string `json:"serviceId"`
 	ServiceName string `json:"serviceName"`
 	OwnerId     string `json:"ownerId"`
+	// service for the groups of a Pick & Drop service, ride for the chat of one carpool
+	// ride, which has no service and whose owner is the ride's driver
+	Kind   string `json:"kind"`
+	RideId string `json:"rideId,omitempty"`
 	// owner, approved, pending or none
 	MyStatus        string                 `json:"myStatus"`
 	MemberCount     int64                  `json:"memberCount"`
@@ -221,6 +225,8 @@ type groupAccess struct {
 	ServiceName string
 	OwnerID     string
 	MemberCount int64
+	// set on the chat of a carpool ride
+	RideID string
 	// the caller's open member row, empty when they have none
 	MyStatus        string
 	PendingRequests int64

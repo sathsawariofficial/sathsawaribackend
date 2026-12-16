@@ -121,6 +121,9 @@ func NewPortgress() (db *gorm.DB, err error) {
 
 		&DELVehicle{},
 		&DELRide{},
+		&DELChatGroup{},
+		&DELChatMessage{},
+		&DELChatRead{},
 		&DELUser{},
 		&DELPassengerAvailability{},
 		&DELPassengerAvailabilityLocation{},
@@ -415,6 +418,7 @@ func createPickDropConstraints(db *gorm.DB) error {
 		`ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS seq BIGSERIAL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_seq ON chat_messages (seq)`,
 		`CREATE INDEX IF NOT EXISTS idx_chat_messages_group_seq ON chat_messages (group_id, seq)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_groups_ride ON chat_groups (ride_id) WHERE ride_id <> ''`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_route_points ON pick_drop_advertisements USING gin (route_points)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_start_loc ON pick_drop_advertisements USING gin (start_location gin_trgm_ops)`,
 		`CREATE INDEX IF NOT EXISTS idx_pick_drop_ads_end_loc ON pick_drop_advertisements USING gin (end_location gin_trgm_ops)`,

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func closeActiveRides() {
@@ -55,11 +56,18 @@ func closeActiveRides() {
 		if !endTime.After(now) {
 			logger.LogDebug2("closing ride", sessionId, ride.ID)
 
-			if err := database.DatabaseConn.Postgres.
-				Model(&postgress.Ride{}).
-				Where("id = ?", ride.ID).
-				Update("is_active", false).Error; err != nil {
+			// the ride and its chat close together: the conversation moves to the archive
+			var endedChats []database.EndedRideChat
+			if err := database.DatabaseConn.Postgres.Transaction(func(tx *gorm.DB) (e error) {
+				if e = tx.Model(&postgress.Ride{}).Where("id = ?", ride.ID).Update("is_active", false).Error; e != nil {
+					return
+				}
+				endedChats, e = database.ArchiveRideChats(tx, []string{ride.ID}, constants.Chat_Archive_Ended)
+				return
+			}); err != nil {
 				logger.LogError(sessionId, err)
+			} else {
+				database.PublishRideChatsEnded(sessionId, endedChats)
 			}
 
 			err = redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.GenerateShortCode((ride.ID)))

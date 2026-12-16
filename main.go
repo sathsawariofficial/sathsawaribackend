@@ -353,6 +353,12 @@ func main() {
 			{
 				chatProtected.GET("/groups", chat.ListGroupsHandler)
 				chatProtected.GET("/group", chat.GetGroupHandler)
+
+				// the chat of a carpool ride: its driver and whoever booked a seat. Messages,
+				// reads and the socket are the ones below. It ends with the ride.
+				chatProtected.GET("/rides", chat.ListRideChatsHandler)
+				chatProtected.GET("/ride", chat.GetRideChatHandler)
+
 				chatProtected.POST("/group", chat.CreateGroupHandler)
 				chatProtected.PATCH("/group", chat.UpdateGroupHandler)
 				chatProtected.DELETE("/group", chat.DeleteGroupHandler)

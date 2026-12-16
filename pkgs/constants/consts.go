@@ -1152,6 +1152,7 @@ const (
 	Chat_Event_Message_Deleted = "chat.message.deleted"
 	Chat_Event_Poll_Updated    = "chat.poll.updated"
 	Chat_Event_Group_Updated   = "chat.group.updated"
+	Chat_Event_Group_Ended     = "chat.group.ended"
 	Chat_Event_Call_Prefix     = "call."
 
 	Chat_Name_Max_Len        = 100
@@ -1162,6 +1163,7 @@ const (
 	Chat_Poll_Options_Min    = 2
 	Chat_Members_Per_Call    = 200
 	Chat_Groups_Per_Service  = 50
+	Chat_Ride_Chats_Max      = 100
 	Chat_Templates_Per_Group = 30
 	Chat_Messages_Page_Size  = 50
 	Chat_Messages_Page_Max   = 100
@@ -1192,7 +1194,15 @@ const (
 	Chat_Poll_No_Driver       = "choose a driver, the poll has none"
 	Chat_Template_Not_Found   = "template not found"
 	Chat_Limit_Reached        = "no more than %d %s can be kept"
-	Chat_Shift_Not_Linked     = "that shift is not linked to this group"
+	Chat_Ride_Group           = "this is the chat of a ride, it cannot be changed this way"
+	Chat_Ride_Not_Found       = "ride chat not found, it opens once somebody has booked a seat and closes when the ride is over"
+
+	Chat_Kind_Service = "service"
+	Chat_Kind_Ride    = "ride"
+
+	Chat_Archive_Ended     = "ended"
+	Chat_Archive_Cancelled = "cancelled"
+	Chat_Shift_Not_Linked  = "that shift is not linked to this group"
 
 	Chat_System_Shift_Created = "Shift %s was created from the poll \"%s\""
 	Chat_System_Trip_Started  = "%s started the trip of %s. First pickup: %s at %s"

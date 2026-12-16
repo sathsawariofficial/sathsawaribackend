@@ -264,6 +264,18 @@ func updateVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request 
 			return fmt.Errorf(constants.Update_Failed, "vehicle")
 		}
 
+		rideIds := make([]string, 0, len(rides))
+		for _, ride := range rides {
+			rideIds = append(rideIds, ride.ID)
+		}
+
+		endedChats, err := database.ArchiveRideChats(tx, rideIds, constants.Chat_Archive_Cancelled)
+		if err != nil {
+			tx.Rollback()
+			logger.LogError(sessionId, err)
+			return errors.New(constants.General_Error)
+		}
+
 		for _, ride := range rides {
 			delRide := postgress.DELRide{
 				ID:                   ride.ID,
@@ -323,6 +335,8 @@ func updateVehicleInfo(orgCtx *gin.Context, sessionId, driverId string, request 
 			logger.LogError(sessionId, err)
 			return errors.New(constants.Unknown_Error)
 		}
+
+		database.PublishRideChatsEnded(sessionId, endedChats)
 
 		logger.LogInfo("Response returned from updateVehicleInfo", sessionId)
 		return nil

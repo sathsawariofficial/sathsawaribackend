@@ -165,6 +165,37 @@ func GetGroupHandler(ctx *gin.Context) {
 	finish(ctx, sessionId, "GetGroupHandler", constants.Success, resp)
 }
 
+// the chats of the open carpool rides the caller drives or holds a seat on
+func ListRideChatsHandler(ctx *gin.Context) {
+	sessionId, userId := begin(ctx, "ListRideChatsHandler")
+
+	resp, err := ListRideChats(ctx, sessionId, userId)
+	if err != nil {
+		refuse(ctx, sessionId, err)
+		return
+	}
+
+	finish(ctx, sessionId, "ListRideChatsHandler", constants.Success, gin.H{"groups": resp})
+}
+
+// the chat of one carpool ride, with who is in it
+func GetRideChatHandler(ctx *gin.Context) {
+	sessionId, userId := begin(ctx, "GetRideChatHandler")
+
+	id, ok := queryId(ctx, sessionId, "ride_id", "ride id")
+	if !ok {
+		return
+	}
+
+	resp, err := GetRideChat(ctx, sessionId, userId, id)
+	if err != nil {
+		refuse(ctx, sessionId, err)
+		return
+	}
+
+	finish(ctx, sessionId, "GetRideChatHandler", constants.Success, resp)
+}
+
 // a member of the service asks to be let into a group
 func RequestJoinHandler(ctx *gin.Context) {
 	sessionId, userId := begin(ctx, "RequestJoinHandler")

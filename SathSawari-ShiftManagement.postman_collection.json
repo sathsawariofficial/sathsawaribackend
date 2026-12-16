@@ -10929,7 +10929,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        5\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
+              "raw": "{\n    \"driverId\": \"{{owner_id}}\",\n    \"vehicleId\": \"{{vehicle3_id}}\",\n    \"daysOfWeek\": [\n        6\n    ],\n    \"startDate\": \"{{ride_date}}\",\n    \"endDate\": \"{{ride_date}}\",\n    \"locations\": [\n        {\n            \"location\": \"Bahria Town Phase 4\",\n            \"lat\": 33.5121,\n            \"lng\": 73.0951,\n            \"time\": \"12:10\"\n        },\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.7101,\n            \"lng\": 73.0441,\n            \"time\": \"12:40\"\n        }\n    ],\n    \"passengers\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -38130,7 +38130,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"name\": \"Morning Van\",\n    \"description\": \"F-8 school run\",\n    \"memberIds\": [\n        \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\"\n    ]\n}",
+                  "raw": "{\n    \"name\": \"Morning Van\",\n    \"description\": \"F-8 school run\",\n    \"memberIds\": [\n        \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\"\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38148,7 +38148,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Group created successfully\",\n    \"data\": {\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Group created successfully\",\n    \"data\": {\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat group create by passenger refused",
@@ -38208,7 +38208,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"name\": \"Bad\",\n    \"memberIds\": [\n        \"cc94f148-ac29-4363-8ed6-667b9ba5a385\"\n    ]\n}",
+                  "raw": "{\n    \"name\": \"Bad\",\n    \"memberIds\": [\n        \"793fb37b-3c51-4eac-b82e-522ae1030867\"\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38306,7 +38306,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"groups\": [\n            {\n                \"id\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"name\": \"Morning Van\",\n                \"description\": \"F-8 school run\",\n                \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n                \"serviceName\": \"Chat QA 10472\",\n                \"ownerId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"myStatus\": \"none\",\n                \"memberCount\": 2,\n                \"unreadCount\": 0,\n                \"createdAt\": \"2026-12-15T10:51:02.050785+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"groups\": [\n            {\n                \"id\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"name\": \"Morning Van\",\n                \"description\": \"F-8 school run\",\n                \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n                \"serviceName\": \"Chat QA 4917\",\n                \"ownerId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"kind\": \"service\",\n                \"myStatus\": \"none\",\n                \"memberCount\": 2,\n                \"unreadCount\": 0,\n                \"createdAt\": \"2026-12-16T12:08:40.146276+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -38370,7 +38370,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38388,7 +38388,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"c247ef4a-9df3-4b55-b0cf-d581ac04e6f0\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"0f9570db-c251-447d-a220-4e7aa5814574\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat join request twice refused",
@@ -38410,7 +38410,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38493,7 +38493,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/join?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group/join?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -38507,7 +38507,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -38586,7 +38586,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38604,7 +38604,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"c247ef4a-9df3-4b55-b0cf-d581ac04e6f0\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Request created successfully\",\n    \"data\": {\n        \"requestId\": \"0f9570db-c251-447d-a220-4e7aa5814574\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat join request twice refused",
@@ -38626,7 +38626,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38709,7 +38709,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/requests?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group/requests?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -38723,7 +38723,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -38738,7 +38738,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"requests\": [\n            {\n                \"requestId\": \"c247ef4a-9df3-4b55-b0cf-d581ac04e6f0\",\n                \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                \"name\": \"Chat Rider One\",\n                \"mobile\": \"+9235104720004\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-15T10:51:02.074554+05:00\"\n            },\n            {\n                \"requestId\": \"bbad67b6-db63-4c6c-9397-f39d4f06e5e2\",\n                \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+9235104720005\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-15T10:51:02.091431+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"requests\": [\n            {\n                \"requestId\": \"0f9570db-c251-447d-a220-4e7aa5814574\",\n                \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                \"name\": \"Chat Rider One\",\n                \"mobile\": \"+923549170004\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-16T12:08:40.190331+05:00\"\n            },\n            {\n                \"requestId\": \"4e6c782e-4b85-4319-855c-e0ec97486c78\",\n                \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+923549170005\",\n                \"role\": \"passenger\",\n                \"requestedAt\": \"2026-12-16T12:08:40.219828+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -38802,7 +38802,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"decisions\": [\n        {\n            \"requestId\": \"c247ef4a-9df3-4b55-b0cf-d581ac04e6f0\",\n            \"approve\": true\n        },\n        {\n            \"requestId\": \"bbad67b6-db63-4c6c-9397-f39d4f06e5e2\",\n            \"approve\": false\n        }\n    ]\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"decisions\": [\n        {\n            \"requestId\": \"0f9570db-c251-447d-a220-4e7aa5814574\",\n            \"approve\": true\n        },\n        {\n            \"requestId\": \"4e6c782e-4b85-4319-855c-e0ec97486c78\",\n            \"approve\": false\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -38820,7 +38820,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Requests updated successfully\",\n    \"data\": {\n        \"results\": [\n            {\n                \"requestId\": \"c247ef4a-9df3-4b55-b0cf-d581ac04e6f0\",\n                \"approved\": true,\n                \"applied\": true\n            },\n            {\n                \"requestId\": \"bbad67b6-db63-4c6c-9397-f39d4f06e5e2\",\n                \"approved\": false,\n                \"applied\": true\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Requests updated successfully\",\n    \"data\": {\n        \"results\": [\n            {\n                \"requestId\": \"0f9570db-c251-447d-a220-4e7aa5814574\",\n                \"approved\": true,\n                \"applied\": true\n            },\n            {\n                \"requestId\": \"4e6c782e-4b85-4319-855c-e0ec97486c78\",\n                \"approved\": false,\n                \"applied\": true\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -38866,7 +38866,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -38879,7 +38879,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -38894,7 +38894,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n            \"name\": \"Morning Van\",\n            \"description\": \"F-8 school run\",\n            \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n            \"serviceName\": \"Chat QA 10472\",\n            \"ownerId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n            \"myStatus\": \"approved\",\n            \"memberCount\": 5,\n            \"unreadCount\": 0,\n            \"createdAt\": \"2026-12-15T10:51:02.050785+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"name\": \"Chat Owner\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n                \"name\": \"Chat Driver\",\n                \"role\": \"driver\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                \"name\": \"Chat Rider One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"143e8cbe-2406-4c04-92e2-567785ad440b\",\n                \"name\": \"Chat Rider Three\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                \"name\": \"Chat Rider Two\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n            \"name\": \"Morning Van\",\n            \"description\": \"F-8 school run\",\n            \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n            \"serviceName\": \"Chat QA 4917\",\n            \"ownerId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n            \"kind\": \"service\",\n            \"myStatus\": \"approved\",\n            \"memberCount\": 5,\n            \"unreadCount\": 0,\n            \"createdAt\": \"2026-12-16T12:08:40.146276+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"name\": \"Chat Owner\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n                \"name\": \"Chat Driver\",\n                \"role\": \"driver\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                \"name\": \"Chat Rider One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"56e305e3-a60a-46bc-906a-7b1b84c9bb60\",\n                \"name\": \"Chat Rider Three\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                \"name\": \"Chat Rider Two\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -38956,7 +38956,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"name\": \"Morning Van F-8\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"name\": \"Morning Van F-8\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39021,7 +39021,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/candidates?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group/candidates?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39035,7 +39035,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -39050,7 +39050,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"candidates\": [\n            {\n                \"userId\": \"143e8cbe-2406-4c04-92e2-567785ad440b\",\n                \"name\": \"Chat Rider Three\",\n                \"mobile\": \"+9235104720006\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            },\n            {\n                \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+9235104720005\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"candidates\": [\n            {\n                \"userId\": \"56e305e3-a60a-46bc-906a-7b1b84c9bb60\",\n                \"name\": \"Chat Rider Three\",\n                \"mobile\": \"+923549170006\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            },\n            {\n                \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                \"name\": \"Chat Rider Two\",\n                \"mobile\": \"+923549170005\",\n                \"role\": \"passenger\",\n                \"requested\": false\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -39114,7 +39114,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"userIds\": [\n        \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n        \"143e8cbe-2406-4c04-92e2-567785ad440b\"\n    ]\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"userIds\": [\n        \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n        \"56e305e3-a60a-46bc-906a-7b1b84c9bb60\"\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39194,7 +39194,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n    \"clientMessageId\": \"c-1\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n    \"clientMessageId\": \"c-1\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39212,7 +39212,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"b3740e80-aee9-4e64-9c64-3b17550a5239\",\n        \"seq\": 1,\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"senderId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n        \"senderName\": \"Chat Owner\",\n        \"kind\": \"text\",\n        \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n        \"clientMessageId\": \"c-1\",\n        \"deleted\": false,\n        \"createdAt\": \"2026-12-15T10:51:02.138047094+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"e17d68cf-8ba7-4c89-a4db-bc75e0ad5b15\",\n        \"seq\": 1,\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"senderId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n        \"senderName\": \"Chat Owner\",\n        \"kind\": \"text\",\n        \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n        \"clientMessageId\": \"c-1\",\n        \"deleted\": false,\n        \"createdAt\": \"2026-12-16T12:08:40.310520043+05:00\"\n    }\n}"
             }
           ],
           "event": [
@@ -39291,7 +39291,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39304,7 +39304,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -39319,7 +39319,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"b3740e80-aee9-4e64-9c64-3b17550a5239\",\n                \"seq\": 1,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:02.138047+05:00\"\n            },\n            {\n                \"id\": \"89154ebb-47ef-45d1-9490-2278e5e60d4b\",\n                \"seq\": 2,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"Me please\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:04.174971+05:00\"\n            }\n        ],\n        \"polls\": [],\n        \"hasMore\": false\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"e17d68cf-8ba7-4c89-a4db-bc75e0ad5b15\",\n                \"seq\": 1,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:40.31052+05:00\"\n            },\n            {\n                \"id\": \"81777224-f020-4fb7-89fc-762a5059b095\",\n                \"seq\": 2,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"Me please\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:42.34996+05:00\"\n            }\n        ],\n        \"polls\": [],\n        \"hasMore\": false\n    }\n}"
             },
             {
               "name": "SUCCESS \u00b7 chat messages with polls and trip",
@@ -39327,7 +39327,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77&limit=100",
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08&limit=100",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39340,7 +39340,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     },
                     {
                       "key": "limit",
@@ -39359,7 +39359,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"b3740e80-aee9-4e64-9c64-3b17550a5239\",\n                \"seq\": 1,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:02.138047+05:00\"\n            },\n            {\n                \"id\": \"89154ebb-47ef-45d1-9490-2278e5e60d4b\",\n                \"seq\": 2,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"\",\n                \"deleted\": true,\n                \"createdAt\": \"2026-12-15T10:51:04.174971+05:00\"\n            },\n            {\n                \"id\": \"a42a2221-9d35-47b8-bb07-3f8d45768cc2\",\n                \"seq\": 3,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:04.253935+05:00\"\n            },\n            {\n                \"id\": \"6ba50405-f2c1-428f-82fe-f4fb65362987\",\n                \"seq\": 4,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"350fbced-a632-4928-99db-42a488ef821c\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"615cea84-1519-4280-a24d-4574242817d8\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:06.363429+05:00\"\n            },\n            {\n                \"id\": \"a1112e04-fcd6-45b5-8a70-d5666cdc39fb\",\n                \"seq\": 5,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Shift CH-10472-O was created from the poll \\\"Where will you board?\\\"\",\n                \"data\": {\n                    \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n                    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:06.476377+05:00\"\n            },\n            {\n                \"id\": \"2a05286e-7eb9-4c0c-90ab-0aebfe1a7bd3\",\n                \"seq\": 6,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner started the trip of CH-10472-O. First pickup: Bahria Phase 4 at 11:21\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-15\",\n                    \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n                    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:07.625844+05:00\"\n            },\n            {\n                \"id\": \"03c409ab-a478-4093-8f64-5c311103e748\",\n                \"seq\": 7,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Bahria Phase 4. Next stop: DHA Phase 2\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-15\",\n                    \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n                    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\",\n                    \"stopSequence\": \"1\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:08.659342+05:00\"\n            },\n            {\n                \"id\": \"37cd8e6f-cd16-4c09-b444-e48823e5e64e\",\n                \"seq\": 8,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached DHA Phase 2. Next stop: Roots School F-8\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-15\",\n                    \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n                    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\",\n                    \"stopSequence\": \"2\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:08.681054+05:00\"\n            },\n            {\n                \"id\": \"5956ec9a-66ad-451f-997c-4e829174eb9d\",\n                \"seq\": 9,\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Roots School F-8. The trip of CH-10472-O is complete\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-15\",\n                    \"serviceId\": \"eaef7ee5-cae3-40c9-ae69-2cee75316570\",\n                    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\",\n                    \"stopSequence\": \"3\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-15T10:51:08.707247+05:00\"\n            }\n        ],\n        \"polls\": [\n            {\n                \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n                \"vehicleNumber\": \"CH-10472-O\",\n                \"driverId\": \"\",\n                \"driverName\": \"\",\n                \"totalSeats\": 6,\n                \"remainingSeats\": 4,\n                \"open\": false,\n                \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\",\n                \"myOptionId\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"options\": [\n                    {\n                        \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"11:21\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"11:27\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                                \"name\": \"Chat Rider Two\"\n                            }\n                        ]\n                    }\n                ],\n                \"createdAt\": \"2026-12-15T10:51:04.251453+05:00\"\n            },\n            {\n                \"id\": \"615cea84-1519-4280-a24d-4574242817d8\",\n                \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"a8c009e8-f619-4ba0-8576-8570f3cd3199\",\n                \"vehicleNumber\": \"CH-10472-2\",\n                \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n                \"driverName\": \"Chat Driver\",\n                \"totalSeats\": 1,\n                \"remainingSeats\": 0,\n                \"open\": false,\n                \"myOptionId\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\",\n                \"options\": [\n                    {\n                        \"id\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"11:21\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"2ba9beab-0bc3-482c-8118-fa5208278080\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"11:27\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 0,\n                        \"voters\": []\n                    }\n                ],\n                \"createdAt\": \"2026-12-15T10:51:06.361916+05:00\"\n            }\n        ],\n        \"hasMore\": false\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"e17d68cf-8ba7-4c89-a4db-bc75e0ad5b15\",\n                \"seq\": 1,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"text\",\n                \"text\": \"Who needs the van tomorrow?\\nReply <3\",\n                \"clientMessageId\": \"c-1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:40.31052+05:00\"\n            },\n            {\n                \"id\": \"81777224-f020-4fb7-89fc-762a5059b095\",\n                \"seq\": 2,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                \"senderName\": \"Chat Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"\",\n                \"deleted\": true,\n                \"createdAt\": \"2026-12-16T12:08:42.34996+05:00\"\n            },\n            {\n                \"id\": \"e9800454-3896-4458-a2d2-9b539c3e1466\",\n                \"seq\": 3,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:42.432608+05:00\"\n            },\n            {\n                \"id\": \"148a7ab9-8462-46ee-8f49-872636a77b72\",\n                \"seq\": 4,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\",\n                \"senderName\": \"Chat Owner\",\n                \"kind\": \"poll\",\n                \"text\": \"Where will you board?\",\n                \"pollId\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:44.576325+05:00\"\n            },\n            {\n                \"id\": \"68dc5f4f-6bf1-48b2-a321-1fce0ddc3e10\",\n                \"seq\": 5,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Shift CH-4917-O was created from the poll \\\"Where will you board?\\\"\",\n                \"data\": {\n                    \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n                    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:44.681212+05:00\"\n            },\n            {\n                \"id\": \"3c773daa-5697-434c-977a-0adf356e898a\",\n                \"seq\": 6,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner started the trip of CH-4917-O. First pickup: Bahria Phase 4 at 12:38\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-16\",\n                    \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n                    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:45.806952+05:00\"\n            },\n            {\n                \"id\": \"7206c77b-c485-4667-a83b-684570a9f548\",\n                \"seq\": 7,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Bahria Phase 4. Next stop: DHA Phase 2\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-16\",\n                    \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n                    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\",\n                    \"stopSequence\": \"1\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:46.846784+05:00\"\n            },\n            {\n                \"id\": \"d3754c44-de63-4595-8403-822ce77199ab\",\n                \"seq\": 8,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached DHA Phase 2. Next stop: Roots School F-8\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-16\",\n                    \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n                    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\",\n                    \"stopSequence\": \"2\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:46.868043+05:00\"\n            },\n            {\n                \"id\": \"f1afdf1d-21f5-4dbc-9005-d39afa3da565\",\n                \"seq\": 9,\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"senderId\": \"\",\n                \"senderName\": \"\",\n                \"kind\": \"system\",\n                \"text\": \"Chat Owner has reached Roots School F-8. The trip of CH-4917-O is complete\",\n                \"data\": {\n                    \"occurrenceDate\": \"2026-12-16\",\n                    \"serviceId\": \"6c1a4d3d-84b6-419d-85b8-03a8f145654c\",\n                    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\",\n                    \"stopSequence\": \"3\"\n                },\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:08:46.883457+05:00\"\n            }\n        ],\n        \"polls\": [\n            {\n                \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n                \"vehicleNumber\": \"CH-4917-O\",\n                \"driverId\": \"\",\n                \"driverName\": \"\",\n                \"totalSeats\": 6,\n                \"remainingSeats\": 4,\n                \"open\": false,\n                \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\",\n                \"myOptionId\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"options\": [\n                    {\n                        \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"12:38\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"12:44\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                                \"name\": \"Chat Rider Two\"\n                            }\n                        ]\n                    }\n                ],\n                \"createdAt\": \"2026-12-16T12:08:42.430696+05:00\"\n            },\n            {\n                \"id\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n                \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"9f6294d5-d37d-4719-8248-723d58614911\",\n                \"vehicleNumber\": \"CH-4917-2\",\n                \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n                \"driverName\": \"Chat Driver\",\n                \"totalSeats\": 1,\n                \"remainingSeats\": 0,\n                \"open\": false,\n                \"myOptionId\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\",\n                \"options\": [\n                    {\n                        \"id\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\",\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"12:38\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09,\n                        \"votes\": 1,\n                        \"voters\": [\n                            {\n                                \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                                \"name\": \"Chat Rider One\"\n                            }\n                        ]\n                    },\n                    {\n                        \"id\": \"36f1d889-0edc-4cca-9903-385e6b50e0ac\",\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"12:44\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13,\n                        \"votes\": 0,\n                        \"voters\": []\n                    }\n                ],\n                \"createdAt\": \"2026-12-16T12:08:44.574451+05:00\"\n            }\n        ],\n        \"hasMore\": false\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat messages not member refused",
@@ -39367,7 +39367,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39380,7 +39380,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -39457,7 +39457,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"seq\": 2\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"seq\": 2\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39512,7 +39512,7 @@
                 }
               ]
             },
-            "description": "Its sender, or the owner."
+            "description": "Only its sender, the owner included."
           },
           "response": [
             {
@@ -39521,7 +39521,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/message?message_id=89154ebb-47ef-45d1-9490-2278e5e60d4b",
+                  "raw": "{{base-url}}/api/v1/chat/message?message_id=81777224-f020-4fb7-89fc-762a5059b095",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39534,7 +39534,7 @@
                   "query": [
                     {
                       "key": "message_id",
-                      "value": "89154ebb-47ef-45d1-9490-2278e5e60d4b"
+                      "value": "81777224-f020-4fb7-89fc-762a5059b095"
                     }
                   ]
                 }
@@ -39611,7 +39611,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"11:21\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"11:27\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ],\n    \"saveAsTemplate\": \"Morning stops\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"12:38\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"12:44\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ],\n    \"saveAsTemplate\": \"Morning stops\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39629,7 +39629,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 6,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:04.251453669+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 6,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:42.430696423+05:00\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat poll create by member refused",
@@ -39650,7 +39650,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"11:21\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"11:27\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ]\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"12:38\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        },\n        {\n            \"text\": \"DHA Phase 2\",\n            \"time\": \"12:44\",\n            \"lat\": 33.53,\n            \"lng\": 73.13\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39689,7 +39689,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"11:21\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        }\n    ]\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"question\": \"Where will you board?\",\n    \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n    \"options\": [\n        {\n            \"text\": \"Bahria Phase 4\",\n            \"time\": \"12:38\",\n            \"lat\": 33.51,\n            \"lng\": 73.09\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39771,7 +39771,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/poll?poll_id=76195b5e-66c8-4434-b129-11dce3b3c474",
+                  "raw": "{{base-url}}/api/v1/chat/poll?poll_id=deebd3d0-2956-4fd0-955b-edc140442ce3",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -39784,7 +39784,7 @@
                   "query": [
                     {
                       "key": "poll_id",
-                      "value": "76195b5e-66c8-4434-b129-11dce3b3c474"
+                      "value": "deebd3d0-2956-4fd0-955b-edc140442ce3"
                     }
                   ]
                 }
@@ -39799,7 +39799,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"myOptionId\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n        \"options\": [\n            {\n                \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:04.251453+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"myOptionId\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n        \"options\": [\n            {\n                \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:42.430696+05:00\"\n    }\n}"
             }
           ],
           "event": [
@@ -39881,7 +39881,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n    \"optionId\": \"dcf1a193-3201-408e-95f2-85347d6c23de\"\n}",
+                  "raw": "{\n    \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n    \"optionId\": \"59070242-65bd-4494-94d0-25e3f8b42956\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39899,7 +39899,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n        \"options\": [\n            {\n                \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:04.251453+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n        \"options\": [\n            {\n                \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:42.430696+05:00\"\n    }\n}"
             },
             {
               "name": "SUCCESS \u00b7 chat poll vote as sub account",
@@ -39921,7 +39921,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"b85abed4-d675-484a-8df5-ccbe62183006\",\n    \"optionId\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\"\n}",
+                  "raw": "{\n    \"pollId\": \"c5c2b325-a533-4449-aa5c-bf78092cf5dd\",\n    \"optionId\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -39939,7 +39939,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"b85abed4-d675-484a-8df5-ccbe62183006\",\n        \"groupId\": \"5e36ca7f-70d6-4605-8399-44195f27fcc2\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\",\n        \"options\": [\n            {\n                \"id\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"f1597119-9901-430d-86f8-7d865a64433b\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"fc54e736-1cd4-4c87-b609-c5445e60c3e3\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:14.257508+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"c5c2b325-a533-4449-aa5c-bf78092cf5dd\",\n        \"groupId\": \"666fff74-8754-4b86-bbe8-ccd57727ec2c\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\",\n        \"options\": [\n            {\n                \"id\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"4e20b006-d057-4c35-a276-6cffe4ef2d11\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9c642ad0-6d6b-40d1-9220-15a9f3e0ce63\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:52.53068+05:00\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat poll full refused",
@@ -39961,7 +39961,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"615cea84-1519-4280-a24d-4574242817d8\",\n    \"optionId\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\"\n}",
+                  "raw": "{\n    \"pollId\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n    \"optionId\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40026,7 +40026,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/poll/vote?poll_id=76195b5e-66c8-4434-b129-11dce3b3c474",
+                  "raw": "{{base-url}}/api/v1/chat/poll/vote?poll_id=deebd3d0-2956-4fd0-955b-edc140442ce3",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -40040,7 +40040,7 @@
                   "query": [
                     {
                       "key": "poll_id",
-                      "value": "76195b5e-66c8-4434-b129-11dce3b3c474"
+                      "value": "deebd3d0-2956-4fd0-955b-edc140442ce3"
                     }
                   ]
                 }
@@ -40055,7 +40055,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"d9ac98e9-f931-434d-9816-2314f1ef2077\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:04.251453+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 4,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"7885e3ba-479b-4bc7-a117-3b756f6debdc\",\n                        \"name\": \"Chat Rider Two\"\n                    }\n                ]\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:42.430696+05:00\"\n    }\n}"
             }
           ]
         },
@@ -40119,7 +40119,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n    \"optionId\": \"dcf1a193-3201-408e-95f2-85347d6c23de\"\n}",
+                  "raw": "{\n    \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n    \"optionId\": \"59070242-65bd-4494-94d0-25e3f8b42956\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40137,7 +40137,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n        \"options\": [\n            {\n                \"id\": \"dcf1a193-3201-408e-95f2-85347d6c23de\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"20cccfcc-e1c5-4912-99c3-cc35da34411a\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:04.251453+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"\",\n        \"driverName\": \"\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n        \"options\": [\n            {\n                \"id\": \"59070242-65bd-4494-94d0-25e3f8b42956\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"ff463379-9986-49ab-81f6-3ca1a5de1f61\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:42.430696+05:00\"\n    }\n}"
             },
             {
               "name": "SUCCESS \u00b7 chat poll vote as sub account",
@@ -40159,7 +40159,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"b85abed4-d675-484a-8df5-ccbe62183006\",\n    \"optionId\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\"\n}",
+                  "raw": "{\n    \"pollId\": \"c5c2b325-a533-4449-aa5c-bf78092cf5dd\",\n    \"optionId\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40177,7 +40177,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"b85abed4-d675-484a-8df5-ccbe62183006\",\n        \"groupId\": \"5e36ca7f-70d6-4605-8399-44195f27fcc2\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n        \"vehicleNumber\": \"CH-10472-O\",\n        \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\",\n        \"options\": [\n            {\n                \"id\": \"37038c8c-90e1-448d-8a8b-6ed03c1e365c\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"f1597119-9901-430d-86f8-7d865a64433b\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"fc54e736-1cd4-4c87-b609-c5445e60c3e3\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:14.257508+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"c5c2b325-a533-4449-aa5c-bf78092cf5dd\",\n        \"groupId\": \"666fff74-8754-4b86-bbe8-ccd57727ec2c\",\n        \"question\": \"Evening stop?\",\n        \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n        \"vehicleNumber\": \"CH-4917-O\",\n        \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 6,\n        \"remainingSeats\": 5,\n        \"open\": true,\n        \"myOptionId\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\",\n        \"options\": [\n            {\n                \"id\": \"7bebfd7b-3c3a-4d82-b6b4-2793c1e5fbce\",\n                \"text\": \"School Gate\",\n                \"time\": \"20:00\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"4e20b006-d057-4c35-a276-6cffe4ef2d11\",\n                        \"name\": \"Little One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"9c642ad0-6d6b-40d1-9220-15a9f3e0ce63\",\n                \"text\": \"Park Road\",\n                \"time\": \"20:20\",\n                \"lat\": 0,\n                \"lng\": 0,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:52.53068+05:00\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 chat poll full refused",
@@ -40199,7 +40199,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"615cea84-1519-4280-a24d-4574242817d8\",\n    \"optionId\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\"\n}",
+                  "raw": "{\n    \"pollId\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n    \"optionId\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40281,7 +40281,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"name\": \"Copy\",\n    \"pollId\": \"615cea84-1519-4280-a24d-4574242817d8\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"name\": \"Copy\",\n    \"pollId\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40299,7 +40299,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Template created successfully\",\n    \"data\": {\n        \"id\": \"cd9434c3-b900-4e8e-a4a2-0a228ce72599\",\n        \"name\": \"Copy\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"a8c009e8-f619-4ba0-8576-8570f3cd3199\",\n        \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n        \"options\": [\n            {\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09\n            },\n            {\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:06.442873883+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Template created successfully\",\n    \"data\": {\n        \"id\": \"11d87c2f-b68e-4188-8c94-c09d019d7c03\",\n        \"name\": \"Copy\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"9f6294d5-d37d-4719-8248-723d58614911\",\n        \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n        \"options\": [\n            {\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09\n            },\n            {\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:44.650747927+05:00\"\n    }\n}"
             }
           ]
         },
@@ -40346,7 +40346,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/poll/templates?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/poll/templates?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -40360,7 +40360,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -40375,7 +40375,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"templates\": [\n            {\n                \"id\": \"ae9fdbc3-b4f1-4a50-99ea-bb8664365063\",\n                \"name\": \"Morning stops\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"962940df-79da-481a-8a92-401638115fae\",\n                \"driverId\": \"\",\n                \"options\": [\n                    {\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"11:21\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09\n                    },\n                    {\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"11:27\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13\n                    }\n                ],\n                \"createdAt\": \"2026-12-15T10:51:04.255196+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"templates\": [\n            {\n                \"id\": \"654b75ea-68ef-4c70-a1ec-aec1f8374005\",\n                \"name\": \"Morning stops\",\n                \"question\": \"Where will you board?\",\n                \"vehicleId\": \"5a51df18-a2df-45b5-bf7a-ad4338b64298\",\n                \"driverId\": \"\",\n                \"options\": [\n                    {\n                        \"text\": \"Bahria Phase 4\",\n                        \"time\": \"12:38\",\n                        \"lat\": 33.51,\n                        \"lng\": 73.09\n                    },\n                    {\n                        \"text\": \"DHA Phase 2\",\n                        \"time\": \"12:44\",\n                        \"lat\": 33.53,\n                        \"lng\": 73.13\n                    }\n                ],\n                \"createdAt\": \"2026-12-16T12:08:42.433564+05:00\"\n            }\n        ]\n    }\n}"
             }
           ],
           "event": [
@@ -40455,7 +40455,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"templateId\": \"ae9fdbc3-b4f1-4a50-99ea-bb8664365063\",\n    \"vehicleId\": \"a8c009e8-f619-4ba0-8576-8570f3cd3199\",\n    \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"templateId\": \"654b75ea-68ef-4c70-a1ec-aec1f8374005\",\n    \"vehicleId\": \"9f6294d5-d37d-4719-8248-723d58614911\",\n    \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40473,7 +40473,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"615cea84-1519-4280-a24d-4574242817d8\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"a8c009e8-f619-4ba0-8576-8570f3cd3199\",\n        \"vehicleNumber\": \"CH-10472-2\",\n        \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 1,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"2ba9beab-0bc3-482c-8118-fa5208278080\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:06.36191686+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll created successfully\",\n    \"data\": {\n        \"id\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"9f6294d5-d37d-4719-8248-723d58614911\",\n        \"vehicleNumber\": \"CH-4917-2\",\n        \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 1,\n        \"open\": true,\n        \"options\": [\n            {\n                \"id\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 0,\n                \"voters\": []\n            },\n            {\n                \"id\": \"36f1d889-0edc-4cca-9903-385e6b50e0ac\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:44.574451168+05:00\"\n    }\n}"
             }
           ]
         },
@@ -40537,7 +40537,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"615cea84-1519-4280-a24d-4574242817d8\"\n}",
+                  "raw": "{\n    \"pollId\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40555,7 +40555,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll updated successfully\",\n    \"data\": {\n        \"id\": \"615cea84-1519-4280-a24d-4574242817d8\",\n        \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"a8c009e8-f619-4ba0-8576-8570f3cd3199\",\n        \"vehicleNumber\": \"CH-10472-2\",\n        \"driverId\": \"c36d271a-676a-40ec-8a2f-e3542a0c0dac\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 0,\n        \"open\": false,\n        \"options\": [\n            {\n                \"id\": \"60112d3a-dc21-4536-bf46-df2f7238fb7f\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"11:21\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3c2849ce-50f7-4e0f-9b0a-1e9482c0b15e\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"2ba9beab-0bc3-482c-8118-fa5208278080\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"11:27\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-15T10:51:06.361916+05:00\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Poll updated successfully\",\n    \"data\": {\n        \"id\": \"8ed3fd5a-c13f-4350-a148-8af33d08c6ff\",\n        \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n        \"question\": \"Where will you board?\",\n        \"vehicleId\": \"9f6294d5-d37d-4719-8248-723d58614911\",\n        \"vehicleNumber\": \"CH-4917-2\",\n        \"driverId\": \"554d1ca5-9ef8-425a-b27c-5c81586cc8e1\",\n        \"driverName\": \"Chat Driver\",\n        \"totalSeats\": 1,\n        \"remainingSeats\": 0,\n        \"open\": false,\n        \"options\": [\n            {\n                \"id\": \"b7eac3d4-68c9-4d87-873b-a5505e1991f9\",\n                \"text\": \"Bahria Phase 4\",\n                \"time\": \"12:38\",\n                \"lat\": 33.51,\n                \"lng\": 73.09,\n                \"votes\": 1,\n                \"voters\": [\n                    {\n                        \"userId\": \"3859d9da-38fd-403c-956f-096669e7ec96\",\n                        \"name\": \"Chat Rider One\"\n                    }\n                ]\n            },\n            {\n                \"id\": \"36f1d889-0edc-4cca-9903-385e6b50e0ac\",\n                \"text\": \"DHA Phase 2\",\n                \"time\": \"12:44\",\n                \"lat\": 33.53,\n                \"lng\": 73.13,\n                \"votes\": 0,\n                \"voters\": []\n            }\n        ],\n        \"createdAt\": \"2026-12-16T12:08:44.574451+05:00\"\n    }\n}"
             }
           ]
         },
@@ -40617,7 +40617,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-15\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"11:41\"\n        }\n    ],\n    \"driverId\": \"350fbced-a632-4928-99db-42a488ef821c\"\n}",
+                  "raw": "{\n    \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-16\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"12:58\"\n        }\n    ],\n    \"driverId\": \"8aab2af2-73b7-4647-aa96-081b750a14cd\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40635,7 +40635,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 2,\n            \"remainingSeats\": 4\n        },\n        \"openUrl\": \"https://sathsawari.com/s/9V6nedelqja\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 2,\n            \"remainingSeats\": 4\n        },\n        \"openUrl\": \"https://sathsawari.com/s/CRwN34jcysP\"\n    }\n}"
             },
             {
               "name": "SUCCESS \u00b7 shift from poll with return",
@@ -40656,7 +40656,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"b85abed4-d675-484a-8df5-ccbe62183006\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-17\",\n    \"endDate\": \"\",\n    \"returnShift\": {\n        \"locations\": [\n            {\n                \"location\": \"Park Road\",\n                \"lat\": 33.6,\n                \"lng\": 73.0,\n                \"time\": \"21:00\"\n            },\n            {\n                \"location\": \"School Gate\",\n                \"lat\": 33.7,\n                \"lng\": 73.1,\n                \"time\": \"21:20\"\n            }\n        ]\n    }\n}",
+                  "raw": "{\n    \"pollId\": \"c5c2b325-a533-4449-aa5c-bf78092cf5dd\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-18\",\n    \"endDate\": \"\",\n    \"returnShift\": {\n        \"locations\": [\n            {\n                \"location\": \"Park Road\",\n                \"lat\": 33.6,\n                \"lng\": 73.0,\n                \"time\": \"21:00\"\n            },\n            {\n                \"location\": \"School Gate\",\n                \"lat\": 33.7,\n                \"lng\": 73.1,\n                \"time\": \"21:20\"\n            }\n        ]\n    }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40674,7 +40674,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"796d5181-874d-4422-83ed-05edb632c8cf\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 1,\n            \"remainingSeats\": 5\n        },\n        \"openUrl\": \"https://sathsawari.com/s/2Fawcu5MJnN\",\n        \"returnShiftId\": \"86946819-a4d5-414e-a77b-591e6e34039a\",\n        \"returnOpenUrl\": \"https://sathsawari.com/s/CyFIqsta1wS\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Shift created successfully\",\n    \"data\": {\n        \"shiftId\": \"10d5038d-0a2e-4dcf-9d17-58ba76f50d9d\",\n        \"seats\": {\n            \"totalSeats\": 6,\n            \"occupiedSeats\": 1,\n            \"remainingSeats\": 5\n        },\n        \"openUrl\": \"https://sathsawari.com/s/KaHPlTooCZC\",\n        \"returnShiftId\": \"aad95b97-7441-4d35-898f-3fa1ff1fa0ca\",\n        \"returnOpenUrl\": \"https://sathsawari.com/s/HQ61EDm8QpJ\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 shift from poll no driver refused",
@@ -40695,7 +40695,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"pollId\": \"76195b5e-66c8-4434-b129-11dce3b3c474\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-15\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"11:41\"\n        }\n    ]\n}",
+                  "raw": "{\n    \"pollId\": \"deebd3d0-2956-4fd0-955b-edc140442ce3\",\n    \"daysOfWeek\": [\n        1,\n        2,\n        3,\n        4,\n        5,\n        6,\n        7\n    ],\n    \"startDate\": \"2026-12-16\",\n    \"endDate\": \"\",\n    \"extraStops\": [\n        {\n            \"location\": \"Roots School F-8\",\n            \"lat\": 33.71,\n            \"lng\": 73.04,\n            \"time\": \"12:58\"\n        }\n    ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40782,7 +40782,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/shift?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77&shift_id=e4f34871-af76-4e83-9d4e-9cffae239633",
+                  "raw": "{{base-url}}/api/v1/chat/group/shift?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08&shift_id=ce5f4280-6197-4803-a399-f91f84f8bc24",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -40796,11 +40796,11 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     },
                     {
                       "key": "shift_id",
-                      "value": "e4f34871-af76-4e83-9d4e-9cffae239633"
+                      "value": "ce5f4280-6197-4803-a399-f91f84f8bc24"
                     }
                   ]
                 }
@@ -40879,7 +40879,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"groupId\": \"8eef085f-a15a-4b28-9e32-fec8641efd77\",\n    \"shiftId\": \"e4f34871-af76-4e83-9d4e-9cffae239633\"\n}",
+                  "raw": "{\n    \"groupId\": \"722140d0-8aa5-43c3-b4da-70b34e94dc08\",\n    \"shiftId\": \"ce5f4280-6197-4803-a399-f91f84f8bc24\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40944,7 +40944,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/poll/template?template_id=cd9434c3-b900-4e8e-a4a2-0a228ce72599",
+                  "raw": "{{base-url}}/api/v1/chat/poll/template?template_id=11d87c2f-b68e-4188-8c94-c09d019d7c03",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -40958,7 +40958,7 @@
                   "query": [
                     {
                       "key": "template_id",
-                      "value": "cd9434c3-b900-4e8e-a4a2-0a228ce72599"
+                      "value": "11d87c2f-b68e-4188-8c94-c09d019d7c03"
                     }
                   ]
                 }
@@ -41024,7 +41024,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/member?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77&user_id=d9ac98e9-f931-434d-9816-2314f1ef2077",
+                  "raw": "{{base-url}}/api/v1/chat/group/member?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08&user_id=7885e3ba-479b-4bc7-a117-3b756f6debdc",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -41038,11 +41038,11 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     },
                     {
                       "key": "user_id",
-                      "value": "d9ac98e9-f931-434d-9816-2314f1ef2077"
+                      "value": "7885e3ba-479b-4bc7-a117-3b756f6debdc"
                     }
                   ]
                 }
@@ -41104,7 +41104,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group/leave?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group/leave?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -41118,7 +41118,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -41179,7 +41179,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/chat/group?group_id=8eef085f-a15a-4b28-9e32-fec8641efd77",
+                  "raw": "{{base-url}}/api/v1/chat/group?group_id=722140d0-8aa5-43c3-b4da-70b34e94dc08",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -41192,7 +41192,7 @@
                   "query": [
                     {
                       "key": "group_id",
-                      "value": "8eef085f-a15a-4b28-9e32-fec8641efd77"
+                      "value": "722140d0-8aa5-43c3-b4da-70b34e94dc08"
                     }
                   ]
                 }
@@ -41212,6 +41212,618 @@
           ]
         }
       ]
+    },
+    {
+      "name": "19 \u00b7 Ride Chat (Carpool)",
+      "description": "The chat of one carpool ride: its driver and whoever holds a seat on it. It opens once somebody has booked, and it ends with the ride. Book a seat in the Passenger folder first, with the number of the signed in passenger.\n\nReading, writing and marking read are the same calls as a group's (folder 18: Messages, Send Message, Mark Read, Delete Message), with the group id from here, and new messages arrive on the same /ws/chat socket as chat.message.new. What a ride chat does not have: polls, templates, joining, leaving, adding people, renaming. Everybody, the driver too, can only delete their own messages.\n\nEnding: when the ride's end time passes (the worker closes it) or the driver cancels it, the whole conversation moves to the del_chat_groups, del_chat_messages and del_chat_reads tables, nothing of it can be read through the api any more, and everybody who was in it is sent {\"type\":\"chat.group.ended\",\"data\":{\"groupId\":..,\"rideId\":..}} on the socket: drop it from the list. A rider who cancels their seat loses the chat at once. Shift chats are different, they are long term and are never archived.",
+      "item": [
+        {
+          "name": "Open Ride Chat",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/ride?ride_id={{ride_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "ride"
+              ],
+              "query": [
+                {
+                  "key": "ride_id",
+                  "value": "{{ride_id}}"
+                }
+              ]
+            },
+            "description": "Opens the chat of a ride, making it if this is the first time, for its driver or a rider holding a seat. kind is ride, name is the route, members lists the driver first, and numbers are shown to the driver only. Refused for anybody else, for a ride nobody has booked, and for a ride that is over."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Open the chat of a ride (driver)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/ride?ride_id=b7fed00e-8f62-4453-ac62-c0acd8a52407",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "ride"
+                  ],
+                  "query": [
+                    {
+                      "key": "ride_id",
+                      "value": "b7fed00e-8f62-4453-ac62-c0acd8a52407"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n            \"name\": \"start a \\u2192 end a\",\n            \"description\": \"Departs 2026-12-19 10:00:00\",\n            \"serviceId\": \"\",\n            \"serviceName\": \"\",\n            \"ownerId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n            \"kind\": \"ride\",\n            \"rideId\": \"b7fed00e-8f62-4453-ac62-c0acd8a52407\",\n            \"myStatus\": \"owner\",\n            \"memberCount\": 3,\n            \"unreadCount\": 0,\n            \"createdAt\": \"2026-12-16T12:09:07.366497+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"name\": \"Ride Driver\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"cf8458a8-dafd-4428-ba6c-325ae6109e57\",\n                \"name\": \"Rider One\",\n                \"mobile\": \"+923549450004\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"9e040556-e97d-4aaf-84ed-4d8305546dd0\",\n                \"name\": \"Rider Two\",\n                \"mobile\": \"+923549450005\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Open the chat of a ride (rider)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/ride?ride_id=b7fed00e-8f62-4453-ac62-c0acd8a52407",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "ride"
+                  ],
+                  "query": [
+                    {
+                      "key": "ride_id",
+                      "value": "b7fed00e-8f62-4453-ac62-c0acd8a52407"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n            \"name\": \"start a \\u2192 end a\",\n            \"description\": \"Departs 2026-12-19 10:00:00\",\n            \"serviceId\": \"\",\n            \"serviceName\": \"\",\n            \"ownerId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n            \"kind\": \"ride\",\n            \"rideId\": \"b7fed00e-8f62-4453-ac62-c0acd8a52407\",\n            \"myStatus\": \"approved\",\n            \"memberCount\": 3,\n            \"unreadCount\": 0,\n            \"createdAt\": \"2026-12-16T12:09:07.366497+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"name\": \"Ride Driver\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"cf8458a8-dafd-4428-ba6c-325ae6109e57\",\n                \"name\": \"Rider One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"9e040556-e97d-4aaf-84ed-4d8305546dd0\",\n                \"name\": \"Rider Two\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Ride chat before any booking (refused)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/ride?ride_id=b7fed00e-8f62-4453-ac62-c0acd8a52407",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "ride"
+                  ],
+                  "query": [
+                    {
+                      "key": "ride_id",
+                      "value": "b7fed00e-8f62-4453-ac62-c0acd8a52407"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"ride chat not found, it opens once somebody has booked a seat and closes when the ride is over\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Open the chat of a ride (outsider, refused)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/ride?ride_id=b7fed00e-8f62-4453-ac62-c0acd8a52407",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "ride"
+                  ],
+                  "query": [
+                    {
+                      "key": "ride_id",
+                      "value": "b7fed00e-8f62-4453-ac62-c0acd8a52407"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"ride chat not found, it opens once somebody has booked a seat and closes when the ride is over\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.group.id) !== undefined && (r.data.group.id) !== null) {",
+                  "    pm.environment.set(\"ride_chat_group_id\", r.data.group.id);",
+                  "    console.log(\"ride_chat_group_id saved:\", r.data.group.id);",
+                  "} else {",
+                  "    console.error(\"ride_chat_group_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Ride Chats",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/rides",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "rides"
+              ]
+            },
+            "description": "Every open ride you drive or hold a seat on that somebody has booked, busiest first, each with unreadCount and lastMessage. Chats are opened on the way, so a rider finds a chat the driver has not opened yet."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 List ride chats",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/rides",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "rides"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"groups\": [\n            {\n                \"id\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n                \"name\": \"start a \\u2192 end a\",\n                \"description\": \"Departs 2026-12-19 10:00:00\",\n                \"serviceId\": \"\",\n                \"serviceName\": \"\",\n                \"ownerId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"kind\": \"ride\",\n                \"rideId\": \"b7fed00e-8f62-4453-ac62-c0acd8a52407\",\n                \"myStatus\": \"approved\",\n                \"memberCount\": 3,\n                \"unreadCount\": 0,\n                \"createdAt\": \"2026-12-16T12:09:07.366497+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Open Ride Chat As Sub Account",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Sub-Account",
+                "value": "{{zainab_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/ride?ride_id={{ride_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "ride"
+              ],
+              "query": [
+                {
+                  "key": "ride_id",
+                  "value": "{{ride_id}}"
+                }
+              ]
+            },
+            "description": "A parent acting as a child reads the chats of rides the parent's number booked under the child's name. Book the seat with the child's exact name; a child with no seat under its name is refused."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Open the chat of a ride (sub account)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/ride?ride_id=b7fed00e-8f62-4453-ac62-c0acd8a52407",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "ride"
+                  ],
+                  "query": [
+                    {
+                      "key": "ride_id",
+                      "value": "b7fed00e-8f62-4453-ac62-c0acd8a52407"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"group\": {\n            \"id\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n            \"name\": \"start a \\u2192 end a\",\n            \"description\": \"Departs 2026-12-19 10:00:00\",\n            \"serviceId\": \"\",\n            \"serviceName\": \"\",\n            \"ownerId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n            \"kind\": \"ride\",\n            \"rideId\": \"b7fed00e-8f62-4453-ac62-c0acd8a52407\",\n            \"myStatus\": \"approved\",\n            \"memberCount\": 5,\n            \"unreadCount\": 1,\n            \"lastMessage\": {\n                \"id\": \"9e5ea7e0-35ba-4e19-8304-f8394afe612a\",\n                \"seq\": 47,\n                \"groupId\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n                \"senderId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"senderName\": \"Ride Driver\",\n                \"kind\": \"text\",\n                \"text\": \"At the gate, 09:50\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:09:13.959548+05:00\"\n            },\n            \"createdAt\": \"2026-12-16T12:09:07.366497+05:00\"\n        },\n        \"members\": [\n            {\n                \"userId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"name\": \"Ride Driver\",\n                \"role\": \"driver\",\n                \"owner\": true\n            },\n            {\n                \"userId\": \"3cb1c754-f1a1-4acb-8370-f99fd91b908b\",\n                \"name\": \"Chat Parent\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"a5936b40-625a-480b-b595-be569f5c2f5a\",\n                \"name\": \"Little One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"cf8458a8-dafd-4428-ba6c-325ae6109e57\",\n                \"name\": \"Rider One\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            },\n            {\n                \"userId\": \"9e040556-e97d-4aaf-84ed-4d8305546dd0\",\n                \"name\": \"Rider Two\",\n                \"role\": \"passenger\",\n                \"owner\": false\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Send Message To Ride Chat",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/message",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "message"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"groupId\": \"{{ride_chat_group_id}}\",\n    \"text\": \"Good morning, where do we meet?\",\n    \"clientMessageId\": \"ride-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Same as Send Message in folder 18."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Send a message to a ride chat",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/message",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "message"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"groupId\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n    \"text\": \"Good morning, where do we meet?\",\n    \"clientMessageId\": \"c1\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"f245774c-efbf-4927-93af-bbd67da6f433\",\n        \"seq\": 46,\n        \"groupId\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n        \"senderId\": \"cf8458a8-dafd-4428-ba6c-325ae6109e57\",\n        \"senderName\": \"Rider One\",\n        \"kind\": \"text\",\n        \"text\": \"Good morning, where do we meet?\",\n        \"clientMessageId\": \"c1\",\n        \"deleted\": false,\n        \"createdAt\": \"2026-12-16T12:09:09.429886259+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Read Ride Chat",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/messages?group_id={{ride_chat_group_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "group_id",
+                  "value": "{{ride_chat_group_id}}"
+                }
+              ]
+            },
+            "description": "Same as Messages in folder 18. ?after=<last seq> catches up."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Read a ride chat",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/messages?group_id=6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "messages"
+                  ],
+                  "query": [
+                    {
+                      "key": "group_id",
+                      "value": "6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"messages\": [\n            {\n                \"id\": \"f245774c-efbf-4927-93af-bbd67da6f433\",\n                \"seq\": 46,\n                \"groupId\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n                \"senderId\": \"cf8458a8-dafd-4428-ba6c-325ae6109e57\",\n                \"senderName\": \"Rider One\",\n                \"kind\": \"text\",\n                \"text\": \"Good morning, where do we meet?\",\n                \"clientMessageId\": \"c1\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:09:09.429886+05:00\"\n            },\n            {\n                \"id\": \"9e5ea7e0-35ba-4e19-8304-f8394afe612a\",\n                \"seq\": 47,\n                \"groupId\": \"6041f4a8-0a8c-4d7d-94bb-9b52c7ab4b6f\",\n                \"senderId\": \"8b24640f-b6b2-4f54-b4c6-5ac70929e608\",\n                \"senderName\": \"Ride Driver\",\n                \"kind\": \"text\",\n                \"text\": \"At the gate, 09:50\",\n                \"deleted\": false,\n                \"createdAt\": \"2026-12-16T12:09:13.959548+05:00\"\n            }\n        ],\n        \"polls\": [],\n        \"hasMore\": false\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Own Message",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{passenger_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/chat/message?message_id={{chat_message_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "message"
+              ],
+              "query": [
+                {
+                  "key": "message_id",
+                  "value": "{{chat_message_id}}"
+                }
+              ]
+            },
+            "description": "Everybody, the driver too, can only delete their own messages in a ride chat."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Rider deletes their own message",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/message?message_id=f245774c-efbf-4927-93af-bbd67da6f433",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "message"
+                  ],
+                  "query": [
+                    {
+                      "key": "message_id",
+                      "value": "f245774c-efbf-4927-93af-bbd67da6f433"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Driver deletes a rider's message (refused)",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/chat/message?message_id=f245774c-efbf-4927-93af-bbd67da6f433",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "chat",
+                    "message"
+                  ],
+                  "query": [
+                    {
+                      "key": "message_id",
+                      "value": "f245774c-efbf-4927-93af-bbd67da6f433"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"Operation is not permitted\",\n    \"data\": null\n}"
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
@@ -41222,27 +41834,27 @@
     },
     {
       "key": "start_date",
-      "value": "2026-12-17",
+      "value": "2026-12-18",
       "type": "string"
     },
     {
       "key": "end_date",
-      "value": "2026-12-31",
+      "value": "2027-01-01",
       "type": "string"
     },
     {
       "key": "ride_date",
-      "value": "2026-12-25",
+      "value": "2026-12-26",
       "type": "string"
     },
     {
       "key": "trip_date",
-      "value": "2026-12-14",
+      "value": "2026-12-15",
       "type": "string"
     },
     {
       "key": "today",
-      "value": "2026-12-15",
+      "value": "2026-12-16",
       "type": "string"
     },
     {

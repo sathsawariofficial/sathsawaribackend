@@ -21,7 +21,7 @@ The source of truth for request and response shapes is the Postman collection **
 
 | Who | Can do |
 |---|---|
-| Owner | Everything: groups, members, polls, templates, shift from poll, delete any message. Does not vote. |
+| Owner | Everything: groups, members, polls, templates, shift from poll. Does not vote. Deletes only their own messages, like everybody else. |
 | Passenger member | Read, send, vote, delete own messages, leave |
 | Driver member | Read, send, delete own messages, leave. Cannot vote. |
 | Service passenger or driver, not a member | See the group's name and member count, ask to join, withdraw the request |
@@ -186,6 +186,7 @@ Every frame is `{ "type": "…", "data": … }`.
 | `chat.message.deleted` | a Message | Replace by `id` |
 | `chat.poll.updated` | a Poll | Update counts and voters. **`myOptionId` is empty here:** keep your own, or find your id (or the child's) in `voters`. |
 | `chat.group.updated` | `{groupId}` | Refetch that group and the list |
+| `chat.group.ended` | `{groupId, rideId}` | A carpool ride's chat is over (section 10). Drop it from the list, close it if open |
 | `pong` | | Reply to your `{"type":"ping"}` |
 
 - **The socket only delivers.** Send messages and votes over REST.
@@ -220,7 +221,7 @@ Every chat push has `data.type` and `data.groupId`. For a child's group, `data.s
 
 1. **Entry point:** a "Groups" item on the passenger side, the driver side and the owner's Pick & Drop screen, with a total unread badge.
 2. **Group list:** name, service, last message, unread badge. For `myStatus: "none"` show **Request to join**; for `pending` show **Requested** with **Withdraw**. The owner sees **New group** and a pending requests badge.
-3. **Conversation:** bubbles with sender names, system messages centred, poll cards inline, pagination on scroll up, unsent messages with retry. Long press deletes (own messages, or any for the owner).
+3. **Conversation:** bubbles with sender names, system messages centred, poll cards inline, pagination on scroll up, unsent messages with retry. Long press deletes, on the user's own messages only.
 4. **Poll card:** question, vehicle, driver if set, one row per option with time, stop, vote count and voters, seats left, closing time. Passengers tap to vote and tap again to remove. Disable voting when `open` is false, or when `remainingSeats` is 0 and the user has not voted.
 5. **Create poll (owner):** question, vehicle, optional driver, option rows (place search plus time picker), optional closing time, "Save as template", "Start from template".
 6. **Create shift (owner):** from a poll card with no `shiftId`: days, dates, term, driver if missing, extra stops, optional return route, and the list of voters with a way to leave one out.
@@ -255,3 +256,29 @@ Every chat push has `data.type` and `data.groupId`. For a child's group, `data.s
 - A parent can join, chat and vote as a child.
 - A person who leaves or is removed loses the conversation at once.
 - Existing screens and notifications behave as before.
+
+---
+
+## 10. Ride chat (carpool)
+
+Every carpool ride has a chat of its own: **the driver and whoever holds a seat on the ride**. Nobody creates it, joins it or leaves it. It is short lived: it ends with the ride, and Pick & Drop group chats are not affected.
+
+**Finding it** (both open the chat if it was not open yet, so the rider finds it too):
+
+| | |
+|---|---|
+| `GET /chat/rides` | Every open ride the caller drives or holds a seat on that somebody has booked. `data.groups[]` are Group objects with `kind: "ride"`, `rideId`, `name` (the route), `description` ("Departs …"), `unreadCount`, `lastMessage`. Busiest first |
+| `GET /chat/ride?ride_id=` | One ride's chat in the shape of `GET /chat/group`: `group` and `members` (driver first). Only the driver sees numbers. Refused with a message when nobody has booked, the caller has no seat on it, or the ride is over |
+
+Group objects now carry `kind` (`"service"` or `"ride"`), and `rideId` on a ride's. Service groups are as before.
+
+**Sub accounts:** a parent acting as a child (`X-Sub-Account`) uses ride chats as that child, for the rides where the parent's number holds a booking made **under the child's name** (compared ignoring case and extra spaces). Book the seat with the child's exact name, otherwise only the parent is in the chat. A child whose name is not on any booking sees nothing.
+
+**Using it:** exactly the group calls, with this `group.id`: `GET /chat/messages`, `POST /chat/message`, `POST /chat/read`, `DELETE /chat/message`, and the same `chat.message.new` / `chat.message.deleted` frames and pushes. Everybody, the driver too, can delete only their own messages. Everything else for groups (rename, delete, polls, templates, join, leave, add or remove people, linked shifts) is refused for a ride chat: hide those controls.
+
+**When it ends:**
+- The ride's end time passes, or the driver cancels the ride: the conversation is archived on the server and cannot be read again. Everyone in it gets `chat.group.ended`. Show "this ride has ended" and remove it from the list.
+- A rider who cancels their seat loses the chat at once (reads and sends are refused; there is no frame for them).
+- After a reconnect, `GET /chat/rides` is the truth: anything missing from it has ended.
+
+**Done when:** a driver and two riders chat live on a booked ride, an outsider and a rider who cancelled get refusals, and when the ride ends all three apps drop the chat on their own.

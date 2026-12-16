@@ -22,10 +22,16 @@ func summaryOf(access groupAccess) GroupSummary {
 		ServiceId:   access.ServiceID,
 		ServiceName: access.ServiceName,
 		OwnerId:     access.OwnerID,
+		Kind:        constants.Chat_Kind_Service,
+		RideId:      access.RideID,
 		MyStatus:    access.Standing,
 		// the owner is in the group without a member row
 		MemberCount: access.MemberCount + 1,
 		CreatedAt:   access.CreatedAt,
+	}
+
+	if !utils.IsStringEmpty(access.RideID) {
+		summary.Kind = constants.Chat_Kind_Ride
 	}
 
 	if access.Standing == constants.Chat_Standing_Owner {

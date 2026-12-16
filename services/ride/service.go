@@ -226,10 +226,20 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 			return errors.New(constants.General_Error)
 		}
 
+		// the ride's chat goes with it
+		endedChats, archiveErr := database.ArchiveRideChats(tx, []string{ride.ID}, constants.Chat_Archive_Cancelled)
+		if archiveErr != nil {
+			tx.Rollback()
+			logger.LogError(sessionId, archiveErr)
+			return errors.New(constants.General_Error)
+		}
+
 		if err := tx.Commit().Error; err != nil {
 			logger.LogError(sessionId, err)
 			return errors.New(constants.Unknown_Error)
 		}
+
+		database.PublishRideChatsEnded(sessionId, endedChats)
 
 		err := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.GenerateShortCode(ride.ID))
 		if err != nil {
@@ -572,12 +582,28 @@ func CancelRideSeries(orgCtx *gin.Context, sessionId, rideId string) (rootId str
 		deletedRides = append(deletedRides, ride)
 	}
 
+	deletedIds := make([]string, 0, len(deletedRides))
+	for _, ride := range deletedRides {
+		deletedIds = append(deletedIds, ride.ID)
+	}
+
+	endedChats, e := database.ArchiveRideChats(tx, deletedIds, constants.Chat_Archive_Cancelled)
+	if e != nil {
+		tx.Rollback()
+		logger.LogError(sessionId, e)
+		err = errors.New(constants.General_Error)
+		deletedRides = nil
+		return
+	}
+
 	if e := tx.Commit().Error; e != nil {
 		logger.LogError(sessionId, e)
 		err = errors.New(constants.Unknown_Error)
 		deletedRides = nil
 		return
 	}
+
+	database.PublishRideChatsEnded(sessionId, endedChats)
 
 	for _, ride := range deletedRides {
 		if e := redis.DeleteRedisValue(database.DatabaseConn.RedisConn, utils.GenerateShortCode(ride.ID)); e != nil {
