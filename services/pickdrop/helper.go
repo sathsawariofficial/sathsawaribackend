@@ -2106,6 +2106,7 @@ func insertAdvertisement(tx *gorm.DB, serviceId, ownerId string, request Adverti
 		RoutePoints:   pq.StringArray(points),
 		CreatedBy:     ownerId,
 	}
+	ad.ShareCode = utils.GenerateShortCode(ad.ID)
 
 	if err = tx.Create(&ad).Error; err != nil {
 		return
@@ -2235,6 +2236,7 @@ func queryAdvertisements(orgCtx *gin.Context, serviceId string, filter Advertise
 			pick_drop_advertisements.days_of_week,
 			pick_drop_advertisements.start_time,
 			pick_drop_advertisements.end_time,
+			pick_drop_advertisements.share_code,
 			(SELECT COUNT(*) FROM pick_drop_vehicles
 				JOIN vehicles ON vehicles.id = pick_drop_vehicles.vehicle_id AND vehicles.status = ?
 				WHERE pick_drop_vehicles.service_id = pick_drop_advertisements.service_id
@@ -3565,6 +3567,22 @@ func routeStopCount(route string) int {
 	}
 
 	return len(stops)
+}
+
+// findOfferedAdvertisementByCode finds the advertisement a share link belongs to while
+// it still exists and its service is offered.
+func findOfferedAdvertisementByCode(orgCtx *gin.Context, shareCode string) (adId string, err error) {
+	ctx, cancel := withTimeout(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).
+		Table("pick_drop_advertisements").
+		Joins("JOIN pick_drop_services ON pick_drop_services.id = pick_drop_advertisements.service_id AND pick_drop_services.status = ?", constants.Status_Active).
+		Where("pick_drop_advertisements.share_code = ?", shareCode).
+		Limit(1).
+		Pluck("pick_drop_advertisements.id", &adId).Error
+
+	return
 }
 
 // findOfferedServiceByCode finds the service a share link belongs to while its owner

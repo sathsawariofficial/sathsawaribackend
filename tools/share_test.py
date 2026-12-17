@@ -286,9 +286,36 @@ st, loc = open_link(RQ2_LINK)
 check("C9 a request that went with its account stops opening", st == 302 and loc.endswith("?page=expired"), (st, loc))
 
 # =============================================================================
+section("E · an advertisement's link is persistent too")
+# =============================================================================
+st, r = call("GET", "/pickdrop/advertisements?page=1", OWNER)
+ads = d(r, "advertisements") or []
+AD = ads[0]["id"] if ads else ""
+AD_LINK = ads[0].get("openUrl", "") if ads else ""
+check("E1 the owner's advertisement carries a link", bool(AD_LINK) and "/ad/" in AD_LINK, (st, r))
+check("E2 its code is stored on the advertisement",
+      sql(f"SELECT share_code FROM pick_drop_advertisements WHERE id='{AD}'") == AD_LINK.rsplit("/", 1)[-1])
+st, loc = open_link(AD_LINK)
+check("E3 opening it sends the browser to the advertisement", st == 302 and loc.endswith(f"?page=advertisement&advertisement_id={AD}"), (st, loc))
+RIDER = login(M(3))
+st, r = call("GET", "/pickdrop/advertisements/search?search=Stop&page=1", OPEN_TOKEN)
+found = [x for x in (d(r, "advertisements") or []) if x.get("id") == AD]
+check("E4 a passenger finding it in the search gets the same link", bool(found) and found[0].get("openUrl") == AD_LINK, (st, r))
+st, r = call("POST", "/pickdrop/advertisement", OWNER, {"title": "QA second run", "description": "", "fare": 100, "daysOfWeek": [1],
+    "startTime": "06:30", "endTime": "08:30", "locations": [{"location": "Stop A", "lat": 33.6, "lng": 73.0}, {"location": "Stop B", "lat": 33.7, "lng": 73.1}]})
+AD2_LINK = d(r, "openUrl")
+check("E5 creating an advertisement gives its link back", st == 200 and "/ad/" in (AD2_LINK or "") and AD2_LINK != AD_LINK, (st, r))
+check("E6 a service's code does not open an advertisement", open_link(S_LINK.replace("/p/", "/ad/"))[1].endswith("?page=expired"))
+st, r = call("PATCH", "/pickdrop", OWNER, {"name": f"Share QA {SUF} again"})
+check("E7 renaming the service leaves the link working", open_link(AD_LINK)[1].endswith(f"advertisement_id={AD}"))
+AD2 = sql(f"SELECT id FROM pick_drop_advertisements WHERE share_code='{AD2_LINK.rsplit('/', 1)[-1]}'")
+st, r = call("DELETE", f"/pickdrop/advertisement?advertisement_id={AD2}", OWNER)
+check("E8 a deleted advertisement's link lands on the expired page", st == 200 and open_link(AD2_LINK)[1].endswith("?page=expired"), (st, r))
+
+# =============================================================================
 section("D · nothing else leaks through a link")
 # =============================================================================
-for path in ("/s/zzzz", "/sr/zzzz", "/p/zzzz", "/s/..%2f..%2fetc", "/p/%27%20OR%201=1--"):
+for path in ("/s/zzzz", "/sr/zzzz", "/p/zzzz", "/ad/zzzz", "/s/..%2f..%2fetc", "/p/%27%20OR%201=1--"):
     st, loc = open_link("http://x" + path)
     check(f"D {path} lands on the expired page", st in (302, 404) and (st == 404 or loc.endswith("?page=expired")), (st, loc))
 st, loc = open_link(SH_LINK)

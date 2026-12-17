@@ -899,6 +899,29 @@ func GetOwnerDashboard(ctx *gin.Context, sessionId, driverId string) (resp utils
 	return
 }
 
+// OpenAdvertisement resolves an advertisement's share link to the advertisement, found
+// for as long as it exists and its service is offered. Only the id leaves here.
+func OpenAdvertisement(ctx *gin.Context, sessionId, shareCode string) (adId string, err error) {
+	logger.LogInfo("Request received in OpenAdvertisement", sessionId)
+
+	if utils.IsStringEmpty(shareCode) {
+		return "", fmt.Errorf(constants.Not_Found, "advertisement")
+	}
+
+	if adId, err = findOfferedAdvertisementByCode(ctx, shareCode); err != nil {
+		logger.LogError(sessionId, "failed to open the advertisement link error: "+err.Error())
+		return "", fmt.Errorf(constants.Failed_To_Do_Job, "open the advertisement")
+	}
+
+	if adId == "" {
+		return "", fmt.Errorf(constants.Not_Found, "advertisement")
+	}
+
+	logger.LogInfo("Response returned from OpenAdvertisement", sessionId)
+
+	return
+}
+
 // OpenService resolves a service's share link to the service, which is found for as
 // long as its owner offers it. Nothing but the id leaves here, what the service shows
 // is read, with the reader's own standing, by the calls the app makes once it opens.

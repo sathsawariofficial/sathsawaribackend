@@ -349,6 +349,7 @@ type AdvertisementRequest struct {
 
 type AdvertisementResponse struct {
 	AdvertisementId string `json:"advertisementId"`
+	OpenURL         string `json:"openUrl"`
 }
 
 // AdvertisementSearch is what a passenger narrows the advertisements down by. The
@@ -361,20 +362,22 @@ type AdvertisementSearch struct {
 }
 
 type AdvertisementItem struct {
-	ID           string                `json:"id"`
-	ServiceId    string                `json:"serviceId"`
-	ServiceName  string                `json:"serviceName"`
-	OwnerName    string                `json:"ownerName"`
-	OwnerMobile  string                `json:"ownerMobile"`
-	Title        string                `json:"title"`
-	Description  string                `json:"description"`
-	Fare         float64               `json:"fare"`
-	DaysOfWeek   []int                 `json:"daysOfWeek"`
-	StartTime    string                `json:"startTime"`
-	EndTime      string                `json:"endTime"`
-	VehicleCount int64                 `json:"vehicleCount"`
-	Locations    []utils.RouteLocation `json:"locations"`
-	CreatedAt    time.Time             `json:"createdAt"`
+	ID           string  `json:"id"`
+	ServiceId    string  `json:"serviceId"`
+	ServiceName  string  `json:"serviceName"`
+	OwnerName    string  `json:"ownerName"`
+	OwnerMobile  string  `json:"ownerMobile"`
+	Title        string  `json:"title"`
+	Description  string  `json:"description"`
+	Fare         float64 `json:"fare"`
+	DaysOfWeek   []int   `json:"daysOfWeek"`
+	StartTime    string  `json:"startTime"`
+	EndTime      string  `json:"endTime"`
+	VehicleCount int64   `json:"vehicleCount"`
+	// the advertisement's share link, its own for good
+	OpenURL   string                `json:"openUrl,omitempty"`
+	Locations []utils.RouteLocation `json:"locations"`
+	CreatedAt time.Time             `json:"createdAt"`
 }
 
 type MyAdvertisementsResponse struct {

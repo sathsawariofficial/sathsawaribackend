@@ -81,6 +81,7 @@ func main() {
 	router.GET("/s/:id", shift.GetOpenShiftHandler)
 	router.GET("/sr/:id", shift.GetOpenShiftHandler)
 	router.GET("/p/:id", pickdrop.GetOpenServiceHandler)
+	router.GET("/ad/:id", pickdrop.GetOpenAdvertisementHandler)
 
 	v1 := router.Group(constants.Api_Prefix)
 	{

@@ -391,6 +391,10 @@ func createPickDropConstraints(db *gorm.DB) error {
 		`UPDATE pick_drop_services SET share_code = substr(md5(id), 1, 11) WHERE COALESCE(share_code, '') = ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_services_share_code
 			ON pick_drop_services (share_code) WHERE share_code <> ''`,
+		// the same for advertisements
+		`UPDATE pick_drop_advertisements SET share_code = substr(md5(id), 1, 11) WHERE COALESCE(share_code, '') = ''`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_advertisements_share_code
+			ON pick_drop_advertisements (share_code) WHERE share_code <> ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_pick_drop_drivers_open
 			ON pick_drop_drivers (driver_id) WHERE status IN ('pending', 'approved')`,
 		// replaces idx_pick_drop_passengers_open (one open row per passenger, full

@@ -689,6 +689,8 @@ func CreateOpenRideLink(urlType, shortCode string) string {
 		return constants.SHIFT_REQUEST_BASE_URL + shortCode
 	case constants.LIKE_TYPE_PICKDROP_URL:
 		return constants.PICKDROP_BASE_URL + shortCode
+	case constants.LIKE_TYPE_PICKDROP_AD_URL:
+		return constants.PICKDROP_AD_BASE_URL + shortCode
 	default:
 		return constants.RIDE_BASE_URL + shortCode
 	}

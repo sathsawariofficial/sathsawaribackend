@@ -559,7 +559,7 @@ owner = {"name": "2 · Pick & Drop · Owner", "item": [
         body={"title": "Bahria to F-8 school run", "description": "Morning pick up in an AC van", "fare": 6000,
               "daysOfWeek": [1, 2, 3, 4, 5], "startTime": "06:30", "endTime": "08:30",
               "locations": [at(*BAHRIA, "06:45"), at(*DHA, "07:10"), at(*ROOTS, "08:00")]},
-        tests=save("advertisement_id", "r.data.advertisementId"),
+        tests=save("advertisement_id", "r.data.advertisementId") + ['pm.environment.set("advertisement_code", r.data.openUrl.split("/").pop());'],
         desc=("Up to ten places, each with the time it is reached, all between startTime and endTime. An owner "
               "may hold approved vehicles times two advertisements."),
         examples=["Create advertisement", "Create second advertisement", "Advertisement over the limit (refused)",
@@ -1773,6 +1773,7 @@ sharing = {"name": "14 · Share Links", "description": (
     "request_id=. Temporary like a ride's: a shift's link stops once the shift is deleted or has ended, a "
     "request's once the passenger takes it back or leaves. openUrl comes on the create response and on every "
     "shift summary (while the shift is active) and shift request.\n\n"
+    "PICK & DROP ADVERTISEMENTS. /ad/{code} opens ?page=advertisement&advertisement_id=. Persistent like a service link. openUrl comes on the create response, the owner's list and the public advertisement search.\n\n"
     "PICK & DROP SERVICES. /p/{code} opens ?page=pickdrop&service_id=. PERSISTENT: the code belongs to the service "
     "for good, is kept in the database, and survives a restart or a wiped cache. It opens the service for as long "
     "as its owner offers it and sends to ?page=expired while the service is disabled. openUrl comes on the "
@@ -1790,6 +1791,11 @@ sharing = {"name": "14 · Share Links", "description": (
         desc=("302 to ?page=pickdrop&service_id=<id>. The link never changes for a service and works for as long "
               "as the owner offers it; a disabled service redirects to ?page=expired."),
         examples=["Share · open a service link"]),
+    req("Open An Advertisement Link", "GET", "/ad/{{advertisement_code}}", "owner_session",
+        desc=("302 to ?page=advertisement&advertisement_id=<id>. PERSISTENT: the code is the advertisement's own, "
+              "kept in the database; it opens while the advertisement exists and its service is offered, and "
+              "redirects to ?page=expired after the owner deletes it or disables the service. Saved by Create "
+              "Advertisement into advertisement_code.")),
 ]}
 
 CONSOLE_PERMS = (

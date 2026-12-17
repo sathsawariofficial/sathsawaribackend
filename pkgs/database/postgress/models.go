@@ -757,9 +757,12 @@ type PickDropAdvertisement struct {
 	StartLocation string         `json:"start_location" gorm:"not null"`
 	EndLocation   string         `json:"end_location" gorm:"not null"`
 	RoutePoints   pq.StringArray `json:"route_points" gorm:"type:text[]"`
-	CreatedBy     string         `json:"created_by"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	// the short code of the advertisement's share link, its own for good; it opens
+	// only while the advertisement exists and its service is offered
+	ShareCode string    `json:"share_code"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type PickDropAdvertisementLocation struct {
@@ -896,6 +899,7 @@ type AdvertisementDetails struct {
 	StartTime     string        `json:"start_time"`
 	EndTime       string        `json:"end_time"`
 	VehicleCount  int64         `json:"vehicle_count"`
+	ShareCode     string        `json:"share_code"`
 	CreatedAt     time.Time     `json:"created_at"`
 }
 

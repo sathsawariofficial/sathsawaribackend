@@ -7735,7 +7735,8 @@
                   "    console.log(\"advertisement_id saved:\", r.data.advertisementId);",
                   "} else {",
                   "    console.error(\"advertisement_id not found in response\");",
-                  "}"
+                  "}",
+                  "pm.environment.set(\"advertisement_code\", r.data.openUrl.split(\"/\").pop());"
                 ],
                 "type": "text/javascript",
                 "packages": {}
@@ -32500,7 +32501,7 @@
     },
     {
       "name": "14 \u00b7 Share Links",
-      "description": "Anything a user can pass on has a link, and the link is the openUrl the API gives out. Opening it needs no sign in: it sends the browser on to the app (302), which then reads the thing with the reader's own login. These requests are not under /api/v1.\n\nRIDES AND RIDE REQUESTS. /r/{code} and /rq/{code}, temporary: they stop opening once the ride is over or cancelled.\n\nSHIFTS AND SHIFT REQUESTS. /s/{code} opens ?page=shift&shift_id=, /sr/{code} opens ?page=shiftrequests&request_id=. Temporary like a ride's: a shift's link stops once the shift is deleted or has ended, a request's once the passenger takes it back or leaves. openUrl comes on the create response and on every shift summary (while the shift is active) and shift request.\n\nPICK & DROP SERVICES. /p/{code} opens ?page=pickdrop&service_id=. PERSISTENT: the code belongs to the service for good, is kept in the database, and survives a restart or a wiped cache. It opens the service for as long as its owner offers it and sends to ?page=expired while the service is disabled. openUrl comes on the enable response, on GET /pickdrop and on the passenger and driver service searches.\n\nEvery request here takes the last segment of an openUrl. The create requests of folders 2, 5 and 6 save it into service_code, shift_code and shift_request_code. An unknown or finished code redirects to ?page=expired.",
+      "description": "Anything a user can pass on has a link, and the link is the openUrl the API gives out. Opening it needs no sign in: it sends the browser on to the app (302), which then reads the thing with the reader's own login. These requests are not under /api/v1.\n\nRIDES AND RIDE REQUESTS. /r/{code} and /rq/{code}, temporary: they stop opening once the ride is over or cancelled.\n\nSHIFTS AND SHIFT REQUESTS. /s/{code} opens ?page=shift&shift_id=, /sr/{code} opens ?page=shiftrequests&request_id=. Temporary like a ride's: a shift's link stops once the shift is deleted or has ended, a request's once the passenger takes it back or leaves. openUrl comes on the create response and on every shift summary (while the shift is active) and shift request.\n\nPICK & DROP ADVERTISEMENTS. /ad/{code} opens ?page=advertisement&advertisement_id=. Persistent like a service link. openUrl comes on the create response, the owner's list and the public advertisement search.\n\nPICK & DROP SERVICES. /p/{code} opens ?page=pickdrop&service_id=. PERSISTENT: the code belongs to the service for good, is kept in the database, and survives a restart or a wiped cache. It opens the service for as long as its owner offers it and sends to ?page=expired while the service is disabled. openUrl comes on the enable response, on GET /pickdrop and on the passenger and driver service searches.\n\nEvery request here takes the last segment of an openUrl. The create requests of folders 2, 5 and 6 save it into service_code, shift_code and shift_request_code. An unknown or finished code redirects to ?page=expired.",
       "item": [
         {
           "name": "Open A Shift Link",
@@ -32731,8 +32732,38 @@
               "body": "{\n    \"redirectsTo\": \"https://sathsawari.com/?page=pickdrop&service_id=50c9024f-aa76-4d9a-b480-ee8f1bf15a7d\"\n}"
             }
           ]
+        },
+        {
+          "name": "Open An Advertisement Link",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{owner_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/ad/{{advertisement_code}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "ad",
+                "{{advertisement_code}}"
+              ]
+            },
+            "description": "302 to ?page=advertisement&advertisement_id=<id>. PERSISTENT: the code is the advertisement's own, kept in the database; it opens while the advertisement exists and its service is offered, and redirects to ?page=expired after the owner deletes it or disables the service. Saved by Create Advertisement into advertisement_code."
+          },
+          "response": []
         }
-      ]
+      ],
+      "request": null
     },
     {
       "name": "15 \u00b7 Admin Console: Roles, Audit, Complaints, Settings",

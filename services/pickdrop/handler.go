@@ -808,7 +808,7 @@ func CreateAdvertisementHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from CreateAdvertisementHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, advertisementResp(adId))
+	ctx.JSON(http.StatusOK, advertisementResp(adId, utils.GenerateShortCode(adId)))
 }
 
 // the owner's advertisements with how many more are allowed
@@ -1514,6 +1514,23 @@ func GetOwnerDashboardHandler(ctx *gin.Context) {
 	logger.LogInfo("Response returned from GetOwnerDashboardHandler", sessionId)
 
 	ctx.JSON(http.StatusOK, resp)
+}
+
+// GetOpenAdvertisementHandler is what an advertisement's share link opens, served at
+// /ad/:id. It sends the browser on to the app, on the advertisement while it is still
+// offered and on the expired page when not.
+func GetOpenAdvertisementHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetOpenAdvertisementHandler", sessionId)
+
+	adId, err := OpenAdvertisement(ctx, sessionId, ctx.Param("id"))
+	if err != nil {
+		logger.LogError(sessionId, err)
+		ctx.Redirect(http.StatusFound, constants.APP_BASE_URL+"?page=expired")
+		return
+	}
+
+	ctx.Redirect(http.StatusFound, fmt.Sprintf("%s?page=advertisement&advertisement_id=%s", constants.APP_BASE_URL, adId))
 }
 
 // GetOpenServiceHandler is what a service's share link opens. It sends the browser on

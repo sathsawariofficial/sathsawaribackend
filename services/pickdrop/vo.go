@@ -72,6 +72,15 @@ func serviceLink(shareCode, status string) string {
 	return utils.CreateOpenRideLink(constants.LIKE_TYPE_PICKDROP_URL, shareCode)
 }
 
+// advertisementLink is the link that opens an advertisement, its own for good.
+func advertisementLink(shareCode string) string {
+	if shareCode == "" {
+		return ""
+	}
+
+	return utils.CreateOpenRideLink(constants.LIKE_TYPE_PICKDROP_AD_URL, shareCode)
+}
+
 func mapMemberVehicles(rows []postgress.PickDropVehicleDetails) []MemberVehicle {
 	vehicles := []MemberVehicle{}
 
@@ -484,12 +493,13 @@ func availablePassengersResp(resp AvailablePassengersResponse) utils.APIResponse
 	return utils.APIResponse{Code: http.StatusOK, Message: constants.Success, Data: resp}
 }
 
-func advertisementResp(adId string) utils.APIResponse {
+func advertisementResp(adId, shareCode string) utils.APIResponse {
 	return utils.APIResponse{
 		Code:    http.StatusOK,
 		Message: fmt.Sprintf(constants.Created_Successfully, "Advertisement"),
 		Data: AdvertisementResponse{
 			AdvertisementId: adId,
+			OpenURL:         advertisementLink(shareCode),
 		},
 	}
 }
@@ -525,6 +535,7 @@ func mapAdvertisements(ads []postgress.AdvertisementDetails, locations []postgre
 			StartTime:    ad.StartTime,
 			EndTime:      ad.EndTime,
 			VehicleCount: ad.VehicleCount,
+			OpenURL:      advertisementLink(ad.ShareCode),
 			Locations:    adLocations,
 			CreatedAt:    ad.CreatedAt,
 		})

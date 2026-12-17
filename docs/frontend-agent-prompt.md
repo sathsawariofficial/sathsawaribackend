@@ -1335,6 +1335,7 @@ Rides and ride requests already have a share link (`openUrl`). Shifts, shift req
 | Shift | `https://sathsawari.com/s/<code>` | `?page=shift&shift_id=<id>` | While the shift is active. Temporary: it stops when the shift is deleted or its end date passes. |
 | Shift request | `https://sathsawari.com/sr/<code>` | `?page=shiftrequests&request_id=<id>` | While the request stands. Temporary: it stops when the passenger takes it back or their account goes. |
 | Pick & Drop service | `https://sathsawari.com/p/<code>` | `?page=pickdrop&service_id=<id>` | **Persistent.** The same link for the service's whole life, until the owner stops offering it. |
+| Pick & Drop advertisement | `https://sathsawari.com/ad/<code>` | `?page=advertisement&advertisement_id=<id>` | **Persistent.** The advertisement's own link while it exists and its service is offered; expired after the owner deletes it or disables the service. |
 
 A link that no longer works redirects to `?page=expired`, the page rides already use. The server only redirects, it never returns data from a link: when the app opens on `shift_id`, `request_id` or `service_id` it reads the thing with the signed-in user's own token, so who may see what does not change.
 
@@ -1349,6 +1350,8 @@ Always use the string as given, never build a link from an id.
 | `POST /passenger/shift/request` | `data.openUrl` |
 | `GET /passenger/shift/requests`, `GET /shift/requests` | each request's `openUrl` |
 | `POST /pickdrop` | `data.openUrl` |
+| `POST /pickdrop/advertisement` | `data.openUrl` |
+| `GET /pickdrop/advertisements` (owner), `GET /pickdrop/advertisements/search` | each advertisement's `openUrl` |
 | `GET /pickdrop`, `GET /passenger/pickdrop` and the service searches | `service.openUrl` / each row's `openUrl`. **Left out for a disabled service.** |
 
 ## 51. The persistent service link
@@ -1360,7 +1363,7 @@ Always use the string as given, never build a link from an id.
 
 ## 52. Handling an opened link
 
-1. Parse `page`. For `shift`, `shiftrequests` and `pickdrop`, route to that screen with the id and fetch it with the existing detail call (`GET /shift/detail`, `/passenger/shift/detail`, the request lists, `GET /pickdrop` or the search).
+1. Parse `page`. For `shift`, `shiftrequests`, `pickdrop` and `advertisement` (open the advertisement's service page from the search item's `serviceId`, highlighting the advertisement), route to that screen with the id and fetch it with the existing detail call (`GET /shift/detail`, `/passenger/shift/detail`, the request lists, `GET /pickdrop` or the search).
 2. Not signed in: go through sign in, then continue to the same screen with the same id.
 3. The detail call refusing (the person has no access to that shift, say) is shown as its `message`. A shift link gives nobody access to a shift they are not on.
 4. `?page=expired` shows the existing expired screen.

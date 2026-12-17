@@ -22,6 +22,7 @@ const (
 	SHIFT_BASE_URL         = APP_BASE_URL + "s/"
 	SHIFT_REQUEST_BASE_URL = APP_BASE_URL + "sr/"
 	PICKDROP_BASE_URL      = APP_BASE_URL + "p/"
+	PICKDROP_AD_BASE_URL   = APP_BASE_URL + "ad/"
 )
 
 // place alerts

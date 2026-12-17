@@ -497,7 +497,7 @@ const (
 
 	// pick & drop and shift limits
 	Service_Name_Min_Len            = 3
-	Service_Name_Max_Len            = 100
+	Service_Name_Max_Len            = 200
 	Title_Min_Len                   = 3
 	Title_Max_Len                   = 100
 	Description_Max_Len             = 500
@@ -910,6 +910,7 @@ const (
 	LIKE_TYPE_SHIFT_URL         = "SHIFT_URL"
 	LIKE_TYPE_SHIFT_REQUEST_URL = "SHIFT_REQUEST_URL"
 	LIKE_TYPE_PICKDROP_URL      = "PICKDROP_URL"
+	LIKE_TYPE_PICKDROP_AD_URL   = "PICKDROP_AD_URL"
 )
 
 // place notifications: a passenger follows places to hear about the rides taking them
