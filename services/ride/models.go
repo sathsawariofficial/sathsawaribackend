@@ -84,11 +84,19 @@ type UpdateRideRequest struct {
 	EndLocation          *string   `json:"endLocation"`
 	RoutePoints          *[]string `json:"routePoints"`
 	RouteDetails         *string   `json:"routeDetails"`
+	Fare                 *float64  `json:"fare"`
 }
 
 // EditsRide says whether the request moves the ride in time or in space, which is
 // what the 30 minute rule is about, as opposed to its seats or its status.
 func (request UpdateRideRequest) EditsRide() bool {
+	return request.StartDatetime != nil || request.EstimatedEndDatetime != nil || request.StartLocation != nil ||
+		request.EndLocation != nil || request.RoutePoints != nil || request.RouteDetails != nil || request.Fare != nil
+}
+
+// MovesRide says whether the request changes when or where the ride goes, which is
+// what riders are told about, apart from the fare.
+func (request UpdateRideRequest) MovesRide() bool {
 	return request.StartDatetime != nil || request.EstimatedEndDatetime != nil || request.StartLocation != nil ||
 		request.EndLocation != nil || request.RoutePoints != nil || request.RouteDetails != nil
 }

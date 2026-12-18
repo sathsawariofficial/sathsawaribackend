@@ -470,7 +470,7 @@ const (
 	RouteDetails_Max_Len      = 200
 	RoutePoints_Max_Len       = 5
 	Fare_Min_Len              = 0
-	Fare_Max_Len              = 100000
+	Fare_Max_Len              = 1000000
 	Rating_Min_Value          = 1
 	Rating_Max_Value          = 5
 	Rating_Comment_Max_Len    = 300

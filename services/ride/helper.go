@@ -818,6 +818,9 @@ func applyRideEdit(tx *gorm.DB, sessionId string, ride postgress.Ride, request U
 	if request.RouteDetails != nil {
 		updates["route_details"] = *request.RouteDetails
 	}
+	if request.Fare != nil {
+		updates["fare"] = *request.Fare
+	}
 
 	return true, nil
 }
@@ -847,5 +850,20 @@ func notifyRideChanged(ctx *gin.Context, sessionId, rideId string, updates map[s
 	for _, rider := range riders {
 		utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_UPDATED, rider, constants.Role_Passenger,
 			"Your ride was changed", message, map[string]string{"rideId": rideId})
+	}
+}
+
+// notifyRideFareChanged tells the riders holding a seat that the fare moved.
+func notifyRideFareChanged(ctx *gin.Context, sessionId string, ride postgress.Ride, fare float64) {
+	riders, err := database.RideRiders(database.DatabaseConn.Postgres.WithContext(ctx), ride.ID)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return
+	}
+
+	message := fmt.Sprintf("The fare of your ride from %s to %s is now %v", ride.StartLocation, ride.EndLocation, fare)
+	for _, rider := range riders {
+		utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_UPDATED, rider, constants.Role_Passenger,
+			"Your ride was changed", message, map[string]string{"rideId": ride.ID})
 	}
 }

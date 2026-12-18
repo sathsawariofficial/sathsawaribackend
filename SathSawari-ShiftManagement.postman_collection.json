@@ -18736,14 +18736,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"numberOfSeats\": 2\n}",
+              "raw": "{\n    \"numberOfSeats\": 2,\n    \"fare\": 750\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Only the driver of the ride. Send only what changes. TIME AND PLACES: startDatetime, estimatedEndDatetime (YYYY-MM-DD HH:MM:SS, Pakistan time), startLocation, endLocation, routePoints (replaces the list), routeDetails. They can be changed until 30 minutes before the ride starts, after that the ride is refused as too late (its seats can still be changed). The same rules as creating apply: nothing in the past, at most 30 days ahead, the end after the start, two different places, and no clash with another ride of the driver or the vehicle. A closed ride cannot be changed. Riders holding a seat who have an account are pushed ride_updated with rideId; the answer is a plain success, read the ride again for the new values. SEATS AND STATUS: Seats stay between the seats already booked and the vehicle's seats. status inactive cancels the ride through the cancellation guards and archives it. status active only matters for a ride the worker closed: one that has ended stays closed, and one still ahead must not clash with anything the driver or vehicle took on meanwhile. An empty status changes nothing."
+            "description": "Only the driver of the ride. Send only what changes. TIME AND PLACES: startDatetime, estimatedEndDatetime (YYYY-MM-DD HH:MM:SS, Pakistan time), startLocation, endLocation, routePoints (replaces the list), routeDetails. They can be changed until 30 minutes before the ride starts, after that the ride is refused as too late (its seats can still be changed). The same rules as creating apply: nothing in the past, at most 30 days ahead, the end after the start, two different places, and no clash with another ride of the driver or the vehicle. A closed ride cannot be changed. Riders holding a seat who have an account are pushed ride_updated with rideId; the answer is a plain success, read the ride again for the new values. SEATS AND STATUS: Seats stay between the seats already booked and the vehicle's seats. status inactive cancels the ride through the cancellation guards and archives it. status active only matters for a ride the worker closed: one that has ended stays closed, and one still ahead must not clash with anything the driver or vehicle took on meanwhile. An empty status changes nothing. FARE: fare (0 to 1000000, 0 means free) follows the same 30 minute rule as the time and places: it can be changed until 30 minutes before the ride starts, after that it is refused as too late, and a closed ride cannot be changed; riders holding a seat are pushed ride_updated. Frontend call: PATCH {{base-url}}/api/v1/driver/ride/update?ride_id=<rideId> with header Authorization: Bearer <driver session> and body {\"fare\": 750}. fare can be sent alone or together with the other fields. Success: plain success; errors: fare out of range, ride closed, not the driver's ride."
           },
           "response": [
             {

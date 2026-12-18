@@ -207,6 +207,10 @@ func ValidateDriverRide(driverId, status string) error {
 // sent field is well formed. Whether it fits the ride, and whether there is still time
 // to change it, is decided with the ride in hand.
 func validateRideEdit(request UpdateRideRequest) error {
+	if request.Fare != nil && (*request.Fare < constants.Fare_Min_Len || *request.Fare > constants.Fare_Max_Len) {
+		return fmt.Errorf("value of the fare should be between %v and %v", constants.Fare_Min_Len, constants.Fare_Max_Len)
+	}
+
 	for field, value := range map[string]*string{
 		"start date": request.StartDatetime, "estimated end date": request.EstimatedEndDatetime,
 	} {

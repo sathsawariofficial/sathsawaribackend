@@ -306,6 +306,7 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 	}
 
 	edited := false
+	fareChanged := request.Fare != nil && *request.Fare != ride.Fare
 	if request.EditsRide() {
 		var err error
 		if edited, err = applyRideEdit(tx, sessionId, ride, request, updates); err != nil {
@@ -356,8 +357,12 @@ func UpdateRide(orgCtx *gin.Context, sessionId, rideId string, request UpdateRid
 		return errors.New(constants.Unknown_Error)
 	}
 
-	if edited && ride.SeatsTaken > 0 {
+	if edited && request.MovesRide() && ride.SeatsTaken > 0 {
 		notifyRideChanged(orgCtx, sessionId, ride.ID, updates, ride)
+	}
+
+	if fareChanged && ride.SeatsTaken > 0 {
+		notifyRideFareChanged(orgCtx, sessionId, ride, *request.Fare)
 	}
 
 	logger.LogInfo("Response returned from UpdateRide", sessionId)
