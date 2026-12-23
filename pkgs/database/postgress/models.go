@@ -114,6 +114,104 @@ type AdminProfile struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// AgentProfile is what is only true of somebody while they are an agent: the code
+// they are known by, which is also what their referral link carries, and where they
+// live. It is written by the admin who makes the account and exists exactly while the
+// user holds the agent role. The code is not the primary key and never changes.
+type AgentProfile struct {
+	UserID    string    `json:"user_id" gorm:"primary_key"`
+	Code      string    `json:"code" gorm:"uniqueIndex;not null"`
+	Address   string    `json:"address" gorm:"not null"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AgentReferral is one person an agent brought. A person has one referral for good, so
+// nobody can be claimed by a second agent. It stays pending until the number they
+// registered with is proved, and only a registered one counts and pays.
+type AgentReferral struct {
+	ID           string     `json:"id" gorm:"primary_key"`
+	AgentID      string     `json:"agent_id" gorm:"index;not null"`
+	UserID       string     `json:"user_id" gorm:"uniqueIndex;not null"`
+	Role         string     `json:"role" gorm:"not null"`
+	Status       string     `json:"status" gorm:"index;not null"`
+	RegisteredAt *time.Time `json:"registered_at"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// AgentEarning is one amount added to what an agent is owed, written when it is earned
+// with the amount that was in force then, so changing a rate never rewrites history.
+// RefID says what it was earned for (the referral, the ride, the booking) and is
+// unique per agent and kind, which is what stops one ride paying twice.
+type AgentEarning struct {
+	ID         string    `json:"id" gorm:"primary_key"`
+	AgentID    string    `json:"agent_id" gorm:"index;not null"`
+	ReferralID string    `json:"referral_id" gorm:"index"`
+	Kind       string    `json:"kind" gorm:"not null"`
+	Role       string    `json:"role"`
+	Amount     int64     `json:"amount" gorm:"not null"`
+	RefID      string    `json:"ref_id"`
+	Note       string    `json:"note"`
+	CreatedBy  string    `json:"created_by"`
+	CreatedAt  time.Time `json:"created_at" gorm:"index"`
+}
+
+// AgentPayment is money an admin handed to an agent. Nothing here is edited, one made
+// by mistake is voided and stays on record.
+type AgentPayment struct {
+	ID         string     `json:"id" gorm:"primary_key"`
+	AgentID    string     `json:"agent_id" gorm:"index;not null"`
+	Amount     int64      `json:"amount" gorm:"not null"`
+	Note       string     `json:"note"`
+	PaidOn     time.Time  `json:"paid_on"`
+	Status     string     `json:"status" gorm:"index;not null"`
+	RecordedBy string     `json:"recorded_by"`
+	VoidedBy   string     `json:"voided_by"`
+	VoidedAt   *time.Time `json:"voided_at"`
+	CreatedAt  time.Time  `json:"created_at" gorm:"index"`
+}
+
+// AgentBonusRate is what an agent earns for the people they bring in as one role. The
+// row with an empty AgentID is the rate everybody gets, a row with an agent's id
+// replaces it for that agent and that role alone. Amounts are whole rupees, and the
+// bonus for activity only runs for PeriodDays after the person registered, for at
+// most ActivityCap times, where 0 is no limit.
+type AgentBonusRate struct {
+	AgentID           string    `json:"agent_id" gorm:"primaryKey;default:''"`
+	Role              string    `json:"role" gorm:"primaryKey"`
+	RegistrationBonus int64     `json:"registration_bonus" gorm:"not null;default:0"`
+	ActivityBonus     int64     `json:"activity_bonus" gorm:"not null;default:0"`
+	PeriodDays        int       `json:"period_days" gorm:"not null;default:0"`
+	ActivityCap       int       `json:"activity_cap" gorm:"not null;default:0"`
+	UpdatedBy         string    `json:"updated_by"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// AgentSupportMessage is one message in the single conversation an agent has with the
+// console. A message is unread for the side that did not write it for as long as that
+// side's read time is empty.
+type AgentSupportMessage struct {
+	ID          string     `json:"id" gorm:"primary_key"`
+	AgentID     string     `json:"agent_id" gorm:"index;not null"`
+	Sender      string     `json:"sender" gorm:"not null"`
+	SenderID    string     `json:"sender_id" gorm:"not null"`
+	Body        string     `json:"body" gorm:"not null"`
+	AgentReadAt *time.Time `json:"agent_read_at"`
+	AdminReadAt *time.Time `json:"admin_read_at"`
+	CreatedAt   time.Time  `json:"created_at" gorm:"index"`
+}
+
+// UserIDCard is the two sides of somebody's ID card, kept in the private folder. It
+// belongs to the person and not to a role, so any role can be allowed to keep one.
+type UserIDCard struct {
+	UserID    string    `json:"user_id" gorm:"primary_key"`
+	FrontFile string    `json:"front_file" gorm:"not null"`
+	BackFile  string    `json:"back_file" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // AuditLog is one thing an admin did, written after it succeeded and never changed.
 // It keeps the admin's id rather than a reference, so the trail outlives the admin.
 type AuditLog struct {

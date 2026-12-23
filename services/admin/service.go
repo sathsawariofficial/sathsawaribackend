@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
@@ -10,6 +11,7 @@ import (
 	"rideshare/pkgs/utils"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -830,6 +832,173 @@ func GetUserView(ctx *gin.Context, sessionId, userId string) (view AdminUserView
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = notFoundError("User")
 	}
+
+	return
+}
+
+////////////////////////////// AGENTS //////////////////////////////
+
+// CreateAgent makes the agent account. When the console chose no password one is made
+// and returned, and it is only ever returned here.
+func CreateAgent(ctx *gin.Context, sessionId string, request CreateAgentRequest, front, back *multipart.FileHeader) (response CreateAgentResponse, err error) {
+	logger.LogInfo("Request received in CreateAgent", sessionId)
+
+	generated := ""
+	if request.Password == "" {
+		generated = generateTemporaryPassword()
+		request.Password = generated
+	}
+
+	agentId, _, existing, err := createAgentAccount(ctx, sessionId, request, front, back)
+	if err != nil {
+		var coded adminError
+		if errors.As(err, &coded) {
+			return
+		}
+
+		logger.LogError(sessionId, err)
+		if err.Error() == constants.Image_Invalid || strings.HasPrefix(err.Error(), "The picture") || err.Error() == constants.Image_Required {
+			return
+		}
+
+		return response, fmt.Errorf(constants.Creation_Failed, "agent")
+	}
+
+	detail, err := getAgent(ctx, agentId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return response, fmt.Errorf(constants.Creation_Failed, "agent")
+	}
+
+	response.AgentItem = detail.AgentItem
+	response.AddedToExisting = existing
+	if !existing {
+		response.TemporaryPassword = generated
+	}
+
+	return
+}
+
+func GetAgents(ctx *gin.Context, sessionId, search, status string, page int) (response AgentsResponse, err error) {
+	logger.LogInfo("Request received in GetAgents", sessionId)
+
+	agents, totalRows, err := getAgents(ctx, search, status, page)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return response, errors.New(constants.Unknown_Error)
+	}
+
+	return AgentsResponse{PageMeta: listMeta(ctx, totalRows), Agents: agents}, nil
+}
+
+func GetAgent(ctx *gin.Context, sessionId, agentId string) (detail AgentDetailResponse, err error) {
+	logger.LogInfo("Request received in GetAgent", sessionId)
+
+	detail, err = getAgent(ctx, agentId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = notFoundError("Agent")
+	}
+
+	return
+}
+
+// SetAgentStatus blocks or restores an agent. Blocking switches the agent role off,
+// which every agent route checks on every request, and ends their session so nothing
+// is pushed to their phone either. What they already earned stays theirs.
+func SetAgentStatus(ctx *gin.Context, sessionId, agentId, status string) (err error) {
+	logger.LogInfo("Request received in SetAgentStatus", sessionId)
+
+	db := database.DatabaseConn.Postgres
+	if !agentExists(db, agentId) {
+		return notFoundError("Agent")
+	}
+
+	err = withRoleStatus(ctx, agentId, constants.Role_Agent, status, ctx.GetString(constants.User_KEY), func(tx *gorm.DB) error { return nil })
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return fmt.Errorf(constants.Update_Failed, "agent")
+	}
+
+	if status == constants.Status_InActive {
+		var user postgress.User
+		if db.Select("mobile").Where("id = ?", agentId).Take(&user).Error == nil && user.Mobile != nil {
+			utils.EndUserSessions(ctx, sessionId, *user.Mobile)
+		}
+	}
+
+	return nil
+}
+
+func GetAgentRates(ctx *gin.Context, sessionId, agentId string) (response AgentRatesResponse, err error) {
+	logger.LogInfo("Request received in GetAgentRates", sessionId)
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+	if agentId != "" && !agentExists(db, agentId) {
+		return response, notFoundError("Agent")
+	}
+
+	rates, err := getAgentRates(db, agentId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return response, errors.New(constants.Unknown_Error)
+	}
+
+	return AgentRatesResponse{AgentId: agentId, Rates: rates}, nil
+}
+
+func RecordAgentPayment(ctx *gin.Context, sessionId string, request AgentPaymentRequest, paidOn time.Time) (paymentId string, due int64, err error) {
+	logger.LogInfo("Request received in RecordAgentPayment", sessionId)
+
+	if paymentId, due, err = recordAgentPayment(ctx, ctx.GetString(constants.User_KEY), request, paidOn); err != nil {
+		var coded adminError
+		if !errors.As(err, &coded) {
+			logger.LogError(sessionId, err)
+			err = fmt.Errorf(constants.Creation_Failed, "payment")
+		}
+
+		return
+	}
+
+	utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_AGENT_PAYMENT, request.AgentId, constants.Role_Agent,
+		constants.NOTIFICATION_TITLE_AGENT_PAYMENT, fmt.Sprintf(constants.NOTIFICATION_MESSAGE_AGENT_PAYMENT, request.Amount, due), nil)
+
+	return
+}
+
+func AddAgentBonus(ctx *gin.Context, sessionId string, request AgentBonusRequest) (err error) {
+	logger.LogInfo("Request received in AddAgentBonus", sessionId)
+
+	if err = addAgentBonus(ctx, ctx.GetString(constants.User_KEY), request); err != nil {
+		var coded adminError
+		if !errors.As(err, &coded) {
+			logger.LogError(sessionId, err)
+			err = fmt.Errorf(constants.Creation_Failed, "bonus")
+		}
+
+		return
+	}
+
+	utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_AGENT_PAYMENT, request.AgentId, constants.Role_Agent,
+		constants.NOTIFICATION_TITLE_AGENT_BONUS, fmt.Sprintf(constants.NOTIFICATION_MESSAGE_AGENT_BONUS, request.Amount), nil)
+
+	return
+}
+
+func ReplyToAgent(ctx *gin.Context, sessionId string, request AgentSupportReplyRequest) (err error) {
+	logger.LogInfo("Request received in ReplyToAgent", sessionId)
+
+	if err = createAgentSupportReply(ctx, ctx.GetString(constants.User_KEY), request); err != nil {
+		var coded adminError
+		if !errors.As(err, &coded) {
+			logger.LogError(sessionId, err)
+			err = fmt.Errorf(constants.Unable_To_Do_Job, "send the reply")
+		}
+
+		return
+	}
+
+	utils.SendUserNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_AGENT_SUPPORT, request.AgentId, constants.Role_Agent,
+		constants.NOTIFICATION_TITLE_AGENT_SUPPORT, constants.NOTIFICATION_MESSAGE_AGENT_SUPPORT, nil)
 
 	return
 }

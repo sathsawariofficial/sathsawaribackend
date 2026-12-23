@@ -785,3 +785,241 @@ func ParseReviewFilter(ctx *gin.Context) (filter ReviewFilter, err error) {
 
 	return
 }
+
+////////////////////////////// AGENTS //////////////////////////////
+
+func ValidateCreateAgent(request *CreateAgentRequest) error {
+	if err := validateAdminName(&request.Name); err != nil {
+		return err
+	}
+
+	request.Mobile = strings.TrimSpace(request.Mobile)
+	if utils.IsStringEmpty(request.Mobile) {
+		return fmt.Errorf(constants.Missing_Data, "Mobile number")
+	}
+
+	if err := utils.IsValidMobileNumber(request.Mobile); err != nil {
+		return err
+	}
+
+	// the same numbers that can sign up, agents are reached through the same codes
+	if !strings.HasPrefix(request.Mobile, constants.Registration_Dial_Code) {
+		return errors.New(constants.Not_Pakistani_Number)
+	}
+
+	if err := validateAgentAddress(&request.Address); err != nil {
+		return err
+	}
+
+	if request.Gender = strings.ToLower(strings.TrimSpace(request.Gender)); request.Gender != "" {
+		if gender := utils.Gender(request.Gender); !gender.IsValid() {
+			return fmt.Errorf(constants.Invalid_Data, "gender")
+		}
+	}
+
+	if request.Password != "" {
+		return validateAdminPassword(request.Password)
+	}
+
+	return nil
+}
+
+func validateAgentAddress(address *string) error {
+	*address = strings.TrimSpace(*address)
+
+	if *address == "" {
+		return fmt.Errorf(constants.Missing_Data, "Address")
+	}
+
+	if length := len([]rune(*address)); length < constants.Agent_Address_Min_Len || length > constants.Agent_Address_Max_Len {
+		return fmt.Errorf("length of the address should be between %v and %v characters", constants.Agent_Address_Min_Len, constants.Agent_Address_Max_Len)
+	}
+
+	return utils.RefuseMarkup("Address", *address)
+}
+
+func ValidateUpdateAgent(agentId string, request *UpdateAgentRequest) error {
+	if err := utils.ValidateId(agentId); err != nil {
+		return err
+	}
+
+	if request.Name == nil && request.Address == nil {
+		return errors.New(constants.General_Error)
+	}
+
+	if request.Name != nil {
+		if err := validateAdminName(request.Name); err != nil {
+			return err
+		}
+	}
+
+	if request.Address != nil {
+		return validateAgentAddress(request.Address)
+	}
+
+	return nil
+}
+
+func ValidateAgentStatus(agentId string, request *AgentStatusRequest) error {
+	if err := utils.ValidateId(agentId); err != nil {
+		return err
+	}
+
+	if request.Status != constants.Status_Active && request.Status != constants.Status_InActive {
+		return fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	return nil
+}
+
+func validateAgentAmount(amount int64, field string) error {
+	if amount < 1 || amount > constants.Agent_Amount_Max {
+		return fmt.Errorf("the %s should be between Rs 1 and %s", field, utils.Rupees(constants.Agent_Amount_Max))
+	}
+
+	return nil
+}
+
+func validateAgentNote(note *string) error {
+	*note = strings.TrimSpace(*note)
+
+	if len([]rune(*note)) > constants.Agent_Note_Max_Len {
+		return fmt.Errorf("the note can be at most %d characters", constants.Agent_Note_Max_Len)
+	}
+
+	return utils.RefuseMarkup("Note", *note)
+}
+
+func ValidateSetAgentRate(request *SetAgentRateRequest) error {
+	if request.AgentId != "" {
+		if err := utils.ValidateId(request.AgentId); err != nil {
+			return err
+		}
+	}
+
+	if !constants.NewAgentBonusRole(request.Role) {
+		return fmt.Errorf(constants.Invalid_Data, "role")
+	}
+
+	for field, amount := range map[string]int64{"registration bonus": request.RegistrationBonus, "activity bonus": request.ActivityBonus} {
+		if amount < 0 || amount > constants.Agent_Amount_Max {
+			return fmt.Errorf("the %s should be between Rs 0 and %s", field, utils.Rupees(constants.Agent_Amount_Max))
+		}
+	}
+
+	if request.PeriodDays < 0 || request.PeriodDays > constants.Agent_Period_Max_Days {
+		return fmt.Errorf("the period should be between 0 and %d days", constants.Agent_Period_Max_Days)
+	}
+
+	if request.ActivityCap < 0 || request.ActivityCap > 100000 {
+		return fmt.Errorf(constants.Invalid_Data, "activity cap")
+	}
+
+	// a bonus with no window would pay for ever, so one has to be chosen on purpose
+	if request.ActivityBonus > 0 && request.PeriodDays < 1 {
+		return errors.New("an activity bonus needs a period of at least one day")
+	}
+
+	return nil
+}
+
+func ValidateAgentRateTarget(agentId, role string) error {
+	if err := utils.ValidateId(agentId); err != nil {
+		return err
+	}
+
+	if !constants.NewAgentBonusRole(role) {
+		return fmt.Errorf(constants.Invalid_Data, "role")
+	}
+
+	return nil
+}
+
+// ValidateAgentPayment checks the payment and works out the day it was made, in the
+// platform's own timezone when none is given
+func ValidateAgentPayment(request *AgentPaymentRequest) (paidOn time.Time, err error) {
+	if err = utils.ValidateId(request.AgentId); err != nil {
+		return
+	}
+
+	if err = validateAgentAmount(request.Amount, "payment"); err != nil {
+		return
+	}
+
+	if err = validateAgentNote(&request.Note); err != nil {
+		return
+	}
+
+	now := time.Now()
+	if request.PaidOn == "" {
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC), nil
+	}
+
+	paidOn, err = time.Parse("2006-01-02", request.PaidOn)
+	if err != nil {
+		return paidOn, fmt.Errorf(constants.Invalid_Data, "paidOn, use YYYY-MM-DD")
+	}
+
+	if paidOn.After(now.Add(24 * time.Hour)) {
+		return paidOn, errors.New("a payment cannot be dated in the future")
+	}
+
+	return
+}
+
+func ValidateAgentBonus(request *AgentBonusRequest) error {
+	if err := utils.ValidateId(request.AgentId); err != nil {
+		return err
+	}
+
+	if err := validateAgentAmount(request.Amount, "bonus"); err != nil {
+		return err
+	}
+
+	if err := validateAgentNote(&request.Note); err != nil {
+		return err
+	}
+
+	if request.Note == "" {
+		return fmt.Errorf(constants.Missing_Data, "Note")
+	}
+
+	return nil
+}
+
+func ValidateAgentSupportReply(request *AgentSupportReplyRequest) error {
+	if err := utils.ValidateId(request.AgentId); err != nil {
+		return err
+	}
+
+	request.Message = strings.TrimSpace(request.Message)
+	if request.Message == "" {
+		return fmt.Errorf(constants.Missing_Data, "Message")
+	}
+
+	if len([]rune(request.Message)) > constants.Agent_Message_Max_Len {
+		return fmt.Errorf("the message can be at most %d characters", constants.Agent_Message_Max_Len)
+	}
+
+	return utils.RefuseMarkup("Message", request.Message)
+}
+
+func ValidateAgentSupportRead(request *AgentSupportReadRequest) error {
+	if err := utils.ValidateId(request.AgentId); err != nil {
+		return err
+	}
+
+	if request.Read == nil {
+		return fmt.Errorf(constants.Missing_Data, "read")
+	}
+
+	return nil
+}
+
+func ValidateAgentIDCardSide(side string) error {
+	if side != constants.IDCard_Front && side != constants.IDCard_Back {
+		return fmt.Errorf(constants.Invalid_Data, "side")
+	}
+
+	return nil
+}

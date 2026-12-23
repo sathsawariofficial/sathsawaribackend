@@ -196,7 +196,33 @@ func activateRoleByMobile(orgCtx *gin.Context, sessionId, mobileNumber, role str
 	_ = redis.DeleteRedisValue(database.DatabaseConn.RedisConn,
 		utils.RegistrationClaimKey(mobileNumber, constants.ACTIVATE_ROLE_OPERATION+strings.ToUpper(role)))
 
+	countReferral(orgCtx, sessionId, mobileNumber, role)
+
 	return
+}
+
+// countReferral counts the registration towards the agent who brought the person, now
+// that the number is proved, and tells the agent: that message is their proof. It never
+// fails the verification, the person is in whether or not an agent is credited.
+func countReferral(orgCtx *gin.Context, sessionId, mobileNumber, role string) {
+	notice, err := database.ActivateAgentReferral(orgCtx, mobileNumber, role)
+	if err != nil {
+		logger.LogError(sessionId, "failed to count the referral error: "+err.Error())
+		return
+	}
+
+	if notice == nil || notice.Blocked {
+		return
+	}
+
+	message := fmt.Sprintf(constants.NOTIFICATION_MESSAGE_AGENT_REFERRAL, notice.ReferredName, notice.Role, notice.Code)
+	if notice.Bonus > 0 {
+		message = fmt.Sprintf(constants.NOTIFICATION_MESSAGE_AGENT_REFERRAL_BONUS, notice.ReferredName, notice.Role, notice.Code, notice.Bonus)
+	}
+
+	utils.SendUserNotification(orgCtx, sessionId, constants.NOTIFICATION_TYPE_AGENT_REFERRAL, notice.AgentID, constants.Role_Agent,
+		constants.NOTIFICATION_TITLE_AGENT_REFERRAL, message,
+		map[string]string{"role": notice.Role, "code": notice.Code})
 }
 
 func getActiveDriver(orgCtx *gin.Context, sessionId, mobileNumber string) (driver postgress.UserAccount, err error) {

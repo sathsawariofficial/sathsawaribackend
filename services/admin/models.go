@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
 	"time"
 
@@ -856,6 +857,8 @@ type AdminUserView struct {
 	Roles       []AdminUserRole     `json:"roles"`
 	Driver      *AdminUserDriver    `json:"driver,omitempty"`
 	Passenger   *AdminUserPassenger `json:"passenger,omitempty"`
+	// ReferredBy is the agent who brought them, absent for somebody nobody brought
+	ReferredBy *database.AgentReferrer `json:"referredBy,omitempty"`
 }
 
 type AdminUserRole struct {
@@ -1076,4 +1079,225 @@ type AdminDocumentItem struct {
 	ID         string    `json:"id"`
 	Label      string    `json:"label"`
 	UploadedAt time.Time `json:"uploadedAt"`
+}
+
+////////////////////////////// AGENTS //////////////////////////////
+
+// CreateAgentRequest is what the console sends, as a multipart form, to make an agent
+// account: the details, and the two sides of their ID card in the fields idFront and
+// idBack. The password is optional, one is made when it is left out and shown once.
+type CreateAgentRequest struct {
+	Name     string `form:"name"`
+	Mobile   string `form:"mobile"`
+	Address  string `form:"address"`
+	Gender   string `form:"gender"`
+	Password string `form:"password"`
+}
+
+type UpdateAgentRequest struct {
+	Name    *string `json:"name"`
+	Address *string `json:"address"`
+}
+
+type AgentStatusRequest struct {
+	Status string `json:"status"`
+}
+
+// AgentRateValues is what is paid for the people brought in as one role
+type AgentRateValues struct {
+	RegistrationBonus int64 `json:"registrationBonus"`
+	ActivityBonus     int64 `json:"activityBonus"`
+	PeriodDays        int   `json:"periodDays"`
+	ActivityCap       int   `json:"activityCap"`
+}
+
+// SetAgentRateRequest sets the rate for one role, for everybody when AgentId is left
+// out and for that one agent alone when it is given
+type SetAgentRateRequest struct {
+	AgentId string `json:"agentId"`
+	Role    string `json:"role"`
+	AgentRateValues
+}
+
+// AgentRateItem says, for one role, what everybody gets, what this agent was given
+// instead when they were given something, and so what they really get
+type AgentRateItem struct {
+	Role      string           `json:"role"`
+	Default   AgentRateValues  `json:"default"`
+	Custom    *AgentRateValues `json:"custom"`
+	Effective AgentRateValues  `json:"effective"`
+}
+
+type AgentRatesResponse struct {
+	AgentId string          `json:"agentId"`
+	Rates   []AgentRateItem `json:"rates"`
+}
+
+type AgentPaymentRequest struct {
+	AgentId string `json:"agentId"`
+	Amount  int64  `json:"amount"`
+	Note    string `json:"note"`
+	// PaidOn is the day the money was handed over, today when left out
+	PaidOn string `json:"paidOn"`
+}
+
+type AgentBonusRequest struct {
+	AgentId string `json:"agentId"`
+	Amount  int64  `json:"amount"`
+	Note    string `json:"note"`
+}
+
+type AgentSupportReplyRequest struct {
+	AgentId string `json:"agentId"`
+	Message string `json:"message"`
+}
+
+type AgentSupportReadRequest struct {
+	AgentId string `json:"agentId"`
+	Read    *bool  `json:"read"`
+}
+
+// AgentItem is one agent as the console lists them
+type AgentItem struct {
+	ID            string    `json:"id"`
+	Code          string    `json:"code"`
+	ReferralLink  string    `json:"referralLink"`
+	Name          string    `json:"name"`
+	Mobile        string    `json:"mobile"`
+	Address       string    `json:"address"`
+	Status        string    `json:"status"`
+	Referred      int64     `json:"referred"`
+	Registered    int64     `json:"registered"`
+	Earned        int64     `json:"earned"`
+	Paid          int64     `json:"paid"`
+	Due           int64     `json:"due"`
+	UnreadSupport int64     `json:"unreadSupport"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+type AgentsResponse struct {
+	PageMeta
+	Agents []AgentItem `json:"agents"`
+}
+
+// AgentDetailResponse is one agent in full
+type AgentDetailResponse struct {
+	AgentItem
+	Drivers    int64           `json:"drivers"`
+	Passengers int64           `json:"passengers"`
+	HasIDCard  bool            `json:"hasIdCard"`
+	CreatedBy  string          `json:"createdBy"`
+	Rates      []AgentRateItem `json:"rates"`
+}
+
+// CreateAgentResponse is the new agent, and the password when the console did not
+// choose one. It is shown here and nowhere else.
+type CreateAgentResponse struct {
+	AgentItem
+	AddedToExisting   bool   `json:"addedToExisting"`
+	TemporaryPassword string `json:"temporaryPassword,omitempty"`
+}
+
+// AgentReferralItem is one person an agent brought, with who brought them
+type AgentReferralItem struct {
+	ID           string     `json:"id"`
+	UserId       string     `json:"userId"`
+	Name         string     `json:"name"`
+	Mobile       string     `json:"mobile"`
+	Role         string     `json:"role"`
+	Status       string     `json:"status"`
+	AgentId      string     `json:"agentId"`
+	AgentCode    string     `json:"agentCode"`
+	AgentName    string     `json:"agentName"`
+	Earned       int64      `json:"earned"`
+	ReferredAt   time.Time  `json:"referredAt"`
+	RegisteredAt *time.Time `json:"registeredAt"`
+}
+
+type AgentReferralsResponse struct {
+	PageMeta
+	Referrals []AgentReferralItem `json:"referrals"`
+}
+
+type AgentEarningItem struct {
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Role         string    `json:"role"`
+	Amount       int64     `json:"amount"`
+	Note         string    `json:"note"`
+	ReferralId   string    `json:"referralId"`
+	ReferredName string    `json:"referredName"`
+	CreatedBy    string    `json:"createdBy"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+type AgentEarningsResponse struct {
+	PageMeta
+	Earned   int64              `json:"earned"`
+	Paid     int64              `json:"paid"`
+	Due      int64              `json:"due"`
+	Earnings []AgentEarningItem `json:"earnings"`
+}
+
+type AgentPaymentItem struct {
+	ID         string     `json:"id"`
+	Amount     int64      `json:"amount"`
+	Note       string     `json:"note"`
+	PaidOn     time.Time  `json:"paidOn"`
+	Status     string     `json:"status"`
+	RecordedBy string     `json:"recordedBy"`
+	VoidedAt   *time.Time `json:"voidedAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+type AgentPaymentsResponse struct {
+	PageMeta
+	Earned   int64              `json:"earned"`
+	Paid     int64              `json:"paid"`
+	Due      int64              `json:"due"`
+	Payments []AgentPaymentItem `json:"payments"`
+}
+
+// AgentSupportThreadItem is one agent's conversation as the inbox lists it
+type AgentSupportThreadItem struct {
+	AgentId     string    `json:"agentId"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	Mobile      string    `json:"mobile"`
+	LastMessage string    `json:"lastMessage"`
+	LastFrom    string    `json:"lastFrom"`
+	LastAt      time.Time `json:"lastAt"`
+	Unread      int64     `json:"unread"`
+}
+
+type AgentSupportThreadsResponse struct {
+	PageMeta
+	UnreadTotal int64                    `json:"unreadTotal"`
+	Threads     []AgentSupportThreadItem `json:"threads"`
+}
+
+// AgentSupportMessageItem is one message. Read says the other side has opened it: the
+// agent for what support wrote, support for what the agent wrote.
+type AgentSupportMessageItem struct {
+	ID         string    `json:"id"`
+	From       string    `json:"from"`
+	SenderName string    `json:"senderName"`
+	Body       string    `json:"body"`
+	Read       bool      `json:"read"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type AgentSupportThreadResponse struct {
+	PageMeta
+	AgentId  string                    `json:"agentId"`
+	Name     string                    `json:"name"`
+	Mobile   string                    `json:"mobile"`
+	Messages []AgentSupportMessageItem `json:"messages"`
+}
+
+// AgentDocumentLink is a link to one side of an ID card that works for five minutes
+type AgentDocumentLink struct {
+	Side      string    `json:"side"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }

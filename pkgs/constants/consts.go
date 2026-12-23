@@ -596,13 +596,17 @@ const (
 	Role_Driver    = "driver"
 	Role_Passenger = "passenger"
 	Role_Admin     = "admin"
+	// Role_Agent is somebody who brings drivers and passengers to the platform and is
+	// paid for it. An admin makes the account, nobody registers as one.
+	Role_Agent = "agent"
 )
 
 func NewRole(role string) bool {
 	switch role {
 	case Role_Driver,
 		Role_Passenger,
-		Role_Admin:
+		Role_Admin,
+		Role_Agent:
 		return true
 	default:
 		return false
@@ -1015,6 +1019,10 @@ const (
 	Perm_Pickdrop_View       = "pickdrop.view"
 	Perm_Shifts_View         = "shifts.view"
 	Perm_Vehicles_View       = "vehicles.view"
+	Perm_Agents_View         = "agents.view"
+	Perm_Agents_Manage       = "agents.manage"
+	Perm_Agents_Pay          = "agents.pay"
+	Perm_Agents_Support      = "agents.support"
 	Admin_Role_Not_Found     = "Unknown admin"
 	Admin_Last_Super         = "You cannot do this to your own account, ask another super admin"
 	Admin_Username_Taken     = "That username is already taken"
@@ -1045,20 +1053,24 @@ var adminRolePermissions = map[string][]string{
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
 		Perm_Settings_View, Perm_Settings_Manage, Perm_Admins_Manage, Perm_Audit_View,
 		Perm_Finance_View, Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
+		Perm_Agents_View, Perm_Agents_Manage, Perm_Agents_Pay, Perm_Agents_Support,
 	},
 	Admin_Role_Operations: {
 		Perm_Overview_View, Perm_Users_View, Perm_Users_Manage, Perm_Verifications, Perm_Rides_View,
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View,
 		Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
+		Perm_Agents_View, Perm_Agents_Manage,
 	},
 	Admin_Role_Support: {
 		Perm_Overview_View, Perm_Users_View, Perm_Rides_View,
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
 		Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
+		Perm_Agents_View, Perm_Agents_Support,
 	},
 	Admin_Role_Finance: {
 		Perm_Overview_View, Perm_Users_View, Perm_Rides_View, Perm_Settings_View, Perm_Settings_Manage,
 		Perm_Finance_View, Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
+		Perm_Agents_View, Perm_Agents_Pay,
 	},
 }
 
@@ -1290,3 +1302,96 @@ const (
 
 	Location_Not_Shared = "You have no trip under way to share your location for"
 )
+
+////////////////////////////// AGENTS //////////////////////////////
+
+const (
+	// a person's referral is pending until the number they registered with is proved
+	// by its otp, and only then does it count and pay
+	Agent_Referral_Pending    = "pending"
+	Agent_Referral_Registered = "registered"
+
+	// what an entry on an agent's earnings can be for
+	Agent_Earning_Registration = "registration"
+	Agent_Earning_Activity     = "activity"
+	Agent_Earning_Manual       = "manual"
+
+	// what a referred person doing something is called when it earns the agent money
+	Agent_Activity_Ride    = "ride"
+	Agent_Activity_Booking = "booking"
+
+	Agent_Payment_Paid   = "paid"
+	Agent_Payment_Voided = "voided"
+
+	Agent_Message_From_Agent = "agent"
+	Agent_Message_From_Admin = "admin"
+
+	Agent_Code_Prefix = "AG"
+	Agent_Code_Chars  = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+	Agent_Code_Length = 8
+
+	Agent_Address_Min_Len = 5
+	Agent_Address_Max_Len = 300
+	Agent_Message_Max_Len = 1000
+	Agent_Note_Max_Len    = 200
+	// the most one bonus, one rate or one payment can be, in rupees
+	Agent_Amount_Max = 10_000_000
+	// a bonus window longer than this is not a window
+	Agent_Period_Max_Days = 3650
+
+	NOTIFICATION_TYPE_AGENT_REFERRAL = "agent_referral"
+	NOTIFICATION_TYPE_AGENT_PAYMENT  = "agent_payment"
+	NOTIFICATION_TYPE_AGENT_SUPPORT  = "agent_support_reply"
+
+	NOTIFICATION_TITLE_AGENT_REFERRAL = "New sign up through you"
+	NOTIFICATION_TITLE_AGENT_PAYMENT  = "Payment received"
+	NOTIFICATION_TITLE_AGENT_SUPPORT  = "Support replied"
+	NOTIFICATION_TITLE_AGENT_BONUS    = "Bonus added"
+
+	NOTIFICATION_MESSAGE_AGENT_REFERRAL       = "%s signed up as a %s with your code %s"
+	NOTIFICATION_MESSAGE_AGENT_REFERRAL_BONUS = "%s signed up as a %s with your code %s. Rs %d was added to your earnings"
+	NOTIFICATION_MESSAGE_AGENT_PAYMENT        = "Rs %d was paid to you. Rs %d is still due"
+	NOTIFICATION_MESSAGE_AGENT_SUPPORT        = "Support replied to your message"
+	NOTIFICATION_MESSAGE_AGENT_BONUS          = "A bonus of Rs %d was added to your earnings"
+
+	Agent_Code_Invalid           = "This referral code is not valid"
+	Agent_Not_Found              = "Agent not found"
+	Agent_Already_Exists         = "This mobile number already belongs to an agent"
+	Agent_Overpayment            = "That is more than the agent is owed. Rs %d is due"
+	Agent_Payment_Already_Voided = "This payment was already cancelled"
+
+	IDCard_Not_Available = "ID cards are not available for your account"
+	IDCard_Both_Sides    = "Both sides of the ID card are required"
+)
+
+// IDCard_Roles are the roles that can keep an ID card on the platform. The card
+// itself belongs to the person, whatever they do here, so opening it to drivers or
+// passengers is adding their role to this list and nothing else.
+var IDCard_Roles = []string{Role_Agent}
+
+func IDCardAvailable(roles []string) bool {
+	for _, held := range roles {
+		for _, allowed := range IDCard_Roles {
+			if held == allowed {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// the two sides of an ID card
+const (
+	IDCard_Front = "front"
+	IDCard_Back  = "back"
+	Media_IDCard = "idcards"
+)
+
+// Agent_Bonus_Roles are the roles of a person an agent brings in, which are the roles
+// a bonus can be set for
+var Agent_Bonus_Roles = []string{Role_Driver, Role_Passenger}
+
+func NewAgentBonusRole(role string) bool {
+	return role == Role_Driver || role == Role_Passenger
+}

@@ -1463,7 +1463,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Push 4323\",\n    \"message\": \"Scheduled push\",\n    \"userType\": \"driver\",\n    \"notificationType\": \"information\",\n    \"scheduleAt\": \"2026-12-25T06:38:12Z\"\n}",
+                  "raw": "{\n    \"title\": \"Push 7105\",\n    \"message\": \"Scheduled push\",\n    \"userType\": \"driver\",\n    \"notificationType\": \"information\",\n    \"scheduleAt\": \"2026-12-25T10:30:28Z\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1502,7 +1502,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Old 4323\",\n    \"message\": \"m\",\n    \"type\": \"general\",\n    \"scheduleAt\": \"2026-12-22T06:38:12Z\"\n}",
+                  "raw": "{\n    \"title\": \"Old 7105\",\n    \"message\": \"m\",\n    \"type\": \"general\",\n    \"scheduleAt\": \"2026-12-22T10:30:28Z\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1660,7 +1660,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Later 4323\",\n    \"message\": \"Scheduled\",\n    \"type\": \"general\",\n    \"scheduleAt\": \"2026-12-25T06:38:12Z\"\n}",
+                  "raw": "{\n    \"title\": \"Later 7105\",\n    \"message\": \"Scheduled\",\n    \"type\": \"general\",\n    \"scheduleAt\": \"2026-12-25T10:30:28Z\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -33134,7 +33134,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"admin\": {\n            \"id\": \"f920dea8-db03-413c-999c-c70e04eedd67\",\n            \"name\": \"Sathsawari Testing\",\n            \"username\": \"sathsawariTesting\",\n            \"mobile\": \"\",\n            \"role\": \"super_admin\",\n            \"status\": \"active\",\n            \"permissions\": [\n                \"overview.view\",\n                \"users.view\",\n                \"users.manage\",\n                \"verifications.manage\",\n                \"rides.view\",\n                \"broadcast.view\",\n                \"broadcast.send\",\n                \"complaints.view\",\n                \"complaints.manage\",\n                \"settings.view\",\n                \"settings.manage\",\n                \"admins.manage\",\n                \"audit.view\",\n                \"finance.view\",\n                \"reports.view\",\n                \"pickdrop.view\",\n                \"shifts.view\",\n                \"vehicles.view\"\n            ],\n            \"lastLoginAt\": \"2026-12-23T11:38:08.591096+05:00\"\n        }\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"admin\": {\n            \"id\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n            \"name\": \"Sathsawari Testing\",\n            \"username\": \"sathsawariTesting\",\n            \"mobile\": \"\",\n            \"role\": \"super_admin\",\n            \"status\": \"active\",\n            \"permissions\": [\n                \"overview.view\",\n                \"users.view\",\n                \"users.manage\",\n                \"verifications.manage\",\n                \"rides.view\",\n                \"broadcast.view\",\n                \"broadcast.send\",\n                \"complaints.view\",\n                \"complaints.manage\",\n                \"settings.view\",\n                \"settings.manage\",\n                \"admins.manage\",\n                \"audit.view\",\n                \"finance.view\",\n                \"reports.view\",\n                \"pickdrop.view\",\n                \"shifts.view\",\n                \"vehicles.view\",\n                \"agents.view\",\n                \"agents.manage\",\n                \"agents.pay\",\n                \"agents.support\"\n            ],\n            \"lastLoginAt\": \"2026-12-23T15:30:25.084026+05:00\"\n        }\n    }\n}"
             }
           ],
           "event": [
@@ -33214,7 +33214,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"username\": \"qa_support_4323\",\n    \"name\": \"QA support\",\n    \"password\": \"<password>\",\n    \"role\": \"support\"\n}",
+                  "raw": "{\n    \"username\": \"qa_support_7105\",\n    \"name\": \"QA support\",\n    \"password\": \"<password>\",\n    \"role\": \"support\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -33232,7 +33232,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n        \"name\": \"QA support\",\n        \"username\": \"qa_support_4323\",\n        \"mobile\": \"\",\n        \"role\": \"support\",\n        \"status\": \"active\",\n        \"permissions\": [\n            \"overview.view\",\n            \"users.view\",\n            \"rides.view\",\n            \"broadcast.view\",\n            \"broadcast.send\",\n            \"complaints.view\",\n            \"complaints.manage\",\n            \"pickdrop.view\",\n            \"shifts.view\",\n            \"vehicles.view\"\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n        \"name\": \"QA support\",\n        \"username\": \"qa_support_7105\",\n        \"mobile\": \"\",\n        \"role\": \"support\",\n        \"status\": \"active\",\n        \"permissions\": [\n            \"overview.view\",\n            \"users.view\",\n            \"rides.view\",\n            \"broadcast.view\",\n            \"broadcast.send\",\n            \"complaints.view\",\n            \"complaints.manage\",\n            \"pickdrop.view\",\n            \"shifts.view\",\n            \"vehicles.view\",\n            \"agents.view\",\n            \"agents.support\"\n        ]\n    }\n}"
             },
             {
               "name": "SUCCESS \u00b7 Admin \u00b7 create admin (with mobile)",
@@ -33292,7 +33292,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"username\": \"qa_weak_4323\",\n    \"name\": \"Weak\",\n    \"password\": \"<password>\",\n    \"role\": \"support\"\n}",
+                  "raw": "{\n    \"username\": \"qa_weak_7105\",\n    \"name\": \"Weak\",\n    \"password\": \"<password>\",\n    \"role\": \"support\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -33331,7 +33331,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"username\": \"qa_role_4323\",\n    \"name\": \"Bad Role\",\n    \"password\": \"<password>\",\n    \"role\": \"owner\"\n}",
+                  "raw": "{\n    \"username\": \"qa_role_7105\",\n    \"name\": \"Bad Role\",\n    \"password\": \"<password>\",\n    \"role\": \"owner\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -33456,7 +33456,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 4,\n        \"page\": 1,\n        \"limit\": 20,\n        \"admins\": [\n            {\n                \"id\": \"aee564da-0f63-45a5-8376-b6f6fe9fc914\",\n                \"username\": \"qa_support_4321\",\n                \"name\": \"QA support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T11:37:29.315725+05:00\"\n            },\n            {\n                \"id\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"username\": \"qa_support_4322\",\n                \"name\": \"QA support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T11:37:57.746281+05:00\"\n            },\n            {\n                \"id\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"username\": \"qa_support_4323\",\n                \"name\": \"QA support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T11:38:08.795816+05:00\"\n            },\n            {\n                \"id\": \"e34b786a-840f-4a15-a421-4c090e6ca4ac\",\n                \"username\": \"qa_finance_4323\",\n                \"name\": \"QA finance\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T11:38:08.911916+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 9,\n        \"page\": 1,\n        \"limit\": 20,\n        \"admins\": [\n            {\n                \"id\": \"2524f7f2-e61a-413f-810d-3445155ce978\",\n                \"username\": \"ag_support_21709\",\n                \"name\": \"Ag support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:28:30.392276+05:00\"\n            },\n            {\n                \"id\": \"7ccc2bfc-42ad-464a-9af8-51d0a0ef2830\",\n                \"username\": \"ag_support_00002\",\n                \"name\": \"Ag support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:28:42.159998+05:00\"\n            },\n            {\n                \"id\": \"24b3890e-57bf-453e-ab91-717da7579067\",\n                \"username\": \"ag_support_00003\",\n                \"name\": \"Ag support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:29:00.339756+05:00\"\n            },\n            {\n                \"id\": \"3262b2e5-3696-46c1-ba21-ebbcc750e71e\",\n                \"username\": \"ag_support_00004\",\n                \"name\": \"Ag support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:29:18.519989+05:00\"\n            },\n            {\n                \"id\": \"00197597-470d-4465-8782-07c72ca01e33\",\n                \"username\": \"ag_support_00005\",\n                \"name\": \"Ag support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:29:31.086838+05:00\"\n            },\n            {\n                \"id\": \"ade66cab-0f99-4898-acb4-3df58cdedf33\",\n                \"username\": \"qp_support_7101\",\n                \"name\": \"QP support\",\n                \"mobile\": \"+923671010001\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:30:08.531888+05:00\"\n            },\n            {\n                \"id\": \"32785aba-f9f2-40d4-8a34-b3fef2522f0e\",\n                \"username\": \"qp_tmp_7101\",\n                \"name\": \"Tmp\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:30:11.59632+05:00\"\n            },\n            {\n                \"id\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"username\": \"qa_support_7105\",\n                \"name\": \"QA support\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:30:25.225554+05:00\"\n            },\n            {\n                \"id\": \"699e0e7c-d609-448e-888e-a9b499964587\",\n                \"username\": \"qa_finance_7105\",\n                \"name\": \"QA finance\",\n                \"mobile\": \"\",\n                \"role\": \"support\",\n                \"status\": \"active\",\n                \"createdAt\": \"2026-12-23T15:30:25.295296+05:00\"\n            }\n        ]\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 Console \u00b7 support is refused the admin list",
@@ -33541,7 +33541,7 @@
                 "method": "PATCH",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=e34b786a-840f-4a15-a421-4c090e6ca4ac",
+                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=699e0e7c-d609-448e-888e-a9b499964587",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -33554,7 +33554,7 @@
                   "query": [
                     {
                       "key": "admin_id",
-                      "value": "e34b786a-840f-4a15-a421-4c090e6ca4ac"
+                      "value": "699e0e7c-d609-448e-888e-a9b499964587"
                     }
                   ]
                 },
@@ -33586,7 +33586,7 @@
                 "method": "PATCH",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=f920dea8-db03-413c-999c-c70e04eedd67",
+                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=0254e712-6635-44af-bb0d-b3ffad998ab6",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -33599,7 +33599,7 @@
                   "query": [
                     {
                       "key": "admin_id",
-                      "value": "f920dea8-db03-413c-999c-c70e04eedd67"
+                      "value": "0254e712-6635-44af-bb0d-b3ffad998ab6"
                     }
                   ]
                 },
@@ -33679,7 +33679,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/password/reset?admin_id=5c65b08a-368b-47e3-bf11-f7a901654c3e",
+                  "raw": "{{base-url}}/api/v1/admin/password/reset?admin_id=bc977020-bca6-4bc7-9cd6-dbb161b616c2",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -33693,7 +33693,7 @@
                   "query": [
                     {
                       "key": "admin_id",
-                      "value": "5c65b08a-368b-47e3-bf11-f7a901654c3e"
+                      "value": "bc977020-bca6-4bc7-9cd6-dbb161b616c2"
                     }
                   ]
                 },
@@ -33928,7 +33928,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=e34b786a-840f-4a15-a421-4c090e6ca4ac",
+                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=699e0e7c-d609-448e-888e-a9b499964587",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -33941,7 +33941,7 @@
                   "query": [
                     {
                       "key": "admin_id",
-                      "value": "e34b786a-840f-4a15-a421-4c090e6ca4ac"
+                      "value": "699e0e7c-d609-448e-888e-a9b499964587"
                     }
                   ]
                 }
@@ -33964,7 +33964,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=f920dea8-db03-413c-999c-c70e04eedd67",
+                  "raw": "{{base-url}}/api/v1/admin/admin?admin_id=0254e712-6635-44af-bb0d-b3ffad998ab6",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -33977,7 +33977,7 @@
                   "query": [
                     {
                       "key": "admin_id",
-                      "value": "f920dea8-db03-413c-999c-c70e04eedd67"
+                      "value": "0254e712-6635-44af-bb0d-b3ffad998ab6"
                     }
                   ]
                 }
@@ -34100,7 +34100,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 8,\n        \"page\": 1,\n        \"limit\": 20,\n        \"entries\": [\n            {\n                \"id\": \"26d1902a-4d99-4615-bc76-4f1508d33e2c\",\n                \"adminId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"adminUsername\": \"qa_support_4323\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"detail\": \"status=resolved\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:38:11.907732+05:00\"\n            },\n            {\n                \"id\": \"a45c58eb-ecb1-46eb-a9dc-03bff07ac8ec\",\n                \"adminId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"adminUsername\": \"qa_support_4323\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.reply\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:38:11.530387+05:00\"\n            },\n            {\n                \"id\": \"6f0293d3-c5e1-4f03-80a5-b1256e7df579\",\n                \"adminId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"adminUsername\": \"qa_support_4323\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.note\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:38:11.522652+05:00\"\n            },\n            {\n                \"id\": \"d7ff13b0-d607-4c2c-b49b-a523fec40477\",\n                \"adminId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"adminUsername\": \"qa_support_4323\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"detail\": \"assignedTo=5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:38:11.510876+05:00\"\n            },\n            {\n                \"id\": \"48d36562-3e55-40fb-ad5d-aaf4dae8e90a\",\n                \"adminId\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"adminUsername\": \"qa_support_4322\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"c1eca259-12b6-4ced-969a-8051e0871683\",\n                \"detail\": \"status=resolved\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:38:00.3854+05:00\"\n            },\n            {\n                \"id\": \"6be8e9de-6a20-407d-a6ee-66f1ed7630c4\",\n                \"adminId\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"adminUsername\": \"qa_support_4322\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.reply\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"c1eca259-12b6-4ced-969a-8051e0871683\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:37:59.913256+05:00\"\n            },\n            {\n                \"id\": \"1fa606ce-32cd-411a-bb98-1e779fb7c15b\",\n                \"adminId\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"adminUsername\": \"qa_support_4322\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.note\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"c1eca259-12b6-4ced-969a-8051e0871683\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:37:59.899249+05:00\"\n            },\n            {\n                \"id\": \"39ec8933-2b93-4161-9c07-1655d7143c4b\",\n                \"adminId\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"adminUsername\": \"qa_support_4322\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"c1eca259-12b6-4ced-969a-8051e0871683\",\n                \"detail\": \"assignedTo=c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T11:37:59.886748+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 4,\n        \"page\": 1,\n        \"limit\": 20,\n        \"entries\": [\n            {\n                \"id\": \"e6d7cf69-0cdb-4eee-b4bc-743978504331\",\n                \"adminId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"adminUsername\": \"qa_support_7105\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"detail\": \"status=resolved\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T15:30:28.246236+05:00\"\n            },\n            {\n                \"id\": \"55d74173-7db6-4440-8e14-3b872265d1f4\",\n                \"adminId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"adminUsername\": \"qa_support_7105\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.reply\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T15:30:27.600812+05:00\"\n            },\n            {\n                \"id\": \"002efc66-2eb7-43c7-9771-15d46e64217e\",\n                \"adminId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"adminUsername\": \"qa_support_7105\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.note\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"detail\": \"\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T15:30:27.591121+05:00\"\n            },\n            {\n                \"id\": \"10932cfe-89a1-47f6-9aa1-b183ad805f43\",\n                \"adminId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"adminUsername\": \"qa_support_7105\",\n                \"adminName\": \"QA support\",\n                \"action\": \"complaint.update\",\n                \"targetType\": \"complaint\",\n                \"targetId\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"detail\": \"assignedTo=bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"ip\": \"127.0.0.1\",\n                \"createdAt\": \"2026-12-23T15:30:27.583413+05:00\"\n            }\n        ]\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 Console \u00b7 support is refused the audit log",
@@ -34210,7 +34210,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Complaint created successfully\",\n    \"data\": {\n        \"id\": \"9d71c06d-e221-404e-bc5e-73800c86da67\"\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Complaint created successfully\",\n    \"data\": {\n        \"id\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\"\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 Console \u00b7 sixth open complaint refused",
@@ -34334,7 +34334,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"complaints\": [\n            {\n                \"id\": \"ea25b84d-f70f-49e8-bd90-ecd0ad33df37\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 4\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T11:38:11.352564+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.352564+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"676ce282-0578-4767-addb-065e34b6b5b1\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 3\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T11:38:11.347784+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.347784+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"2a403a95-506a-4c08-8844-3b2611c2d703\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 2\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T11:38:11.343061+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.343061+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"67b40c49-9425-480e-845c-e00605a81c25\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 1\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T11:38:11.339024+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.339024+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 0\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T11:38:11.334698+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.915371+05:00\",\n                \"resolvedAt\": null\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"complaints\": [\n            {\n                \"id\": \"14cf684c-760d-44f0-aaf1-f1abc26555c2\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 4\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T15:30:27.459673+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:27.459673+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"c0ff0881-4930-4e6f-b9aa-e4a4a47ec9ad\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 3\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T15:30:27.455051+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:27.455051+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"5d64199e-2c09-493c-98c5-4dad644f0bd5\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 2\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T15:30:27.448263+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:27.448263+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"1ba963ff-5103-49d6-92ab-ba7d093f45c9\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 1\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T15:30:27.441308+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:27.441308+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 0\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"createdAt\": \"2026-12-23T15:30:27.433556+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:28.254248+05:00\",\n                \"resolvedAt\": null\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -34380,7 +34380,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/user/complaint?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/user/complaint?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34393,7 +34393,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 }
@@ -34408,7 +34408,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"complaint\": {\n            \"id\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n            \"category\": \"ride\",\n            \"subject\": \"Late 0\",\n            \"message\": \"Driver was late\",\n            \"rideId\": \"\",\n            \"status\": \"in_progress\",\n            \"createdAt\": \"2026-12-23T11:38:11.334698+05:00\",\n            \"updatedAt\": \"2026-12-23T11:38:11.527015+05:00\",\n            \"resolvedAt\": null\n        },\n        \"thread\": [\n            {\n                \"id\": \"070c3b44-65a2-40fb-8e79-0392408cb69d\",\n                \"fromAdmin\": true,\n                \"body\": \"We have spoken to the driver\",\n                \"createdAt\": \"2026-12-23T11:38:11.52676+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"complaint\": {\n            \"id\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n            \"category\": \"ride\",\n            \"subject\": \"Late 0\",\n            \"message\": \"Driver was late\",\n            \"rideId\": \"\",\n            \"status\": \"in_progress\",\n            \"createdAt\": \"2026-12-23T15:30:27.433556+05:00\",\n            \"updatedAt\": \"2026-12-23T15:30:27.596986+05:00\",\n            \"resolvedAt\": null\n        },\n        \"thread\": [\n            {\n                \"id\": \"4d92d8a6-52b7-4c31-befb-3311f8092a80\",\n                \"fromAdmin\": true,\n                \"body\": \"We have spoken to the driver\",\n                \"createdAt\": \"2026-12-23T15:30:27.596668+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -34464,7 +34464,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/user/complaint/message?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/user/complaint/message?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34478,7 +34478,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 },
@@ -34599,7 +34599,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 2,\n        \"page\": 1,\n        \"limit\": 20,\n        \"complaints\": [\n            {\n                \"id\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n                \"userId\": \"30a8695d-10a9-46c4-ba7a-4ad2bef543b6\",\n                \"userName\": \"Complaint Rider\",\n                \"userMobile\": \"+9234043230011\",\n                \"role\": \"passenger\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 0\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"assignedTo\": \"\",\n                \"assignedToName\": \"\",\n                \"createdAt\": \"2026-12-23T11:38:11.334698+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:11.334698+05:00\",\n                \"resolvedAt\": null\n            },\n            {\n                \"id\": \"c1eca259-12b6-4ced-969a-8051e0871683\",\n                \"userId\": \"90101ea9-80f7-4c61-942e-3fc0962ff9d0\",\n                \"userName\": \"Complaint Rider\",\n                \"userMobile\": \"+9234043220011\",\n                \"role\": \"passenger\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 0\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"assignedTo\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"assignedToName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:37:59.731931+05:00\",\n                \"updatedAt\": \"2026-12-23T11:38:00.393616+05:00\",\n                \"resolvedAt\": null\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"complaints\": [\n            {\n                \"id\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n                \"userId\": \"ecce0d4f-2cc6-44fe-9c7c-1303a36ade67\",\n                \"userName\": \"Complaint Rider\",\n                \"userMobile\": \"+9234071050011\",\n                \"role\": \"passenger\",\n                \"category\": \"ride\",\n                \"subject\": \"Late 0\",\n                \"message\": \"Driver was late\",\n                \"rideId\": \"\",\n                \"status\": \"open\",\n                \"assignedTo\": \"\",\n                \"assignedToName\": \"\",\n                \"createdAt\": \"2026-12-23T15:30:27.433556+05:00\",\n                \"updatedAt\": \"2026-12-23T15:30:27.433556+05:00\",\n                \"resolvedAt\": null\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -34645,7 +34645,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34658,7 +34658,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 }
@@ -34673,7 +34673,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"complaint\": {\n            \"id\": \"9d71c06d-e221-404e-bc5e-73800c86da67\",\n            \"userId\": \"30a8695d-10a9-46c4-ba7a-4ad2bef543b6\",\n            \"userName\": \"Complaint Rider\",\n            \"userMobile\": \"+9234043230011\",\n            \"role\": \"passenger\",\n            \"category\": \"ride\",\n            \"subject\": \"Late 0\",\n            \"message\": \"Driver was late\",\n            \"rideId\": \"\",\n            \"status\": \"in_progress\",\n            \"assignedTo\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n            \"assignedToName\": \"QA support\",\n            \"createdAt\": \"2026-12-23T11:38:11.334698+05:00\",\n            \"updatedAt\": \"2026-12-23T11:38:11.527015+05:00\",\n            \"resolvedAt\": null\n        },\n        \"messages\": [\n            {\n                \"id\": \"9361a499-5c0d-4484-b0f9-50935254fe6a\",\n                \"kind\": \"note\",\n                \"internal\": true,\n                \"authorId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"authorName\": \"QA support\",\n                \"body\": \"Called the driver\",\n                \"createdAt\": \"2026-12-23T11:38:11.521528+05:00\"\n            },\n            {\n                \"id\": \"070c3b44-65a2-40fb-8e79-0392408cb69d\",\n                \"kind\": \"reply\",\n                \"internal\": false,\n                \"authorId\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"authorName\": \"QA support\",\n                \"body\": \"We have spoken to the driver\",\n                \"createdAt\": \"2026-12-23T11:38:11.52676+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"complaint\": {\n            \"id\": \"6ff74e23-cb12-4e02-a31d-c1fa06860377\",\n            \"userId\": \"ecce0d4f-2cc6-44fe-9c7c-1303a36ade67\",\n            \"userName\": \"Complaint Rider\",\n            \"userMobile\": \"+9234071050011\",\n            \"role\": \"passenger\",\n            \"category\": \"ride\",\n            \"subject\": \"Late 0\",\n            \"message\": \"Driver was late\",\n            \"rideId\": \"\",\n            \"status\": \"in_progress\",\n            \"assignedTo\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n            \"assignedToName\": \"QA support\",\n            \"createdAt\": \"2026-12-23T15:30:27.433556+05:00\",\n            \"updatedAt\": \"2026-12-23T15:30:27.596986+05:00\",\n            \"resolvedAt\": null\n        },\n        \"messages\": [\n            {\n                \"id\": \"8c7d43c0-853b-4cd3-89a9-0376dd119b67\",\n                \"kind\": \"note\",\n                \"internal\": true,\n                \"authorId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"authorName\": \"QA support\",\n                \"body\": \"Called the driver\",\n                \"createdAt\": \"2026-12-23T15:30:27.589634+05:00\"\n            },\n            {\n                \"id\": \"4d92d8a6-52b7-4c31-befb-3311f8092a80\",\n                \"kind\": \"reply\",\n                \"internal\": false,\n                \"authorId\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"authorName\": \"QA support\",\n                \"body\": \"We have spoken to the driver\",\n                \"createdAt\": \"2026-12-23T15:30:27.596668+05:00\"\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -34728,7 +34728,7 @@
                 "method": "PATCH",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34741,13 +34741,13 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"assignedTo\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\"\n}",
+                  "raw": "{\n    \"assignedTo\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -34773,7 +34773,7 @@
                 "method": "PATCH",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/admin/complaint?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34786,7 +34786,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 },
@@ -34866,7 +34866,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/complaint/note?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/admin/complaint/note?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34880,7 +34880,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 },
@@ -34960,7 +34960,7 @@
                 "method": "POST",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/complaint/reply?complaint_id=9d71c06d-e221-404e-bc5e-73800c86da67",
+                  "raw": "{{base-url}}/api/v1/admin/complaint/reply?complaint_id=6ff74e23-cb12-4e02-a31d-c1fa06860377",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -34974,7 +34974,7 @@
                   "query": [
                     {
                       "key": "complaint_id",
-                      "value": "9d71c06d-e221-404e-bc5e-73800c86da67"
+                      "value": "6ff74e23-cb12-4e02-a31d-c1fa06860377"
                     }
                   ]
                 },
@@ -35060,7 +35060,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"settings\": {\n            \"baseFare\": 0,\n            \"commissionPercent\": 12,\n            \"farePerKm\": 42.5,\n            \"latestAppVersion\": \"\",\n            \"maintenanceMessage\": \"Back soon\",\n            \"maintenanceMode\": false,\n            \"minAppVersion\": \"\",\n            \"otpExpirySeconds\": 120,\n            \"otpMaxAttempts\": 5,\n            \"serviceAreas\": [\n                \"Lahore\",\n                \"Islamabad\"\n            ]\n        },\n        \"definitions\": [\n            {\n                \"key\": \"farePerKm\",\n                \"kind\": \"number\",\n                \"label\": \"Fare per km\",\n                \"description\": \"What a ride costs for each kilometre, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 10000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"baseFare\",\n                \"kind\": \"number\",\n                \"label\": \"Base fare\",\n                \"description\": \"The fixed part of a fare, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"commissionPercent\",\n                \"kind\": \"number\",\n                \"label\": \"Commission %\",\n                \"description\": \"The share of a fare the platform keeps, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"serviceAreas\",\n                \"kind\": \"list\",\n                \"label\": \"Service areas\",\n                \"description\": \"The cities the app serves, one per line\",\n                \"default\": [],\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpExpirySeconds\",\n                \"kind\": \"int\",\n                \"label\": \"OTP expiry (seconds)\",\n                \"description\": \"How long a one-time code stays valid\",\n                \"default\": 120,\n                \"min\": 30,\n                \"max\": 900,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpMaxAttempts\",\n                \"kind\": \"int\",\n                \"label\": \"OTP max attempts\",\n                \"description\": \"Wrong codes allowed before a code is thrown away\",\n                \"default\": 5,\n                \"min\": 1,\n                \"max\": 10,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"minAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Minimum app version\",\n                \"description\": \"Apps older than this are told to update\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"latestAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Latest app version\",\n                \"description\": \"The newest published app version\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"maintenanceMode\",\n                \"kind\": \"bool\",\n                \"label\": \"Maintenance mode\",\n                \"description\": \"Switch the apps to the maintenance screen\",\n                \"default\": false,\n                \"min\": 0,\n                \"max\": 0,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"maintenanceMessage\",\n                \"kind\": \"text\",\n                \"label\": \"Maintenance message\",\n                \"description\": \"What the maintenance screen says\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 300,\n                \"maxLength\": 300\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"settings\": {\n            \"baseFare\": 0,\n            \"commissionPercent\": 0,\n            \"farePerKm\": 0,\n            \"latestAppVersion\": \"\",\n            \"maintenanceMessage\": \"\",\n            \"maintenanceMode\": false,\n            \"minAppVersion\": \"\",\n            \"otpExpirySeconds\": 120,\n            \"otpMaxAttempts\": 5,\n            \"serviceAreas\": []\n        },\n        \"definitions\": [\n            {\n                \"key\": \"farePerKm\",\n                \"kind\": \"number\",\n                \"label\": \"Fare per km\",\n                \"description\": \"What a ride costs for each kilometre, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 10000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"baseFare\",\n                \"kind\": \"number\",\n                \"label\": \"Base fare\",\n                \"description\": \"The fixed part of a fare, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"commissionPercent\",\n                \"kind\": \"number\",\n                \"label\": \"Commission %\",\n                \"description\": \"The share of a fare the platform keeps, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"serviceAreas\",\n                \"kind\": \"list\",\n                \"label\": \"Service areas\",\n                \"description\": \"The cities the app serves, one per line\",\n                \"default\": [],\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpExpirySeconds\",\n                \"kind\": \"int\",\n                \"label\": \"OTP expiry (seconds)\",\n                \"description\": \"How long a one-time code stays valid\",\n                \"default\": 120,\n                \"min\": 30,\n                \"max\": 900,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpMaxAttempts\",\n                \"kind\": \"int\",\n                \"label\": \"OTP max attempts\",\n                \"description\": \"Wrong codes allowed before a code is thrown away\",\n                \"default\": 5,\n                \"min\": 1,\n                \"max\": 10,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"minAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Minimum app version\",\n                \"description\": \"Apps older than this are told to update\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"latestAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Latest app version\",\n                \"description\": \"The newest published app version\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"maintenanceMode\",\n                \"kind\": \"bool\",\n                \"label\": \"Maintenance mode\",\n                \"description\": \"Switch the apps to the maintenance screen\",\n                \"default\": false,\n                \"min\": 0,\n                \"max\": 0,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"maintenanceMessage\",\n                \"kind\": \"text\",\n                \"label\": \"Maintenance message\",\n                \"description\": \"What the maintenance screen says\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 300,\n                \"maxLength\": 300\n            }\n        ]\n    }\n}"
             }
           ]
         },
@@ -35140,7 +35140,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"settings\": {\n            \"baseFare\": 0,\n            \"commissionPercent\": 12,\n            \"farePerKm\": 42.5,\n            \"latestAppVersion\": \"\",\n            \"maintenanceMessage\": \"Back soon\",\n            \"maintenanceMode\": false,\n            \"minAppVersion\": \"\",\n            \"otpExpirySeconds\": 120,\n            \"otpMaxAttempts\": 5,\n            \"serviceAreas\": [\n                \"Lahore\",\n                \"Islamabad\"\n            ]\n        },\n        \"definitions\": [\n            {\n                \"key\": \"farePerKm\",\n                \"kind\": \"number\",\n                \"label\": \"Fare per km\",\n                \"description\": \"What a ride costs for each kilometre, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 10000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"baseFare\",\n                \"kind\": \"number\",\n                \"label\": \"Base fare\",\n                \"description\": \"The fixed part of a fare, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"commissionPercent\",\n                \"kind\": \"number\",\n                \"label\": \"Commission %\",\n                \"description\": \"The share of a fare the platform keeps, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"serviceAreas\",\n                \"kind\": \"list\",\n                \"label\": \"Service areas\",\n                \"description\": \"The cities the app serves, one per line\",\n                \"default\": [],\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpExpirySeconds\",\n                \"kind\": \"int\",\n                \"label\": \"OTP expiry (seconds)\",\n                \"description\": \"How long a one-time code stays valid\",\n                \"default\": 120,\n                \"min\": 30,\n                \"max\": 900,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpMaxAttempts\",\n                \"kind\": \"int\",\n                \"label\": \"OTP max attempts\",\n                \"description\": \"Wrong codes allowed before a code is thrown away\",\n                \"default\": 5,\n                \"min\": 1,\n                \"max\": 10,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"minAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Minimum app version\",\n                \"description\": \"Apps older than this are told to update\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"latestAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Latest app version\",\n                \"description\": \"The newest published app version\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"maintenanceMode\",\n                \"kind\": \"bool\",\n                \"label\": \"Maintenance mode\",\n                \"description\": \"Switch the apps to the maintenance screen\",\n                \"default\": false,\n                \"min\": 0,\n                \"max\": 0,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"maintenanceMessage\",\n                \"kind\": \"text\",\n                \"label\": \"Maintenance message\",\n                \"description\": \"What the maintenance screen says\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 300,\n                \"maxLength\": 300\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"settings\": {\n            \"baseFare\": 0,\n            \"commissionPercent\": 12,\n            \"farePerKm\": 42.5,\n            \"latestAppVersion\": \"\",\n            \"maintenanceMessage\": \"\",\n            \"maintenanceMode\": false,\n            \"minAppVersion\": \"\",\n            \"otpExpirySeconds\": 120,\n            \"otpMaxAttempts\": 5,\n            \"serviceAreas\": [\n                \"Lahore\",\n                \"Islamabad\"\n            ]\n        },\n        \"definitions\": [\n            {\n                \"key\": \"farePerKm\",\n                \"kind\": \"number\",\n                \"label\": \"Fare per km\",\n                \"description\": \"What a ride costs for each kilometre, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 10000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"baseFare\",\n                \"kind\": \"number\",\n                \"label\": \"Base fare\",\n                \"description\": \"The fixed part of a fare, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100000,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"commissionPercent\",\n                \"kind\": \"number\",\n                \"label\": \"Commission %\",\n                \"description\": \"The share of a fare the platform keeps, stored only for now\",\n                \"default\": 0,\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"serviceAreas\",\n                \"kind\": \"list\",\n                \"label\": \"Service areas\",\n                \"description\": \"The cities the app serves, one per line\",\n                \"default\": [],\n                \"min\": 0,\n                \"max\": 100,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpExpirySeconds\",\n                \"kind\": \"int\",\n                \"label\": \"OTP expiry (seconds)\",\n                \"description\": \"How long a one-time code stays valid\",\n                \"default\": 120,\n                \"min\": 30,\n                \"max\": 900,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"otpMaxAttempts\",\n                \"kind\": \"int\",\n                \"label\": \"OTP max attempts\",\n                \"description\": \"Wrong codes allowed before a code is thrown away\",\n                \"default\": 5,\n                \"min\": 1,\n                \"max\": 10,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"minAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Minimum app version\",\n                \"description\": \"Apps older than this are told to update\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"latestAppVersion\",\n                \"kind\": \"text\",\n                \"label\": \"Latest app version\",\n                \"description\": \"The newest published app version\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 20,\n                \"maxLength\": 20\n            },\n            {\n                \"key\": \"maintenanceMode\",\n                \"kind\": \"bool\",\n                \"label\": \"Maintenance mode\",\n                \"description\": \"Switch the apps to the maintenance screen\",\n                \"default\": false,\n                \"min\": 0,\n                \"max\": 0,\n                \"maxLength\": 0\n            },\n            {\n                \"key\": \"maintenanceMessage\",\n                \"kind\": \"text\",\n                \"label\": \"Maintenance message\",\n                \"description\": \"What the maintenance screen says\",\n                \"default\": \"\",\n                \"min\": 0,\n                \"max\": 300,\n                \"maxLength\": 300\n            }\n        ]\n    }\n}"
             },
             {
               "name": "ERROR \u00b7 Console \u00b7 invalid setting refused",
@@ -35241,7 +35241,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"latestAppVersion\": \"\",\n        \"maintenanceMessage\": \"Back soon\",\n        \"maintenanceMode\": false,\n        \"minAppVersion\": \"\",\n        \"serviceAreas\": [\n            \"Lahore\",\n            \"Islamabad\"\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"latestAppVersion\": \"\",\n        \"maintenanceMessage\": \"\",\n        \"maintenanceMode\": false,\n        \"minAppVersion\": \"\",\n        \"serviceAreas\": [\n            \"Lahore\",\n            \"Islamabad\"\n        ]\n    }\n}"
             }
           ]
         },
@@ -35314,7 +35314,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 5,\n        \"page\": 1,\n        \"limit\": 20,\n        \"messages\": [\n            {\n                \"id\": \"3e4917a3-a9c6-4f25-85ce-23218107236d\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"driver\",\n                \"type\": \"information\",\n                \"title\": \"Push 4323\",\n                \"message\": \"Scheduled push\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": \"2026-12-25T11:38:12+05:00\",\n                \"sentBy\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:38:12.257841+05:00\"\n            },\n            {\n                \"id\": \"3a55297f-0201-414f-9047-9a66807e5a6e\",\n                \"kind\": \"announcement\",\n                \"audience\": \"all\",\n                \"type\": \"general\",\n                \"title\": \"Later 4323\",\n                \"message\": \"Scheduled\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": \"2026-12-25T11:38:12+05:00\",\n                \"sentBy\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:38:12.252739+05:00\"\n            },\n            {\n                \"id\": \"c8cd791b-8dff-4d54-a0d8-1f520ccbd7a0\",\n                \"kind\": \"announcement\",\n                \"audience\": \"all\",\n                \"type\": \"general\",\n                \"title\": \"Now 4323\",\n                \"message\": \"Live now\",\n                \"link\": \"\",\n                \"sent\": true,\n                \"scheduleAt\": null,\n                \"sentBy\": \"5c65b08a-368b-47e3-bf11-f7a901654c3e\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:38:12.247698+05:00\"\n            },\n            {\n                \"id\": \"559941f4-bade-4139-94e6-6211cb704fde\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"driver\",\n                \"type\": \"information\",\n                \"title\": \"Sent 4322\",\n                \"message\": \"m\",\n                \"link\": \"\",\n                \"sent\": true,\n                \"scheduleAt\": null,\n                \"sentBy\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:38:01.853336+05:00\"\n            },\n            {\n                \"id\": \"04ce915b-10fb-42d7-a3a8-425c300ea6f3\",\n                \"kind\": \"announcement\",\n                \"audience\": \"all\",\n                \"type\": \"general\",\n                \"title\": \"Now 4322\",\n                \"message\": \"Live now\",\n                \"link\": \"\",\n                \"sent\": true,\n                \"scheduleAt\": null,\n                \"sentBy\": \"c7da5453-999e-46b4-bbc0-87ce742b99a7\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T11:38:00.681573+05:00\"\n            }\n        ]\n    }\n}"
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 7,\n        \"page\": 1,\n        \"limit\": 20,\n        \"messages\": [\n            {\n                \"id\": \"b9ec31d1-4cff-4d31-89b5-590120e71b91\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"driver\",\n                \"type\": \"information\",\n                \"title\": \"Push 7105\",\n                \"message\": \"Scheduled push\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": \"2026-12-25T15:30:28+05:00\",\n                \"sentBy\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T15:30:28.543387+05:00\"\n            },\n            {\n                \"id\": \"96f925b3-6801-4fc8-ab55-e948533bcd3a\",\n                \"kind\": \"announcement\",\n                \"audience\": \"all\",\n                \"type\": \"general\",\n                \"title\": \"Later 7105\",\n                \"message\": \"Scheduled\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": \"2026-12-25T15:30:28+05:00\",\n                \"sentBy\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T15:30:28.536744+05:00\"\n            },\n            {\n                \"id\": \"14df5753-dd40-44db-985f-776d9a30ce66\",\n                \"kind\": \"announcement\",\n                \"audience\": \"all\",\n                \"type\": \"general\",\n                \"title\": \"Now 7105\",\n                \"message\": \"Live now\",\n                \"link\": \"\",\n                \"sent\": true,\n                \"scheduleAt\": null,\n                \"sentBy\": \"bc977020-bca6-4bc7-9cd6-dbb161b616c2\",\n                \"sentByName\": \"QA support\",\n                \"createdAt\": \"2026-12-23T15:30:28.528899+05:00\"\n            },\n            {\n                \"id\": \"776720aa-0d7c-48db-9ec3-1d854bd6249c\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"users\",\n                \"type\": \"information\",\n                \"title\": \"Hello you\",\n                \"message\": \"Portal test\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": null,\n                \"sentBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n                \"sentByName\": \"Sathsawari Testing\",\n                \"createdAt\": \"2026-12-23T15:30:11.429132+05:00\"\n            },\n            {\n                \"id\": \"d233c775-8525-4917-91f3-0f868745932f\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"driver\",\n                \"type\": \"information\",\n                \"title\": \"Hello\",\n                \"message\": \"Portal test\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": null,\n                \"sentBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n                \"sentByName\": \"Sathsawari Testing\",\n                \"createdAt\": \"2026-12-23T15:30:11.417776+05:00\"\n            },\n            {\n                \"id\": \"01133ebb-91a7-4ce5-9bd6-ab6be9edd001\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"passenger\",\n                \"type\": \"information\",\n                \"title\": \"Hello\",\n                \"message\": \"Portal test\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": null,\n                \"sentBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n                \"sentByName\": \"Sathsawari Testing\",\n                \"createdAt\": \"2026-12-23T15:30:11.411123+05:00\"\n            },\n            {\n                \"id\": \"258aea2b-d33c-4262-9c69-59fb18eb7a64\",\n                \"kind\": \"broadcast\",\n                \"audience\": \"all\",\n                \"type\": \"information\",\n                \"title\": \"Hello\",\n                \"message\": \"Portal test\",\n                \"link\": \"\",\n                \"sent\": false,\n                \"scheduleAt\": null,\n                \"sentBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n                \"sentByName\": \"Sathsawari Testing\",\n                \"createdAt\": \"2026-12-23T15:30:11.403231+05:00\"\n            }\n        ]\n    }\n}"
             }
           ],
           "event": [
@@ -35385,7 +35385,7 @@
                 "method": "PATCH",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/announcement?announcement_id=3a55297f-0201-414f-9047-9a66807e5a6e",
+                  "raw": "{{base-url}}/api/v1/admin/announcement?announcement_id=96f925b3-6801-4fc8-ab55-e948533bcd3a",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -35398,13 +35398,13 @@
                   "query": [
                     {
                       "key": "announcement_id",
-                      "value": "3a55297f-0201-414f-9047-9a66807e5a6e"
+                      "value": "96f925b3-6801-4fc8-ab55-e948533bcd3a"
                     }
                   ]
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"title\": \"Edited 4323\",\n    \"message\": \"New text\"\n}",
+                  "raw": "{\n    \"title\": \"Edited 7105\",\n    \"message\": \"New text\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -35468,7 +35468,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/announcement?announcement_id=3a55297f-0201-414f-9047-9a66807e5a6e",
+                  "raw": "{{base-url}}/api/v1/admin/announcement?announcement_id=96f925b3-6801-4fc8-ab55-e948533bcd3a",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -35481,7 +35481,7 @@
                   "query": [
                     {
                       "key": "announcement_id",
-                      "value": "3a55297f-0201-414f-9047-9a66807e5a6e"
+                      "value": "96f925b3-6801-4fc8-ab55-e948533bcd3a"
                     }
                   ]
                 }
@@ -35542,7 +35542,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/broadcast?broadcast_id=3e4917a3-a9c6-4f25-85ce-23218107236d",
+                  "raw": "{{base-url}}/api/v1/admin/broadcast?broadcast_id=b9ec31d1-4cff-4d31-89b5-590120e71b91",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -35555,7 +35555,7 @@
                   "query": [
                     {
                       "key": "broadcast_id",
-                      "value": "3e4917a3-a9c6-4f25-85ce-23218107236d"
+                      "value": "b9ec31d1-4cff-4d31-89b5-590120e71b91"
                     }
                   ]
                 }
@@ -35578,7 +35578,7 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base-url}}/api/v1/admin/broadcast?broadcast_id=b6c99d6b-c0f6-445b-bfdb-3b75c1507565",
+                  "raw": "{{base-url}}/api/v1/admin/broadcast?broadcast_id=c98785fc-60c4-42da-a8fc-07c684f22ca2",
                   "host": [
                     "{{base-url}}"
                   ],
@@ -35591,7 +35591,7 @@
                   "query": [
                     {
                       "key": "broadcast_id",
-                      "value": "b6c99d6b-c0f6-445b-bfdb-3b75c1507565"
+                      "value": "c98785fc-60c4-42da-a8fc-07c684f22ca2"
                     }
                   ]
                 }
@@ -44759,6 +44759,3040 @@
               ],
               "cookie": [],
               "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "21 \u00b7 Agents",
+      "description": "Agents bring drivers and passengers to the platform and are paid for it.\n\nACCOUNTS. An admin makes the account (POST /admin/agent, multipart, with both sides of the ID card), nobody can register as an agent. Each agent gets a code (AG + 8 letters and digits, never their id) and a link https://sathsawari.com/a/<code>, which opens the web page with ?page=signup&referral=<code>. The agent then signs in with the ordinary POST /user/login (send role: agent to narrow the token) and uses the /agent routes. A number that already has an account gets the agent role added to it and keeps its own password.\n\nREFERRALS. Sign up sends referralCode in the body of POST /user/register/<role> (the sign up screen can check it with GET /referral?code=). An unknown code refuses the registration. A person keeps the first agent they were given, and only a NEW account can be referred. The referral is pending until the number is proved with the otp, and only then counts, pays the registration bonus and sends the agent a push (agent_referral) and a stored notification.\n\nBONUSES. Rates are per role (driver, passenger): registrationBonus once when the number is proved, activityBonus each time the person posts a ride (driver) or books a seat (passenger), for periodDays after they registered and at most activityCap times (0 is no cap). PUT /admin/agent/rates with no agentId sets what everybody gets, with agentId it gives that agent a rate of their own for that role; DELETE returns them to the default. The amount in force when something happens is what is written, changing a rate never rewrites earnings. A blocked agent earns nothing, though people who sign up through their code are still recorded as theirs. POST /admin/agent/bonus adds a one off bonus.\n\nMONEY. Whole rupees. due = earned - paid. POST /admin/agent/payment marks money as paid, never more than is due (409). A payment made by mistake is voided, never edited. The agent reads their own totals on /agent/me and /agent/payments.\n\nBLOCKING. PATCH /admin/agent/status {status: inactive} switches the agent role off: every /agent route and login is refused at once and their session ends.\n\nSUPPORT. One conversation per agent. The admin inbox has read and unread, GET thread marks the agent's messages read (peek=true does not), and PATCH read can mark one unread again.\n\nID CARD. Private files, only ever opened with a 5 minute signed link. /user/id-card is open to any signed in account but only says available: true for the roles in constants.IDCard_Roles, agents for now.\n\nRun it with admin_session, then the agent's own session (agent_session).",
+      "item": [
+        {
+          "name": "Create Agent",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Agent Alpha",
+                  "type": "text"
+                },
+                {
+                  "key": "mobile",
+                  "value": "+923700000001",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "House 4, Street 9, Lahore",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "idFront",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "idBack",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Needs agents.manage. name, mobile (Pakistani), address, and the files idFront and idBack are required; gender and password are optional, a password is generated and returned once as temporaryPassword when it is left out."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 create agent (password generated)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Agent Alpha\",\n    \"mobile\": \"+9237073010001\",\n    \"address\": \"House 4, Street 9, Lahore\",\n    \"idFront\": \"<front.png>\",\n    \"idBack\": \"<back.png>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n        \"code\": \"AGUG5P568B\",\n        \"referralLink\": \"https://sathsawari.com/a/AGUG5P568B\",\n        \"name\": \"Agent Alpha\",\n        \"mobile\": \"+9237073010001\",\n        \"address\": \"House 4, Street 9, Lahore\",\n        \"status\": \"active\",\n        \"referred\": 0,\n        \"registered\": 0,\n        \"earned\": 0,\n        \"paid\": 0,\n        \"due\": 0,\n        \"unreadSupport\": 0,\n        \"createdAt\": \"2026-12-23T15:32:10.469199+05:00\",\n        \"addedToExisting\": false,\n        \"temporaryPassword\": \"j!DLe22jP#f#!Q\"\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 create agent (own password)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Agent Bravo\",\n    \"mobile\": \"+9237073010002\",\n    \"address\": \"Flat 2, Block C, Karachi\",\n    \"password\": \"<secret>\",\n    \"idFront\": \"<front.png>\",\n    \"idBack\": \"<back.png>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n        \"code\": \"AGQFXM29FF\",\n        \"referralLink\": \"https://sathsawari.com/a/AGQFXM29FF\",\n        \"name\": \"Agent Bravo\",\n        \"mobile\": \"+9237073010002\",\n        \"address\": \"Flat 2, Block C, Karachi\",\n        \"status\": \"active\",\n        \"referred\": 0,\n        \"registered\": 0,\n        \"earned\": 0,\n        \"paid\": 0,\n        \"due\": 0,\n        \"unreadSupport\": 0,\n        \"createdAt\": \"2026-12-23T15:32:10.627019+05:00\",\n        \"addedToExisting\": false\n    }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.id) !== undefined && (r.data.id) !== null) {",
+                  "    pm.environment.set(\"agent_id\", r.data.id);",
+                  "    console.log(\"agent_id saved:\", r.data.id);",
+                  "} else {",
+                  "    console.error(\"agent_id not found in response\");",
+                  "}",
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.code) !== undefined && (r.data.code) !== null) {",
+                  "    pm.environment.set(\"agent_code\", r.data.code);",
+                  "    console.log(\"agent_code saved:\", r.data.code);",
+                  "} else {",
+                  "    console.error(\"agent_code not found in response\");",
+                  "}",
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.temporaryPassword) !== undefined && (r.data.temporaryPassword) !== null) {",
+                  "    pm.environment.set(\"agent_password\", r.data.temporaryPassword);",
+                  "    console.log(\"agent_password saved:\", r.data.temporaryPassword);",
+                  "} else {",
+                  "    console.error(\"agent_password not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Login",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/login",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"agent-phone\",\n    \"mobile\": \"+923700000001\",\n    \"password\": \"{{agent_password}}\",\n    \"role\": \"agent\",\n    \"fcm\": \"<device fcm token>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The ordinary login. Send fcm so referral pushes arrive."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.sessionId) !== undefined && (r.data.sessionId) !== null) {",
+                  "    pm.environment.set(\"agent_session\", r.data.sessionId);",
+                  "    console.log(\"agent_session saved:\", r.data.sessionId);",
+                  "} else {",
+                  "    console.error(\"agent_session not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Agents",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agents?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agents"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Needs agents.view. Each row carries referred, registered, earned, paid, due and unreadSupport."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 agents",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agents?search=Alpha",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agents"
+                  ],
+                  "query": [
+                    {
+                      "key": "search",
+                      "value": "Alpha"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"agents\": [\n            {\n                \"id\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"code\": \"AGUG5P568B\",\n                \"referralLink\": \"https://sathsawari.com/a/AGUG5P568B\",\n                \"name\": \"Agent Alpha\",\n                \"mobile\": \"+9237073010001\",\n                \"address\": \"House 4, Street 9, Lahore\",\n                \"status\": \"active\",\n                \"referred\": 3,\n                \"registered\": 3,\n                \"earned\": 200,\n                \"paid\": 0,\n                \"due\": 200,\n                \"unreadSupport\": 0,\n                \"createdAt\": \"2026-12-23T15:32:10.469199+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent Detail",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent?agent_id={{agent_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                }
+              ]
+            },
+            "description": "Needs agents.view. Adds drivers and passengers brought, hasIdCard and the effective rates."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 one agent",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n        \"code\": \"AGUG5P568B\",\n        \"referralLink\": \"https://sathsawari.com/a/AGUG5P568B\",\n        \"name\": \"Agent Alpha\",\n        \"mobile\": \"+9237073010001\",\n        \"address\": \"House 4, Street 9, Lahore\",\n        \"status\": \"active\",\n        \"referred\": 3,\n        \"registered\": 3,\n        \"earned\": 200,\n        \"paid\": 0,\n        \"due\": 200,\n        \"unreadSupport\": 0,\n        \"createdAt\": \"2026-12-23T15:32:10.469199+05:00\",\n        \"drivers\": 1,\n        \"passengers\": 2,\n        \"hasIdCard\": true,\n        \"createdBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n        \"rates\": [\n            {\n                \"role\": \"driver\",\n                \"default\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                }\n            },\n            {\n                \"role\": \"passenger\",\n                \"default\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                }\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Edit Agent",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent?agent_id={{agent_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Agent Alpha Two\",\n    \"address\": \"New address 77\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.manage. name and/or address."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 edit an agent",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"name\": \"Agent Alpha Two\",\n    \"address\": \"New address 77\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Agent updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Block Or Restore Agent",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/status?agent_id={{agent_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": \"inactive\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.manage. inactive blocks, active restores. A blocked agent is refused on every route and their session ends."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 block an agent",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/status?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "status"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"status\": \"inactive\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Agent updated successfully\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 unblock an agent",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/status?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "status"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Agent updated successfully\",\n    \"data\": null\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Agent \u00b7 a blocked agent is refused",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/me",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "me"
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 401,\n    \"message\": \"Unable to verify user\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Open An ID Card Side",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/id-card?agent_id={{agent_id}}&side=front",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "id-card"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                },
+                {
+                  "key": "side",
+                  "value": "front"
+                }
+              ]
+            },
+            "description": "Needs agents.manage. Answers with a signed url that opens for five minutes. Audited."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 open an ID card side",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/id-card?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29&side=front",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "id-card"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    },
+                    {
+                      "key": "side",
+                      "value": "front"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"side\": \"front\",\n        \"url\": \"https://sathsawari.com/api/v1/document?doc=idcard:fa0283d9-6e62-43e4-b5ff-ab1592b35a29:front&exp=1798022240&sig=22cb0a80d7338cf461bbc6c27e4486ed93f94e1e04b3e9aea2b18e9d91fa163f\",\n        \"expiresAt\": \"2026-12-23T10:37:20.240985723Z\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Replace ID Card Sides",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/id-card?agent_id={{agent_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "id-card"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "idFront",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "idBack",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Needs agents.manage. Either or both sides."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 replace one side of an ID card",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/id-card?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "id-card"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"idFront\": \"<f.png>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"ID card updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Rates",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/rates?",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "rates"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Needs agents.view. For each role: default, custom (null unless this agent has one) and effective."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 rates",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/rates",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "rates"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"agentId\": \"\",\n        \"rates\": [\n            {\n                \"role\": \"driver\",\n                \"default\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                }\n            },\n            {\n                \"role\": \"passenger\",\n                \"default\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                }\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Set Rate",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/rates",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "rates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"role\": \"driver\",\n    \"registrationBonus\": 100,\n    \"activityBonus\": 20,\n    \"periodDays\": 30,\n    \"activityCap\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.pay. Leave agentId out for the rate everybody gets, add it for one agent's own. An activity bonus needs a period of at least one day. Amounts are whole rupees."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 set the rates everybody gets",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/rates",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "rates"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"role\": \"driver\",\n    \"registrationBonus\": 100,\n    \"activityBonus\": 20,\n    \"periodDays\": 30,\n    \"activityCap\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"agentId\": \"\",\n        \"rates\": [\n            {\n                \"role\": \"driver\",\n                \"default\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                }\n            },\n            {\n                \"role\": \"passenger\",\n                \"default\": {\n                    \"registrationBonus\": 0,\n                    \"activityBonus\": 0,\n                    \"periodDays\": 0,\n                    \"activityCap\": 0\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 0,\n                    \"activityBonus\": 0,\n                    \"periodDays\": 0,\n                    \"activityCap\": 0\n                }\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 give one agent a rate of their own",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/rates",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "rates"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n    \"role\": \"driver\",\n    \"registrationBonus\": 300,\n    \"activityBonus\": 0,\n    \"periodDays\": 0,\n    \"activityCap\": 0\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"agentId\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n        \"rates\": [\n            {\n                \"role\": \"driver\",\n                \"default\": {\n                    \"registrationBonus\": 100,\n                    \"activityBonus\": 20,\n                    \"periodDays\": 30,\n                    \"activityCap\": 2\n                },\n                \"custom\": {\n                    \"registrationBonus\": 300,\n                    \"activityBonus\": 0,\n                    \"periodDays\": 0,\n                    \"activityCap\": 0\n                },\n                \"effective\": {\n                    \"registrationBonus\": 300,\n                    \"activityBonus\": 0,\n                    \"periodDays\": 0,\n                    \"activityCap\": 0\n                }\n            },\n            {\n                \"role\": \"passenger\",\n                \"default\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                },\n                \"custom\": null,\n                \"effective\": {\n                    \"registrationBonus\": 50,\n                    \"activityBonus\": 10,\n                    \"periodDays\": 30,\n                    \"activityCap\": 0\n                }\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Remove An Agent's Own Rate",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/rates?agent_id={{agent_id}}&role=driver",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "rates"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                },
+                {
+                  "key": "role",
+                  "value": "driver"
+                }
+              ]
+            },
+            "description": "Needs agents.pay. The agent gets the default again. 404 when they had none."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 remove an agent's own rate",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/rates?agent_id=edff80ee-86b0-43f1-acf5-ea24175c9788&role=passenger",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "rates"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "edff80ee-86b0-43f1-acf5-ea24175c9788"
+                    },
+                    {
+                      "key": "role",
+                      "value": "passenger"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Rate updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Referrals",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/referrals?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "referrals"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Needs agents.view. Who each agent brought, with the person's name and number and the agent's code."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 every referral",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/referrals",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "referrals"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 4,\n        \"page\": 1,\n        \"limit\": 20,\n        \"referrals\": [\n            {\n                \"id\": \"c27c4cfc-23d3-424e-bf41-8da847564737\",\n                \"userId\": \"b5efedcb-902d-4ba7-870f-d508574d8855\",\n                \"name\": \"Penny Passenger\",\n                \"mobile\": \"+9237073010014\",\n                \"role\": \"passenger\",\n                \"status\": \"registered\",\n                \"agentId\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n                \"agentCode\": \"AGQFXM29FF\",\n                \"agentName\": \"Agent Bravo\",\n                \"earned\": 50,\n                \"referredAt\": \"2026-12-23T15:32:15.507859+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:15.527039+05:00\"\n            },\n            {\n                \"id\": \"84332bf7-8c9a-40db-8fa4-b5f6c1cfa0a7\",\n                \"userId\": \"989a09f2-b88a-4098-9318-8b7bdd924888\",\n                \"name\": \"Dave Driver\",\n                \"mobile\": \"+9237073010013\",\n                \"role\": \"driver\",\n                \"status\": \"registered\",\n                \"agentId\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n                \"agentCode\": \"AGQFXM29FF\",\n                \"agentName\": \"Agent Bravo\",\n                \"earned\": 300,\n                \"referredAt\": \"2026-12-23T15:32:15.190386+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:15.224764+05:00\"\n            },\n            {\n                \"id\": \"a5a6eb99-9990-4692-9d9c-68be644da6af\",\n                \"userId\": \"5552082c-800d-4e9e-ba53-23bd659c7cd1\",\n                \"name\": \"Dan Driver\",\n                \"mobile\": \"+9237073010012\",\n                \"role\": \"driver\",\n                \"status\": \"registered\",\n                \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"agentCode\": \"AGUG5P568B\",\n                \"agentName\": \"Agent Alpha\",\n                \"earned\": 100,\n                \"referredAt\": \"2026-12-23T15:32:14.796356+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:14.811892+05:00\"\n            },\n            {\n                \"id\": \"8b0dcffc-96ee-4312-aef1-6b5ecfba00ea\",\n                \"userId\": \"aec49c87-624e-4ca0-8a5f-a5fdc40f851b\",\n                \"name\": \"Pat Passenger\",\n                \"mobile\": \"+9237073010011\",\n                \"role\": \"passenger\",\n                \"status\": \"registered\",\n                \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"agentCode\": \"AGUG5P568B\",\n                \"agentName\": \"Agent Alpha\",\n                \"earned\": 50,\n                \"referredAt\": \"2026-12-23T15:32:12.38248+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:12.41394+05:00\"\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 one agent's drivers",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/referrals?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29&role=driver",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "referrals"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    },
+                    {
+                      "key": "role",
+                      "value": "driver"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"referrals\": [\n            {\n                \"id\": \"a5a6eb99-9990-4692-9d9c-68be644da6af\",\n                \"userId\": \"5552082c-800d-4e9e-ba53-23bd659c7cd1\",\n                \"name\": \"Dan Driver\",\n                \"mobile\": \"+9237073010012\",\n                \"role\": \"driver\",\n                \"status\": \"registered\",\n                \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"agentCode\": \"AGUG5P568B\",\n                \"agentName\": \"Agent Alpha\",\n                \"earned\": 100,\n                \"referredAt\": \"2026-12-23T15:32:14.796356+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:14.811892+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Which Agent Brought Somebody",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/user?user_id={{agent_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "user"
+              ],
+              "query": [
+                {
+                  "key": "user_id",
+                  "value": "{{agent_id}}"
+                }
+              ]
+            },
+            "description": "The same call as the user view; referredBy appears when an agent brought the person."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 one person, with the agent who brought them",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/user?user_id=5552082c-800d-4e9e-ba53-23bd659c7cd1",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "user"
+                  ],
+                  "query": [
+                    {
+                      "key": "user_id",
+                      "value": "5552082c-800d-4e9e-ba53-23bd659c7cd1"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"user\": {\n            \"id\": \"5552082c-800d-4e9e-ba53-23bd659c7cd1\",\n            \"name\": \"Dan Driver\",\n            \"mobile\": \"+9237073010012\",\n            \"gender\": \"male\",\n            \"status\": \"active\",\n            \"accountType\": \"standard\",\n            \"parentId\": \"\",\n            \"createdAt\": \"2026-12-23T15:32:14.795552+05:00\",\n            \"roles\": [\n                {\n                    \"role\": \"driver\",\n                    \"status\": \"active\",\n                    \"suspended\": false\n                }\n            ],\n            \"driver\": {\n                \"verified\": false,\n                \"rating\": \"\",\n                \"numberOfVotes\": \"\",\n                \"vehicles\": 0,\n                \"rides\": 0,\n                \"services\": 0\n            },\n            \"referredBy\": {\n                \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"agentCode\": \"AGUG5P568B\",\n                \"agentName\": \"Agent Alpha\",\n                \"status\": \"registered\",\n                \"referredAs\": \"driver\"\n            }\n        }\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Earnings",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/earnings?agent_id={{agent_id}}&page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "earnings"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Needs agents.view. With the agent's earned, paid and due."
+          },
+          "response": []
+        },
+        {
+          "name": "Grant A Bonus",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/bonus",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "bonus"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"agentId\": \"{{agent_id}}\",\n    \"amount\": 500,\n    \"note\": \"festival bonus\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.pay. A one off amount added to what the agent is owed. A note is required. The agent is pushed."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 grant a bonus to one agent",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/bonus",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "bonus"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n    \"amount\": 500,\n    \"note\": \"festival bonus\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Bonus created successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Payments",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/payments?agent_id={{agent_id}}&page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Needs agents.view. Voided payments are listed with status voided and count for nothing."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 an agent's payments",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/payments?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "payments"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 2,\n        \"page\": 1,\n        \"limit\": 20,\n        \"earned\": 200,\n        \"paid\": 200,\n        \"due\": 0,\n        \"payments\": [\n            {\n                \"id\": \"9185a8b6-9d2b-41e4-a256-30c229e2fd7c\",\n                \"amount\": 100,\n                \"note\": \"race\",\n                \"paidOn\": \"2026-12-23T05:00:00+05:00\",\n                \"status\": \"paid\",\n                \"recordedBy\": \"0254e712-6635-44af-bb0d-b3ffad998ab6\",\n                \"voidedAt\": null,\n                \"createdAt\": \"2026-12-23T15:32:19.773547+05:00\"\n            },\n            {\n                \"id\": \"93d623bc-4628-4916-9945-b724a132fa67\",\n                \"amount\": 100,\n                \"note\": \"first instalment\",\n                \"paidOn\": \"2026-12-01T05:00:00+05:00\",\n                \"status\": \"paid\",\n                \"recordedBy\": \"9e83a7e3-c296-435a-84fe-cd2a02061808\",\n                \"voidedAt\": null,\n                \"createdAt\": \"2026-12-23T15:32:18.669521+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Record A Payment",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/payment",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "payment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"agentId\": \"{{agent_id}}\",\n    \"amount\": 100,\n    \"note\": \"first instalment\",\n    \"paidOn\": \"2026-12-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.pay. More than is due is a 409. paidOn is optional, today by default. The agent is pushed."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 record a payment to an agent",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/payment",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "payment"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n    \"amount\": 100,\n    \"note\": \"first instalment\",\n    \"paidOn\": \"2026-12-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"due\": 100,\n        \"paid\": 100,\n        \"paymentId\": \"93d623bc-4628-4916-9945-b724a132fa67\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Admin \u00b7 paying more than is due is refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/payment",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "payment"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n    \"amount\": 201,\n    \"note\": \"too much\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Response",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 409,\n    \"message\": \"That is more than the agent is owed. Rs 200 is due\",\n    \"data\": null\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.data && (r.data.paymentId) !== undefined && (r.data.paymentId) !== null) {",
+                  "    pm.environment.set(\"agent_payment_id\", r.data.paymentId);",
+                  "    console.log(\"agent_payment_id saved:\", r.data.paymentId);",
+                  "} else {",
+                  "    console.error(\"agent_payment_id not found in response\");",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ]
+        },
+        {
+          "name": "Void A Payment",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/payment?payment_id={{agent_payment_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "payment"
+              ],
+              "query": [
+                {
+                  "key": "payment_id",
+                  "value": "{{agent_payment_id}}"
+                }
+              ]
+            },
+            "description": "Needs agents.pay. Cancels a payment recorded by mistake, what is due goes back up. Twice is a 409."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 void a payment",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/payment?payment_id=9185a8b6-9d2b-41e4-a256-30c229e2fd7c",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "payment"
+                  ],
+                  "query": [
+                    {
+                      "key": "payment_id",
+                      "value": "9185a8b6-9d2b-41e4-a256-30c229e2fd7c"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Payment updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Support Inbox",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/support?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "support"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "unread",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Needs agents.support. Conversations with unread first, and unreadTotal for a badge."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 support inbox",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/support?status=unread",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "support"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "unread"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 2,\n        \"page\": 1,\n        \"limit\": 20,\n        \"unreadTotal\": 2,\n        \"threads\": [\n            {\n                \"agentId\": \"edff80ee-86b0-43f1-acf5-ea24175c9788\",\n                \"code\": \"AGQFXM29FF\",\n                \"name\": \"Agent Bravo\",\n                \"mobile\": \"+9237073010002\",\n                \"lastMessage\": \"Hello from B\",\n                \"lastFrom\": \"agent\",\n                \"lastAt\": \"2026-12-23T15:32:19.940568+05:00\",\n                \"unread\": 1\n            },\n            {\n                \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n                \"code\": \"AGUG5P568B\",\n                \"name\": \"Agent Alpha\",\n                \"mobile\": \"+9237073010001\",\n                \"lastMessage\": \"When is my next payment?\",\n                \"lastFrom\": \"agent\",\n                \"lastAt\": \"2026-12-23T15:32:19.916717+05:00\",\n                \"unread\": 1\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Open A Conversation",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/support/thread?agent_id={{agent_id}}&page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "support",
+                "thread"
+              ],
+              "query": [
+                {
+                  "key": "agent_id",
+                  "value": "{{agent_id}}"
+                },
+                {
+                  "key": "peek",
+                  "value": "false",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Needs agents.support. Marks the agent's messages read unless peek=true. Each page is oldest first, page 1 is the newest."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 open a conversation",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/support/thread?agent_id=fa0283d9-6e62-43e4-b5ff-ab1592b35a29",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "support",
+                    "thread"
+                  ],
+                  "query": [
+                    {
+                      "key": "agent_id",
+                      "value": "fa0283d9-6e62-43e4-b5ff-ab1592b35a29"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n        \"name\": \"Agent Alpha\",\n        \"mobile\": \"+9237073010001\",\n        \"messages\": [\n            {\n                \"id\": \"4fa06454-1c6c-4ea1-affa-6a1876decd0d\",\n                \"from\": \"agent\",\n                \"senderName\": \"Agent Alpha\",\n                \"body\": \"When is my next payment?\",\n                \"read\": false,\n                \"createdAt\": \"2026-12-23T15:32:19.916717+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Reply To An Agent",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/support/reply",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "support",
+                "reply"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"agentId\": \"{{agent_id}}\",\n    \"message\": \"Next Friday.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.support. Also marks what the agent wrote read. The agent is pushed."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 reply to an agent",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/support/reply",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "support",
+                    "reply"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n    \"message\": \"Next Friday.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Reply created successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Mark Conversation Read Or Unread",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/admin/agent/support/read",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "agent",
+                "support",
+                "read"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"agentId\": \"{{agent_id}}\",\n    \"read\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs agents.support. read: false marks the agent's newest message unread so it is found again."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Admin \u00b7 mark a conversation unread",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/admin/agent/support/read",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "agent",
+                    "support",
+                    "read"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"agentId\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n    \"read\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Conversation updated successfully\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Check A Referral Code",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/referral?code={{agent_code}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "referral"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "{{agent_code}}"
+                }
+              ]
+            },
+            "description": "Open. For the sign up screen: valid and the agent's name. Not case sensitive. 404 for a code nobody has."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Referral \u00b7 check a code",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/referral?code=agug5p568b",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "referral"
+                  ],
+                  "query": [
+                    {
+                      "key": "code",
+                      "value": "agug5p568b"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"valid\": true,\n        \"code\": \"AGUG5P568B\",\n        \"agentName\": \"Agent Alpha\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Referral \u00b7 an unknown code is refused",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/referral?code=AGNOPE1234",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "referral"
+                  ],
+                  "query": [
+                    {
+                      "key": "code",
+                      "value": "AGNOPE1234"
+                    }
+                  ]
+                }
+              },
+              "status": "Response",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 404,\n    \"message\": \"This referral code is not valid\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Register With A Referral Code",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/register/passenger",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "register",
+                "passenger"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"deviceId\": \"d1\",\n    \"mobile\": \"+923700000011\",\n    \"name\": \"Pat Passenger\",\n    \"gender\": \"male\",\n    \"password\": \"Golang@12122\",\n    \"referralCode\": \"{{agent_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Same as every registration with referralCode added. Only a new account is referred; an unknown code is a 400 and nothing is created."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 User \u00b7 register with a referral code",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/user/register/passenger",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "register",
+                    "passenger"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"deviceId\": \"qa\",\n    \"mobile\": \"+9237073010011\",\n    \"name\": \"Pat Passenger\",\n    \"gender\": \"male\",\n    \"password\": \"<secret>\",\n    \"referralCode\": \"agug5p568b\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"passenger registered successfully\",\n    \"data\": {\n        \"userId\": \"aec49c87-624e-4ca0-8a5f-a5fdc40f851b\",\n        \"roles\": [\n            \"passenger\"\n        ],\n        \"tempOTP\": \"967411\",\n        \"addedToExisting\": false\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 User \u00b7 register with a code nobody has",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/user/register/passenger",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "register",
+                    "passenger"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"deviceId\": \"qa\",\n    \"mobile\": \"+9237073010010\",\n    \"name\": \"Bad Code Rider\",\n    \"gender\": \"male\",\n    \"password\": \"<secret>\",\n    \"referralCode\": \"AGNOPE1234\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"This referral code is not valid\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Me",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/me",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "me"
+              ]
+            },
+            "description": "The agent's home: code, referralLink, counts (referred, registered, pending, drivers, passengers), earned, paid, due, their effective rates and unreadSupport."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 me",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/me",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "me"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"fa0283d9-6e62-43e4-b5ff-ab1592b35a29\",\n        \"code\": \"AGUG5P568B\",\n        \"referralLink\": \"https://sathsawari.com/a/AGUG5P568B\",\n        \"name\": \"Agent Alpha\",\n        \"mobile\": \"+9237073010001\",\n        \"address\": \"House 4, Street 9, Lahore\",\n        \"status\": \"active\",\n        \"hasIdCard\": true,\n        \"referred\": 0,\n        \"registered\": 0,\n        \"pending\": 0,\n        \"drivers\": 0,\n        \"passengers\": 0,\n        \"earned\": 0,\n        \"paid\": 0,\n        \"due\": 0,\n        \"rates\": [\n            {\n                \"role\": \"driver\",\n                \"registrationBonus\": 0,\n                \"activityBonus\": 0,\n                \"periodDays\": 0,\n                \"activityCap\": 0\n            },\n            {\n                \"role\": \"passenger\",\n                \"registrationBonus\": 0,\n                \"activityBonus\": 0,\n                \"periodDays\": 0,\n                \"activityCap\": 0\n            }\n        ],\n        \"unreadSupport\": 0,\n        \"createdAt\": \"2026-12-23T15:32:10.469199+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 People I Brought",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/referrals?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "referrals"
+              ],
+              "query": [
+                {
+                  "key": "role",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Name, a masked number, role, status (pending until the otp), what was earned from them."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 the people I brought",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/referrals?status=registered",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "referrals"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "registered"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"referrals\": [\n            {\n                \"id\": \"8b0dcffc-96ee-4312-aef1-6b5ecfba00ea\",\n                \"name\": \"Pat Passenger\",\n                \"mobile\": \"+92********011\",\n                \"role\": \"passenger\",\n                \"status\": \"registered\",\n                \"earned\": 50,\n                \"referredAt\": \"2026-12-23T15:32:12.38248+05:00\",\n                \"registeredAt\": \"2026-12-23T15:32:12.41394+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Earnings",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/earnings?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "earnings"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Entry by entry: registration, activity or manual."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 earnings",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/earnings",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "earnings"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"earned\": 50,\n        \"earnings\": [\n            {\n                \"id\": \"d4d5c498-75f5-447b-8641-3271850800ec\",\n                \"kind\": \"registration\",\n                \"role\": \"passenger\",\n                \"amount\": 50,\n                \"note\": \"\",\n                \"referralId\": \"8b0dcffc-96ee-4312-aef1-6b5ecfba00ea\",\n                \"referredName\": \"Pat Passenger\",\n                \"createdAt\": \"2026-12-23T15:32:12.416658+05:00\"\n            }\n        ]\n    }\n}"
+            },
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 earnings of one kind",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/earnings?kind=activity",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "earnings"
+                  ],
+                  "query": [
+                    {
+                      "key": "kind",
+                      "value": "activity"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 2,\n        \"page\": 1,\n        \"limit\": 20,\n        \"earned\": 40,\n        \"earnings\": [\n            {\n                \"id\": \"08cb2cd3-0158-48f7-81d9-25b3c0b3b905\",\n                \"kind\": \"activity\",\n                \"role\": \"driver\",\n                \"amount\": 20,\n                \"note\": \"\",\n                \"referralId\": \"a5a6eb99-9990-4692-9d9c-68be644da6af\",\n                \"referredName\": \"Dan Driver\",\n                \"createdAt\": \"2026-12-23T15:32:17.107579+05:00\"\n            },\n            {\n                \"id\": \"f8d9f480-d2b4-4ee1-a1b5-b6750567400c\",\n                \"kind\": \"activity\",\n                \"role\": \"driver\",\n                \"amount\": 20,\n                \"note\": \"\",\n                \"referralId\": \"a5a6eb99-9990-4692-9d9c-68be644da6af\",\n                \"referredName\": \"Dan Driver\",\n                \"createdAt\": \"2026-12-23T15:32:17.088807+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Payments And What Is Due",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/payments?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "paid, due and the payments, a voided one carries status voided."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 my payments and what is due",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/payments",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "payments"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 1,\n        \"page\": 1,\n        \"limit\": 20,\n        \"paid\": 100,\n        \"due\": 100,\n        \"payments\": [\n            {\n                \"id\": \"93d623bc-4628-4916-9945-b724a132fa67\",\n                \"amount\": 100,\n                \"note\": \"first instalment\",\n                \"paidOn\": \"2026-12-01T05:00:00+05:00\",\n                \"status\": \"paid\",\n                \"createdAt\": \"2026-12-23T15:32:18.669521+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Support Conversation",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/support?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "support"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Opening it marks support's replies read. read on the agent's own messages says support opened them."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 the conversation",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/support",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "support"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"totalPages\": 1,\n        \"totalCount\": 2,\n        \"page\": 1,\n        \"limit\": 20,\n        \"messages\": [\n            {\n                \"id\": \"4fa06454-1c6c-4ea1-affa-6a1876decd0d\",\n                \"from\": \"agent\",\n                \"body\": \"When is my next payment?\",\n                \"read\": true,\n                \"createdAt\": \"2026-12-23T15:32:19.916717+05:00\"\n            },\n            {\n                \"id\": \"11a3ac17-e601-459e-8da8-b59f9edc7d41\",\n                \"from\": \"admin\",\n                \"body\": \"Next Friday.\",\n                \"read\": false,\n                \"createdAt\": \"2026-12-23T15:32:20.052195+05:00\"\n            }\n        ]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Agent \u00b7 Write To Support",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/agent/support",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "agent",
+                "support"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"message\": \"When is my next payment?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "At most 1000 characters, 30 an hour."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 Agent \u00b7 write to support",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/support",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "support"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"message\": \"When is my next payment?\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"id\": \"4fa06454-1c6c-4ea1-affa-6a1876decd0d\",\n        \"from\": \"agent\",\n        \"body\": \"When is my next payment?\",\n        \"read\": false,\n        \"createdAt\": \"2026-12-23T15:32:19.916717954+05:00\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 Agent \u00b7 markup in a message is refused",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/agent/support",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "agent",
+                    "support"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"message\": \"<script>alert(1)</script>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 400,\n    \"message\": \"Message cannot contain < or >\",\n    \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "ID Card Status",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/id-card",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "id-card"
+              ]
+            },
+            "description": "available is false for roles that may not keep one yet; hasCard says whether one is on record. The pictures are never sent."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 User \u00b7 id card status",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/user/id-card",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "id-card"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"Success\",\n    \"data\": {\n        \"available\": true,\n        \"hasCard\": true,\n        \"updatedAt\": \"2026-12-23T15:32:10.473165+05:00\"\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Replace My ID Card Sides",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agent_session}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/api/v1/user/id-card",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "id-card"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "front",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "back",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Either or both sides. The first card needs both. 403 for a role that may not keep one."
+          },
+          "response": [
+            {
+              "name": "SUCCESS \u00b7 User \u00b7 agent replaces a side of their ID card",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/user/id-card",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "id-card"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"back\": \"<b.png>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 200,\n    \"message\": \"ID card updated successfully\",\n    \"data\": {\n        \"available\": true,\n        \"hasCard\": true,\n        \"updatedAt\": \"2026-12-23T15:32:20.308179+05:00\"\n    }\n}"
+            },
+            {
+              "name": "ERROR \u00b7 User \u00b7 ID cards are not open to this account",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base-url}}/api/v1/user/id-card",
+                  "host": [
+                    "{{base-url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "id-card"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"front\": \"<f.png>\",\n    \"back\": \"<b.png>\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Response",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n    \"code\": 403,\n    \"message\": \"ID cards are not available for your account\",\n    \"data\": null\n}"
             }
           ]
         }

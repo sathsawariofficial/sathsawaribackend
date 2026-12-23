@@ -43,6 +43,12 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = nil
 
+		// a code that belongs to nobody is refused rather than ignored, so the person
+		// can correct it instead of the agent quietly losing them
+		if err = checkReferralCode(ctx, sessionId, request.ReferralCode); err != nil {
+			return
+		}
+
 		response.UserId, err = createAccountWithRole(ctx, sessionId, request)
 		if err != nil {
 			logger.LogError(sessionId, "failed to create the account error: "+err.Error())
@@ -102,7 +108,15 @@ func Register(ctx *gin.Context, sessionId string, request RegistrationRequest) (
 		}
 
 		// nobody can sign in to this one, so it is started over with the new details
-		response.OTP, err = restartRegistration(ctx, sessionId, request)
+		if err = checkReferralCode(ctx, sessionId, request.ReferralCode); err != nil {
+			return
+		}
+
+		if response.OTP, err = restartRegistration(ctx, sessionId, request); err != nil {
+			return
+		}
+
+		attachReferral(ctx, sessionId, existing.ID, request)
 
 		return
 	}
@@ -839,4 +853,67 @@ func ChangeMobile(ctx *gin.Context, sessionId, userId string, request ChangeMobi
 	}
 
 	return
+}
+
+// checkReferralCode refuses a code no agent has. No code is always fine.
+func checkReferralCode(ctx *gin.Context, sessionId, code string) error {
+	if utils.IsStringEmpty(code) {
+		return nil
+	}
+
+	if _, err := database.GetAgentByCode(ctx, code); err != nil {
+		logger.LogError(sessionId, "referral code not found: "+code)
+		return errors.New(constants.Agent_Code_Invalid)
+	}
+
+	return nil
+}
+
+////////////////////////////// ID CARD //////////////////////////////
+
+// GetIDCard says whether the person may keep an ID card and whether they have one
+func GetIDCard(ctx *gin.Context, sessionId, userId string) (response IDCardResponse, err error) {
+	logger.LogInfo("Request received in GetIDCard", sessionId)
+
+	if response.Available, err = idCardAvailable(ctx, userId); err != nil {
+		logger.LogError(sessionId, err)
+		return response, errors.New(constants.Unknown_Error)
+	}
+
+	if !response.Available {
+		return
+	}
+
+	if card, cardErr := database.GetUserIDCard(ctx, userId); cardErr == nil {
+		response.HasCard = true
+		response.UpdatedAt = &card.UpdatedAt
+	}
+
+	return
+}
+
+// SaveIDCard keeps the sides of the card that were sent. Both are needed the first
+// time, and afterwards either can be replaced alone.
+func SaveIDCard(ctx *gin.Context, sessionId, userId string, front, back *multipart.FileHeader) (response IDCardResponse, err error) {
+	logger.LogInfo("Request received in SaveIDCard", sessionId)
+
+	available, err := idCardAvailable(ctx, userId)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		return response, errors.New(constants.Unknown_Error)
+	}
+
+	if !available {
+		return response, errors.New(constants.IDCard_Not_Available)
+	}
+
+	if front == nil && back == nil {
+		return response, errors.New(constants.IDCard_Both_Sides)
+	}
+
+	if err = storeIDCard(ctx, sessionId, userId, front, back); err != nil {
+		return
+	}
+
+	return GetIDCard(ctx, sessionId, userId)
 }

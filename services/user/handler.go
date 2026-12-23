@@ -497,3 +497,37 @@ func RemoveProfilePictureHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Profile picture")))
 }
+
+// GetIDCardHandler says whether this account may keep an ID card and whether it does
+func GetIDCardHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	response, err := GetIDCard(ctx, sessionId, ctx.GetString(constants.User_KEY))
+	if err != nil {
+		complaintReject(ctx, sessionId, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: constants.Success, Data: response})
+}
+
+// SaveIDCardHandler takes the two sides of the card as a multipart form, in the fields
+// front and back
+func SaveIDCardHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	front, _ := ctx.FormFile("front")
+	back, _ := ctx.FormFile("back")
+
+	response, err := SaveIDCard(ctx, sessionId, ctx.GetString(constants.User_KEY), front, back)
+	if err != nil {
+		status := utils.ErrorStatus(err, http.StatusBadRequest)
+		if err.Error() == constants.IDCard_Not_Available {
+			status = http.StatusForbidden
+		}
+		complaintReject(ctx, sessionId, status, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Updated_Successfully, "ID card"), Data: response})
+}

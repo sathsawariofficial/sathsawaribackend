@@ -81,6 +81,13 @@ func NewPortgress() (db *gorm.DB, err error) {
 		&PlaceNotificationSetting{},
 		&RecurringRideNotice{},
 		&VerificationRequest{},
+		&AgentProfile{},
+		&AgentReferral{},
+		&AgentEarning{},
+		&AgentPayment{},
+		&AgentBonusRate{},
+		&AgentSupportMessage{},
+		&UserIDCard{},
 		&AuditLog{},
 		&Complaint{},
 		&ComplaintMessage{},
@@ -439,6 +446,24 @@ func createPickDropConstraints(db *gorm.DB) error {
 			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_shifts_occupied_seats') THEN
 				ALTER TABLE shifts ADD CONSTRAINT chk_shifts_occupied_seats
 					CHECK (occupied_seats >= 0 AND occupied_seats <= seat_capacity);
+			END IF;
+		END $$`,
+		// an agent is paid once for the same thing, however many times it is reported
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_earnings_once
+			ON agent_earnings (agent_id, kind, ref_id) WHERE ref_id <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_support_unread
+			ON agent_support_messages (agent_id, created_at) WHERE sender = 'agent' AND admin_read_at IS NULL`,
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_agent_earnings_amount') THEN
+				ALTER TABLE agent_earnings ADD CONSTRAINT chk_agent_earnings_amount CHECK (amount > 0);
+			END IF;
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_agent_payments_amount') THEN
+				ALTER TABLE agent_payments ADD CONSTRAINT chk_agent_payments_amount CHECK (amount > 0);
+			END IF;
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_agent_bonus_rates_amounts') THEN
+				ALTER TABLE agent_bonus_rates ADD CONSTRAINT chk_agent_bonus_rates_amounts
+					CHECK (registration_bonus >= 0 AND activity_bonus >= 0 AND period_days >= 0 AND activity_cap >= 0);
 			END IF;
 		END $$`,
 		// a payment is always some money, a fee may be zero to say there is none

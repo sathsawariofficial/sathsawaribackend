@@ -90,6 +90,12 @@ func CreateRide(ctx *gin.Context, sessionId string, request RideCreationRequest)
 	openURL = utils.CreateOpenRideLink(constants.LIKE_TYPE_RIDE_URL, shortCode)
 	redis.SetRedisValue(database.DatabaseConn.RedisConn, shortCode, rideId)
 
+	// the agent who brought the driver earns for it, once for the request however many
+	// rides a series laid down. It is a side effect and never fails the ride.
+	if bonusErr := database.RecordAgentActivity(ctx, request.EXTDriverId, "", constants.Role_Driver, constants.Agent_Activity_Ride, rideId); bonusErr != nil {
+		logger.LogError(sessionId, "failed to record the agent bonus error: "+bonusErr.Error())
+	}
+
 	utils.SendNotification(ctx, sessionId, constants.NOTIFICATION_TYPE_RIDE_CREATED, request.EXTDriverId, constants.NOTIFICATION_TITLE_RIDE_CREATION, constants.NOTIFICATION_MESSAGE_RIDE_CREATION, nil)
 
 	// passengers following a place the ride takes in hear about it, a recurring series

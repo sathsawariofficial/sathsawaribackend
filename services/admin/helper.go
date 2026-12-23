@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"mime/multipart"
 	"net/http"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
@@ -2169,6 +2170,8 @@ func getUserView(orgCtx *gin.Context, userId string) (view AdminUserView, err er
 		return
 	}
 
+	view.ReferredBy = database.GetUserReferrer(db, userId)
+
 	held := map[string]bool{}
 	for _, role := range roles {
 		view.Roles = append(view.Roles, AdminUserRole{Role: role.Role, Status: role.Status, Suspended: role.Suspended})
@@ -2685,3 +2688,736 @@ func reportCSV(report AdminReportResponse) [][]string {
 
 	return rows
 }
+
+////////////////////////////// AGENTS //////////////////////////////
+
+// agentColumns is an agent as the console lists them, the sums read by the row so a
+// page of agents costs one query
+const agentColumns = `users.id AS id,
+	agent_profiles.code AS code,
+	users.name AS name,
+	COALESCE(users.mobile, '') AS mobile,
+	agent_profiles.address AS address,
+	user_roles.status AS status,
+	users.created_at AS created_at,
+	(SELECT COUNT(*) FROM agent_referrals WHERE agent_referrals.agent_id = users.id) AS referred,
+	(SELECT COUNT(*) FROM agent_referrals WHERE agent_referrals.agent_id = users.id AND agent_referrals.status = 'registered') AS registered,
+	COALESCE((SELECT SUM(amount) FROM agent_earnings WHERE agent_earnings.agent_id = users.id), 0) AS earned,
+	COALESCE((SELECT SUM(amount) FROM agent_payments WHERE agent_payments.agent_id = users.id AND agent_payments.status = 'paid'), 0) AS paid,
+	(SELECT COUNT(*) FROM agent_support_messages WHERE agent_support_messages.agent_id = users.id
+		AND agent_support_messages.sender = 'agent' AND agent_support_messages.admin_read_at IS NULL) AS unread_support`
+
+func agentsQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("users").
+		Joins("JOIN user_roles ON user_roles.user_id = users.id AND user_roles.role = ?", constants.Role_Agent).
+		Joins("JOIN agent_profiles ON agent_profiles.user_id = users.id")
+}
+
+func agentItemOf(item AgentItem) AgentItem {
+	item.Due = item.Earned - item.Paid
+	item.ReferralLink = constants.APP_BASE_URL + "a/" + item.Code
+
+	return item
+}
+
+func getAgents(orgCtx *gin.Context, search, status string, page int) (agents []AgentItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+
+	query := agentsQuery(database.DatabaseConn.Postgres.WithContext(ctx))
+
+	if !utils.IsStringEmpty(status) {
+		query = query.Where("user_roles.status = ?", status)
+	}
+
+	if !utils.IsStringEmpty(search) {
+		term := utils.LikeTerm(search)
+		query = query.Where("users.name ILIKE ? OR COALESCE(users.mobile, '') ILIKE ? OR agent_profiles.code ILIKE ?", term, term, term)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	var rows []AgentItem
+	if err = query.Select(agentColumns).
+		Order("users.created_at DESC, users.id").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&rows).Error; err != nil {
+		return
+	}
+
+	agents = make([]AgentItem, 0, len(rows))
+	for _, row := range rows {
+		agents = append(agents, agentItemOf(row))
+	}
+
+	return
+}
+
+func getAgent(orgCtx *gin.Context, agentId string) (detail AgentDetailResponse, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var row AgentItem
+	if err = agentsQuery(db).Select(agentColumns).Where("users.id = ?", agentId).Take(&row).Error; err != nil {
+		return
+	}
+
+	detail.AgentItem = agentItemOf(row)
+
+	var profile postgress.AgentProfile
+	if err = db.Where("user_id = ?", agentId).Take(&profile).Error; err != nil {
+		return
+	}
+	detail.CreatedBy = profile.CreatedBy
+
+	var byRole []struct {
+		Role  string
+		Total int64
+	}
+	if err = db.Table("agent_referrals").Select("role, COUNT(*) AS total").
+		Where("agent_id = ? AND status = ?", agentId, constants.Agent_Referral_Registered).
+		Group("role").Scan(&byRole).Error; err != nil {
+		return
+	}
+
+	for _, entry := range byRole {
+		switch entry.Role {
+		case constants.Role_Driver:
+			detail.Drivers = entry.Total
+		case constants.Role_Passenger:
+			detail.Passengers = entry.Total
+		}
+	}
+
+	var cards int64
+	db.Model(&postgress.UserIDCard{}).Where("user_id = ?", agentId).Count(&cards)
+	detail.HasIDCard = cards > 0
+
+	detail.Rates, err = getAgentRates(db, agentId)
+
+	return
+}
+
+func ratesOf(rate postgress.AgentBonusRate) AgentRateValues {
+	return AgentRateValues{
+		RegistrationBonus: rate.RegistrationBonus, ActivityBonus: rate.ActivityBonus,
+		PeriodDays: rate.PeriodDays, ActivityCap: rate.ActivityCap,
+	}
+}
+
+// getAgentRates reads the rates for both roles: what everybody gets, what this agent
+// was given in its place if anything, and what applies. agentId is empty for the
+// rates everybody gets.
+func getAgentRates(db *gorm.DB, agentId string) (items []AgentRateItem, err error) {
+	var rows []postgress.AgentBonusRate
+	if err = db.Where("agent_id IN (?, '')", agentId).Find(&rows).Error; err != nil {
+		return
+	}
+
+	defaults := map[string]postgress.AgentBonusRate{}
+	custom := map[string]postgress.AgentBonusRate{}
+	for _, row := range rows {
+		if row.AgentID == "" {
+			defaults[row.Role] = row
+		} else {
+			custom[row.Role] = row
+		}
+	}
+
+	items = []AgentRateItem{}
+	for _, role := range constants.Agent_Bonus_Roles {
+		item := AgentRateItem{Role: role, Default: ratesOf(defaults[role])}
+		item.Effective = item.Default
+
+		if own, ok := custom[role]; ok && agentId != "" {
+			values := ratesOf(own)
+			item.Custom = &values
+			item.Effective = values
+		}
+
+		items = append(items, item)
+	}
+
+	return
+}
+
+func agentExists(db *gorm.DB, agentId string) bool {
+	var found int64
+	db.Model(&postgress.AgentProfile{}).Where("user_id = ?", agentId).Count(&found)
+
+	return found > 0
+}
+
+// saveAgentRate writes the rate in one statement, so two consoles saving together
+// leave one of them standing rather than a mixture
+func saveAgentRate(orgCtx *gin.Context, adminId string, request SetAgentRateRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	if request.AgentId != "" && !agentExists(db, request.AgentId) {
+		return notFoundError("Agent")
+	}
+
+	return db.Exec(`
+		INSERT INTO agent_bonus_rates (agent_id, role, registration_bonus, activity_bonus, period_days, activity_cap, updated_by, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (agent_id, role) DO UPDATE SET
+			registration_bonus = EXCLUDED.registration_bonus, activity_bonus = EXCLUDED.activity_bonus,
+			period_days = EXCLUDED.period_days, activity_cap = EXCLUDED.activity_cap,
+			updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+		request.AgentId, request.Role, request.RegistrationBonus, request.ActivityBonus, request.PeriodDays, request.ActivityCap,
+		adminId, time.Now()).Error
+}
+
+func removeAgentRate(orgCtx *gin.Context, agentId, role string) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Where("agent_id = ? AND role = ?", agentId, role).Delete(&postgress.AgentBonusRate{})
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return notFoundError("Custom rate")
+	}
+
+	return nil
+}
+
+// createAgentAccount makes the account, its agent role and profile and the ID card in
+// one transaction. A number that already has an account gets the role added to it and
+// keeps its own password.
+func createAgentAccount(orgCtx *gin.Context, sessionId string, request CreateAgentRequest, front, back *multipart.FileHeader) (agentId, code string, existing bool, err error) {
+	files := []string{}
+	for _, header := range []*multipart.FileHeader{front, back} {
+		path, saveErr := utils.SavePrivateImage(constants.Media_IDCard, header)
+		if saveErr != nil {
+			for _, file := range files {
+				utils.DeletePrivateImage(file)
+			}
+			return "", "", false, saveErr
+		}
+
+		files = append(files, path)
+	}
+
+	defer func() {
+		if err != nil {
+			for _, file := range files {
+				utils.DeletePrivateImage(file)
+			}
+		}
+	}()
+
+	hashed := ""
+	if hashed, err = utils.HashPassword(sessionId, request.Password); err != nil {
+		return
+	}
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	adminId := orgCtx.GetString(constants.User_KEY)
+
+	var replaced []string
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user postgress.User
+		lookup := tx.Where("mobile = ?", request.Mobile).Take(&user).Error
+
+		switch {
+		case lookup == nil:
+			existing = true
+			agentId = user.ID
+
+			if user.Status != constants.Status_Active || user.ParentID != nil {
+				return conflictError("The account with this number is not in use, so it cannot be made an agent")
+			}
+
+			var held int64
+			if err := tx.Model(&postgress.UserRole{}).Where("user_id = ? AND role = ?", user.ID, constants.Role_Agent).Count(&held).Error; err != nil {
+				return err
+			}
+			if held > 0 {
+				return conflictError(constants.Agent_Already_Exists)
+			}
+		case errors.Is(lookup, gorm.ErrRecordNotFound):
+			mobile := request.Mobile
+			agentId = database.GenerateUUID()
+
+			if err := tx.Create(&postgress.User{
+				ID: agentId, Name: request.Name, Mobile: &mobile, Gender: request.Gender, Password: hashed,
+				Status: constants.Status_Active, AccountType: constants.AccountType_Standard, UpdateBy: adminId,
+			}).Error; err != nil {
+				return err
+			}
+		default:
+			return lookup
+		}
+
+		if err := tx.Create(&postgress.UserRole{
+			ID: database.GenerateUUID(), UserID: agentId, Role: constants.Role_Agent, Status: constants.Status_Active, UpdateBy: adminId,
+		}).Error; err != nil {
+			return err
+		}
+
+		var err error
+		if code, err = database.CreateAgentProfile(tx, agentId, request.Address, adminId); err != nil {
+			return err
+		}
+
+		replaced, err = database.SaveUserIDCard(tx, agentId, files[0], files[1])
+
+		return err
+	})
+
+	// what the new card replaced goes only once the account is committed
+	if err == nil {
+		for _, file := range replaced {
+			utils.DeletePrivateImage(file)
+		}
+	}
+
+	return
+}
+
+func updateAgentProfile(orgCtx *gin.Context, agentId string, request UpdateAgentRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !agentExists(tx, agentId) {
+			return notFoundError("Agent")
+		}
+
+		if request.Name != nil {
+			if err := tx.Model(&postgress.User{}).Where("id = ?", agentId).
+				Updates(map[string]interface{}{"name": *request.Name, "update_by": orgCtx.GetString(constants.User_KEY), "updated_at": time.Now()}).Error; err != nil {
+				return err
+			}
+		}
+
+		if request.Address != nil {
+			return tx.Model(&postgress.AgentProfile{}).Where("user_id = ?", agentId).
+				Updates(map[string]interface{}{"address": *request.Address, "updated_at": time.Now()}).Error
+		}
+
+		return nil
+	})
+}
+
+// replaceAgentIDCard swaps the sides that were sent, the card is kept in the private
+// folder and only ever opened through a signed link
+func replaceAgentIDCard(orgCtx *gin.Context, sessionId, agentId string, front, back *multipart.FileHeader) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+	if !agentExists(db, agentId) {
+		return notFoundError("Agent")
+	}
+
+	saved := []string{}
+	paths := [2]string{}
+	for index, header := range []*multipart.FileHeader{front, back} {
+		if header == nil {
+			continue
+		}
+
+		path, saveErr := utils.SavePrivateImage(constants.Media_IDCard, header)
+		if saveErr != nil {
+			for _, file := range saved {
+				utils.DeletePrivateImage(file)
+			}
+			return saveErr
+		}
+
+		paths[index] = path
+		saved = append(saved, path)
+	}
+
+	var replaced []string
+	err = db.Transaction(func(tx *gorm.DB) (e error) {
+		replaced, e = database.SaveUserIDCard(tx, agentId, paths[0], paths[1])
+		return
+	})
+	if err != nil {
+		for _, file := range saved {
+			utils.DeletePrivateImage(file)
+		}
+		return
+	}
+
+	for _, file := range replaced {
+		utils.DeletePrivateImage(file)
+	}
+
+	return nil
+}
+
+func getAgentReferrals(orgCtx *gin.Context, agentId, role, status, search string, page int) (items []AgentReferralItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("agent_referrals").
+		Joins("JOIN agent_profiles ON agent_profiles.user_id = agent_referrals.agent_id").
+		Joins("JOIN users AS agents ON agents.id = agent_referrals.agent_id").
+		Joins("LEFT JOIN users AS people ON people.id = agent_referrals.user_id")
+
+	if agentId != "" {
+		query = query.Where("agent_referrals.agent_id = ?", agentId)
+	}
+	if role != "" {
+		query = query.Where("agent_referrals.role = ?", role)
+	}
+	if status != "" {
+		query = query.Where("agent_referrals.status = ?", status)
+	}
+	if !utils.IsStringEmpty(search) {
+		term := utils.LikeTerm(search)
+		query = query.Where("COALESCE(people.name, '') ILIKE ? OR COALESCE(people.mobile, '') ILIKE ? OR agents.name ILIKE ? OR agent_profiles.code ILIKE ?", term, term, term, term)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.
+		Select(`agent_referrals.id AS id,
+			agent_referrals.user_id AS user_id,
+			COALESCE(people.name, 'Deleted account') AS name,
+			COALESCE(people.mobile, '') AS mobile,
+			agent_referrals.role AS role,
+			agent_referrals.status AS status,
+			agent_referrals.agent_id AS agent_id,
+			agent_profiles.code AS agent_code,
+			agents.name AS agent_name,
+			COALESCE((SELECT SUM(amount) FROM agent_earnings WHERE agent_earnings.referral_id = agent_referrals.id), 0) AS earned,
+			agent_referrals.created_at AS referred_at,
+			agent_referrals.registered_at AS registered_at`).
+		Order("agent_referrals.created_at DESC, agent_referrals.id").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&items).Error
+
+	return
+}
+
+func getAgentEarnings(orgCtx *gin.Context, agentId, kind string, page int) (items []AgentEarningItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("agent_earnings").Where("agent_earnings.agent_id = ?", agentId)
+	if kind != "" {
+		query = query.Where("agent_earnings.kind = ?", kind)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.
+		Select(`agent_earnings.id AS id, agent_earnings.kind AS kind, COALESCE(agent_earnings.role, '') AS role,
+			agent_earnings.amount AS amount, agent_earnings.note AS note, agent_earnings.referral_id AS referral_id,
+			COALESCE(people.name, '') AS referred_name, agent_earnings.created_by AS created_by,
+			agent_earnings.created_at AS created_at`).
+		Joins("LEFT JOIN agent_referrals ON agent_referrals.id = agent_earnings.referral_id").
+		Joins("LEFT JOIN users AS people ON people.id = agent_referrals.user_id").
+		Order("agent_earnings.created_at DESC, agent_earnings.id").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&items).Error
+
+	return
+}
+
+func getAgentPayments(orgCtx *gin.Context, agentId string, page int) (items []AgentPaymentItem, totalRows int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+
+	query := database.DatabaseConn.Postgres.WithContext(ctx).Table("agent_payments").Where("agent_id = ?", agentId)
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	err = query.
+		Select("id, amount, note, paid_on, status, recorded_by, voided_at, created_at").
+		Order("paid_on DESC, created_at DESC, id").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&items).Error
+
+	return
+}
+
+// recordAgentPayment writes a payment unless it is more than the agent is owed. The
+// agent's row is locked while the sum is read, so two payments made together cannot
+// both fit inside what is due and leave it overpaid.
+func recordAgentPayment(orgCtx *gin.Context, adminId string, request AgentPaymentRequest, paidOn time.Time) (paymentId string, due int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var profile postgress.AgentProfile
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", request.AgentId).Take(&profile).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return notFoundError("Agent")
+			}
+			return err
+		}
+
+		var owed struct{ Earned, Paid int64 }
+		if err := tx.Raw(`SELECT
+			COALESCE((SELECT SUM(amount) FROM agent_earnings WHERE agent_id = @agent), 0) AS earned,
+			COALESCE((SELECT SUM(amount) FROM agent_payments WHERE agent_id = @agent AND status = @paid), 0) AS paid`,
+			map[string]interface{}{"agent": request.AgentId, "paid": constants.Agent_Payment_Paid}).Scan(&owed).Error; err != nil {
+			return err
+		}
+
+		due = owed.Earned - owed.Paid
+		if request.Amount > due {
+			return conflictError(fmt.Sprintf(constants.Agent_Overpayment, due))
+		}
+
+		paymentId = database.GenerateUUID()
+		if err := tx.Create(&postgress.AgentPayment{
+			ID: paymentId, AgentID: request.AgentId, Amount: request.Amount, Note: request.Note,
+			PaidOn: paidOn, Status: constants.Agent_Payment_Paid, RecordedBy: adminId,
+		}).Error; err != nil {
+			return err
+		}
+
+		due -= request.Amount
+
+		return nil
+	})
+
+	return
+}
+
+// voidAgentPayment takes back a payment recorded by mistake and says whose it was
+func voidAgentPayment(orgCtx *gin.Context, adminId, paymentId string) (agentId string, amount int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var payment postgress.AgentPayment
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", paymentId).Take(&payment).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return notFoundError("Payment")
+			}
+			return err
+		}
+
+		if payment.Status != constants.Agent_Payment_Paid {
+			return conflictError(constants.Agent_Payment_Already_Voided)
+		}
+
+		agentId, amount = payment.AgentID, payment.Amount
+
+		return tx.Model(&postgress.AgentPayment{}).Where("id = ?", paymentId).
+			Updates(map[string]interface{}{"status": constants.Agent_Payment_Voided, "voided_by": adminId, "voided_at": time.Now()}).Error
+	})
+
+	return
+}
+
+func addAgentBonus(orgCtx *gin.Context, adminId string, request AgentBonusRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+	if !agentExists(db, request.AgentId) {
+		return notFoundError("Agent")
+	}
+
+	return db.Create(&postgress.AgentEarning{
+		ID: database.GenerateUUID(), AgentID: request.AgentId, Kind: constants.Agent_Earning_Manual,
+		Amount: request.Amount, Note: request.Note, CreatedBy: adminId,
+	}).Error
+}
+
+// agentsInbox lists the agents who have written, the ones with something unread
+// first and each group by its newest message
+func getAgentSupportThreads(orgCtx *gin.Context, search string, unreadOnly bool, page int) (threads []AgentSupportThreadItem, totalRows, unreadTotal int64, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	query := db.Table("agent_profiles").
+		Joins("JOIN users ON users.id = agent_profiles.user_id").
+		Joins(`JOIN LATERAL (SELECT body, sender, created_at FROM agent_support_messages
+			WHERE agent_support_messages.agent_id = agent_profiles.user_id ORDER BY created_at DESC, id DESC LIMIT 1) AS last ON true`)
+
+	if unreadOnly {
+		query = query.Where(`EXISTS (SELECT 1 FROM agent_support_messages WHERE agent_id = agent_profiles.user_id AND sender = 'agent' AND admin_read_at IS NULL)`)
+	}
+
+	if !utils.IsStringEmpty(search) {
+		term := utils.LikeTerm(search)
+		query = query.Where("users.name ILIKE ? OR COALESCE(users.mobile, '') ILIKE ? OR agent_profiles.code ILIKE ?", term, term, term)
+	}
+
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+
+	if err = db.Model(&postgress.AgentSupportMessage{}).Where("sender = ? AND admin_read_at IS NULL", constants.Agent_Message_From_Agent).
+		Count(&unreadTotal).Error; err != nil {
+		return
+	}
+
+	err = query.
+		Select(`agent_profiles.user_id AS agent_id, agent_profiles.code AS code, users.name AS name,
+			COALESCE(users.mobile, '') AS mobile, last.body AS last_message, last.sender AS last_from, last.created_at AS last_at,
+			(SELECT COUNT(*) FROM agent_support_messages WHERE agent_support_messages.agent_id = agent_profiles.user_id
+				AND agent_support_messages.sender = 'agent' AND agent_support_messages.admin_read_at IS NULL) AS unread`).
+		Order("unread DESC, last.created_at DESC").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&threads).Error
+
+	return
+}
+
+// getAgentSupportThread reads one page of a conversation, the newest page first and
+// each page in the order it was written. Opening it marks what the agent wrote read,
+// unless the console only wants to look.
+func getAgentSupportThread(orgCtx *gin.Context, agentId string, page int, peek bool) (response AgentSupportThreadResponse, err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	pageSize := pageSizeOf(orgCtx)
+	db := database.DatabaseConn.Postgres.WithContext(ctx)
+
+	var agent postgress.User
+	if err = db.Where("id = ?", agentId).Take(&agent).Error; err != nil {
+		return
+	}
+	if !agentExists(db, agentId) {
+		return response, gorm.ErrRecordNotFound
+	}
+
+	response.AgentId, response.Name = agent.ID, agent.Name
+	if agent.Mobile != nil {
+		response.Mobile = *agent.Mobile
+	}
+
+	query := db.Table("agent_support_messages").Where("agent_support_messages.agent_id = ?", agentId)
+
+	var totalRows int64
+	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
+		return
+	}
+	response.PageMeta = PageMeta{TotalCount: totalRows, Page: page, Limit: pageSize}
+	response.TotalPages = max(1, int(math.Ceil(float64(totalRows)/float64(pageSize))))
+
+	var rows []struct {
+		postgress.AgentSupportMessage
+		SenderName string
+	}
+	if err = query.
+		Select("agent_support_messages.*, COALESCE(senders.name, '') AS sender_name").
+		Joins("LEFT JOIN users AS senders ON senders.id = agent_support_messages.sender_id").
+		Order("agent_support_messages.created_at DESC, agent_support_messages.id DESC").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Scan(&rows).Error; err != nil {
+		return
+	}
+
+	response.Messages = make([]AgentSupportMessageItem, 0, len(rows))
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i]
+		read := row.AdminReadAt != nil
+		if row.Sender == constants.Agent_Message_From_Admin {
+			read = row.AgentReadAt != nil
+		}
+
+		response.Messages = append(response.Messages, AgentSupportMessageItem{
+			ID: row.ID, From: row.Sender, SenderName: row.SenderName, Body: row.Body, Read: read, CreatedAt: row.CreatedAt,
+		})
+	}
+
+	if !peek {
+		err = db.Model(&postgress.AgentSupportMessage{}).
+			Where("agent_id = ? AND sender = ? AND admin_read_at IS NULL", agentId, constants.Agent_Message_From_Agent).
+			Update("admin_read_at", time.Now()).Error
+	}
+
+	return
+}
+
+func createAgentSupportReply(orgCtx *gin.Context, adminId string, request AgentSupportReplyRequest) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !agentExists(tx, request.AgentId) {
+			return notFoundError("Agent")
+		}
+
+		now := time.Now()
+		if err := tx.Create(&postgress.AgentSupportMessage{
+			ID: database.GenerateUUID(), AgentID: request.AgentId, Sender: constants.Agent_Message_From_Admin,
+			SenderID: adminId, Body: request.Message, AdminReadAt: &now,
+		}).Error; err != nil {
+			return err
+		}
+
+		// answering a conversation is reading it
+		return tx.Model(&postgress.AgentSupportMessage{}).
+			Where("agent_id = ? AND sender = ? AND admin_read_at IS NULL", request.AgentId, constants.Agent_Message_From_Agent).
+			Update("admin_read_at", now).Error
+	})
+}
+
+// markAgentSupport marks a conversation read, or its newest message from the agent
+// unread so it is found again in the inbox
+func markAgentSupport(orgCtx *gin.Context, agentId string, read bool) (err error) {
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	return database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !agentExists(tx, agentId) {
+			return notFoundError("Agent")
+		}
+
+		if read {
+			return tx.Model(&postgress.AgentSupportMessage{}).
+				Where("agent_id = ? AND sender = ? AND admin_read_at IS NULL", agentId, constants.Agent_Message_From_Agent).
+				Update("admin_read_at", time.Now()).Error
+		}
+
+		result := tx.Exec(`UPDATE agent_support_messages SET admin_read_at = NULL WHERE id = (
+			SELECT id FROM agent_support_messages WHERE agent_id = ? AND sender = ? ORDER BY created_at DESC, id DESC LIMIT 1)`,
+			agentId, constants.Agent_Message_From_Agent)
+		if result.Error != nil {
+			return result.Error
+		}
+
+		if result.RowsAffected == 0 {
+			return conflictError("This agent has not written anything")
+		}
+
+		return nil
+	})
+}
+
+// idCardDocumentPrefix marks a signed document link as one side of an ID card, the rest
+// being the owner and the side
+const idCardDocumentPrefix = "idcard:"

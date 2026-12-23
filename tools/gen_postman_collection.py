@@ -66,6 +66,13 @@ except Exception:
     pass
 
 
+# the agent system, from tools/agent_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "agent_responses.json")) as _f:
+        RECORDED.update({r["label"]: r for r in json.load(_f)["results"]})
+except Exception:
+    pass
+
 # the admin portal API (detail pages, actions, reports, documents), from tools/admin_portal_test.py
 try:
     with open(os.path.join(ROOT, ".sath", "admin_portal_responses.json")) as _f:
@@ -2584,6 +2591,121 @@ portal = {"name": "20 · Admin Portal API", "description": (
 ]}
 
 
+# ------------------------------------------------------ 21 agents ----
+AG = "/api/v1/admin/agent"
+agents = {"name": "21 · Agents", "description": (
+    "Agents bring drivers and passengers to the platform and are paid for it.\n\n"
+    "ACCOUNTS. An admin makes the account (POST /admin/agent, multipart, with both sides of the ID card), nobody can "
+    "register as an agent. Each agent gets a code (AG + 8 letters and digits, never their id) and a link "
+    "https://sathsawari.com/a/<code>, which opens the web page with ?page=signup&referral=<code>. The agent then "
+    "signs in with the ordinary POST /user/login (send role: agent to narrow the token) and uses the /agent routes. "
+    "A number that already has an account gets the agent role added to it and keeps its own password.\n\n"
+    "REFERRALS. Sign up sends referralCode in the body of POST /user/register/<role> (the sign up screen can check it "
+    "with GET /referral?code=). An unknown code refuses the registration. A person keeps the first agent they were "
+    "given, and only a NEW account can be referred. The referral is pending until the number is proved with the otp, "
+    "and only then counts, pays the registration bonus and sends the agent a push (agent_referral) and a stored notification.\n\n"
+    "BONUSES. Rates are per role (driver, passenger): registrationBonus once when the number is proved, activityBonus each "
+    "time the person posts a ride (driver) or books a seat (passenger), for periodDays after they registered and at most "
+    "activityCap times (0 is no cap). PUT /admin/agent/rates with no agentId sets what everybody gets, with agentId it gives "
+    "that agent a rate of their own for that role; DELETE returns them to the default. The amount in force when something "
+    "happens is what is written, changing a rate never rewrites earnings. A blocked agent earns nothing, though people "
+    "who sign up through their code are still recorded as theirs. POST /admin/agent/bonus adds a one off bonus.\n\n"
+    "MONEY. Whole rupees. due = earned - paid. POST /admin/agent/payment marks money as paid, never more than is due "
+    "(409). A payment made by mistake is voided, never edited. The agent reads their own totals on /agent/me and "
+    "/agent/payments.\n\n"
+    "BLOCKING. PATCH /admin/agent/status {status: inactive} switches the agent role off: every /agent route and login "
+    "is refused at once and their session ends.\n\n"
+    "SUPPORT. One conversation per agent. The admin inbox has read and unread, GET thread marks the agent's messages read "
+    "(peek=true does not), and PATCH read can mark one unread again.\n\n"
+    "ID CARD. Private files, only ever opened with a 5 minute signed link. /user/id-card is open to any signed in account "
+    "but only says available: true for the roles in constants.IDCard_Roles, agents for now.\n\n"
+    "Run it with admin_session, then the agent's own session (agent_session)."), "item": [
+    req("Create Agent", "POST", AG, "admin_session",
+        form={"name": "Agent Alpha", "mobile": "+923700000001", "address": "House 4, Street 9, Lahore", "gender": "", "password": "", "idFront": None, "idBack": None},
+        tests=save("agent_id", "r.data.id") + save("agent_code", "r.data.code") + save("agent_password", "r.data.temporaryPassword"),
+        desc=("Needs agents.manage. name, mobile (Pakistani), address, and the files idFront and idBack are required; gender "
+              "and password are optional, a password is generated and returned once as temporaryPassword when it is left out."),
+        examples=["Admin · create agent (password generated)", "Admin · create agent (own password)"]),
+    req("Agent · Login", "POST", "/api/v1/user/login", "open_token",
+        body={"deviceId": "agent-phone", "mobile": "+923700000001", "password": "{{agent_password}}", "role": "agent", "fcm": "<device fcm token>"},
+        tests=save("agent_session", "r.data.sessionId"), desc="The ordinary login. Send fcm so referral pushes arrive.", examples=[]),
+    req("Agents", "GET", "/api/v1/admin/agents", "admin_session", query=[q("search", "", True), q("status", "", True), q("page", "1"), q("limit", "20", True)],
+        desc="Needs agents.view. Each row carries referred, registered, earned, paid, due and unreadSupport.", examples=["Admin · agents"]),
+    req("Agent Detail", "GET", AG, "admin_session", query=[q("agent_id", "{{agent_id}}")],
+        desc="Needs agents.view. Adds drivers and passengers brought, hasIdCard and the effective rates.", examples=["Admin · one agent"]),
+    req("Edit Agent", "PATCH", AG, "admin_session", query=[q("agent_id", "{{agent_id}}")], body={"name": "Agent Alpha Two", "address": "New address 77"},
+        desc="Needs agents.manage. name and/or address.", examples=["Admin · edit an agent"]),
+    req("Block Or Restore Agent", "PATCH", AG + "/status", "admin_session", query=[q("agent_id", "{{agent_id}}")], body={"status": "inactive"},
+        desc="Needs agents.manage. inactive blocks, active restores. A blocked agent is refused on every route and their session ends.",
+        examples=["Admin · block an agent", "Admin · unblock an agent", "Agent · a blocked agent is refused"]),
+    req("Open An ID Card Side", "GET", AG + "/id-card", "admin_session", query=[q("agent_id", "{{agent_id}}"), q("side", "front")],
+        desc="Needs agents.manage. Answers with a signed url that opens for five minutes. Audited.", examples=["Admin · open an ID card side"]),
+    req("Replace ID Card Sides", "PUT", AG + "/id-card", "admin_session", query=[q("agent_id", "{{agent_id}}")], form={"idFront": None, "idBack": None},
+        desc="Needs agents.manage. Either or both sides.", examples=["Admin · replace one side of an ID card"]),
+    req("Rates", "GET", AG + "/rates", "admin_session", query=[q("agent_id", "{{agent_id}}", True)],
+        desc="Needs agents.view. For each role: default, custom (null unless this agent has one) and effective.",
+        examples=["Admin · rates"]),
+    req("Set Rate", "PUT", AG + "/rates", "admin_session",
+        body={"role": "driver", "registrationBonus": 100, "activityBonus": 20, "periodDays": 30, "activityCap": 2},
+        desc=("Needs agents.pay. Leave agentId out for the rate everybody gets, add it for one agent's own. An activity "
+              "bonus needs a period of at least one day. Amounts are whole rupees."),
+        examples=["Admin · set the rates everybody gets", "Admin · give one agent a rate of their own"]),
+    req("Remove An Agent's Own Rate", "DELETE", AG + "/rates", "admin_session", query=[q("agent_id", "{{agent_id}}"), q("role", "driver")],
+        desc="Needs agents.pay. The agent gets the default again. 404 when they had none.", examples=["Admin · remove an agent's own rate"]),
+    req("Referrals", "GET", AG + "/referrals", "admin_session",
+        query=[q("agent_id", "", True), q("role", "", True), q("status", "", True), q("search", "", True), q("page", "1")],
+        desc="Needs agents.view. Who each agent brought, with the person's name and number and the agent's code.",
+        examples=["Admin · every referral", "Admin · one agent's drivers"]),
+    req("Which Agent Brought Somebody", "GET", "/api/v1/admin/user", "admin_session", query=[q("user_id", "{{agent_id}}")],
+        desc="The same call as the user view; referredBy appears when an agent brought the person.", examples=["Admin · one person, with the agent who brought them"]),
+    req("Earnings", "GET", AG + "/earnings", "admin_session", query=[q("agent_id", "{{agent_id}}"), q("kind", "", True), q("page", "1")],
+        desc="Needs agents.view. With the agent's earned, paid and due.", examples=[]),
+    req("Grant A Bonus", "POST", AG + "/bonus", "admin_session", body={"agentId": "{{agent_id}}", "amount": 500, "note": "festival bonus"},
+        desc="Needs agents.pay. A one off amount added to what the agent is owed. A note is required. The agent is pushed.", examples=["Admin · grant a bonus to one agent"]),
+    req("Payments", "GET", AG + "/payments", "admin_session", query=[q("agent_id", "{{agent_id}}"), q("page", "1")],
+        desc="Needs agents.view. Voided payments are listed with status voided and count for nothing.", examples=["Admin · an agent's payments"]),
+    req("Record A Payment", "POST", AG + "/payment", "admin_session", body={"agentId": "{{agent_id}}", "amount": 100, "note": "first instalment", "paidOn": "2026-12-01"},
+        tests=save("agent_payment_id", "r.data.paymentId"),
+        desc="Needs agents.pay. More than is due is a 409. paidOn is optional, today by default. The agent is pushed.",
+        examples=["Admin · record a payment to an agent", "Admin · paying more than is due is refused"]),
+    req("Void A Payment", "DELETE", AG + "/payment", "admin_session", query=[q("payment_id", "{{agent_payment_id}}")],
+        desc="Needs agents.pay. Cancels a payment recorded by mistake, what is due goes back up. Twice is a 409.", examples=["Admin · void a payment"]),
+    req("Support Inbox", "GET", AG + "/support", "admin_session", query=[q("status", "unread", True), q("search", "", True), q("page", "1")],
+        desc="Needs agents.support. Conversations with unread first, and unreadTotal for a badge.", examples=["Admin · support inbox"]),
+    req("Open A Conversation", "GET", AG + "/support/thread", "admin_session", query=[q("agent_id", "{{agent_id}}"), q("peek", "false", True), q("page", "1")],
+        desc="Needs agents.support. Marks the agent's messages read unless peek=true. Each page is oldest first, page 1 is the newest.", examples=["Admin · open a conversation"]),
+    req("Reply To An Agent", "POST", AG + "/support/reply", "admin_session", body={"agentId": "{{agent_id}}", "message": "Next Friday."},
+        desc="Needs agents.support. Also marks what the agent wrote read. The agent is pushed.", examples=["Admin · reply to an agent"]),
+    req("Mark Conversation Read Or Unread", "PATCH", AG + "/support/read", "admin_session", body={"agentId": "{{agent_id}}", "read": False},
+        desc="Needs agents.support. read: false marks the agent's newest message unread so it is found again.", examples=["Admin · mark a conversation unread"]),
+    req("Check A Referral Code", "GET", "/api/v1/referral", "open_token", query=[q("code", "{{agent_code}}")],
+        desc="Open. For the sign up screen: valid and the agent's name. Not case sensitive. 404 for a code nobody has.",
+        examples=["Referral · check a code", "Referral · an unknown code is refused"]),
+    req("Register With A Referral Code", "POST", "/api/v1/user/register/passenger", "open_token",
+        body={"deviceId": "d1", "mobile": "+923700000011", "name": "Pat Passenger", "gender": "male", "password": "Golang@12122", "referralCode": "{{agent_code}}"},
+        desc="Same as every registration with referralCode added. Only a new account is referred; an unknown code is a 400 and nothing is created.",
+        examples=["User · register with a referral code", "User · register with a code nobody has"]),
+    req("Agent · Me", "GET", "/api/v1/agent/me", "agent_session",
+        desc="The agent's home: code, referralLink, counts (referred, registered, pending, drivers, passengers), earned, paid, due, their effective rates and unreadSupport.",
+        examples=["Agent · me"]),
+    req("Agent · People I Brought", "GET", "/api/v1/agent/referrals", "agent_session", query=[q("role", "", True), q("status", "", True), q("page", "1"), q("limit", "20", True)],
+        desc="Name, a masked number, role, status (pending until the otp), what was earned from them.", examples=["Agent · the people I brought"]),
+    req("Agent · Earnings", "GET", "/api/v1/agent/earnings", "agent_session", query=[q("kind", "", True), q("page", "1")],
+        desc="Entry by entry: registration, activity or manual.", examples=["Agent · earnings", "Agent · earnings of one kind"]),
+    req("Agent · Payments And What Is Due", "GET", "/api/v1/agent/payments", "agent_session", query=[q("page", "1")],
+        desc="paid, due and the payments, a voided one carries status voided.", examples=["Agent · my payments and what is due"]),
+    req("Agent · Support Conversation", "GET", "/api/v1/agent/support", "agent_session", query=[q("page", "1")],
+        desc="Opening it marks support's replies read. read on the agent's own messages says support opened them.", examples=["Agent · the conversation"]),
+    req("Agent · Write To Support", "POST", "/api/v1/agent/support", "agent_session", body={"message": "When is my next payment?"},
+        desc="At most 1000 characters, 30 an hour.", examples=["Agent · write to support", "Agent · markup in a message is refused"]),
+    req("ID Card Status", "GET", "/api/v1/user/id-card", "agent_session",
+        desc="available is false for roles that may not keep one yet; hasCard says whether one is on record. The pictures are never sent.",
+        examples=["User · id card status"]),
+    req("Replace My ID Card Sides", "POST", "/api/v1/user/id-card", "agent_session", form={"front": None, "back": None},
+        desc="Either or both sides. The first card needs both. 403 for a role that may not keep one.",
+        examples=["User · agent replaces a side of their ID card", "User · ID cards are not open to this account"]),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -2620,7 +2742,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat, portal],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat, portal, agents],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

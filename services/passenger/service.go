@@ -51,6 +51,12 @@ func BookSeat(ctx *gin.Context, sessionId string, request BookSeatRequest) (uuid
 		return uuid, err
 	}
 
+	// the agent who brought the rider earns for the booking, which is found by the
+	// number it was made with. A side effect, it never fails the booking.
+	if bonusErr := database.RecordAgentActivity(ctx, "", request.MobileNumber, constants.Role_Passenger, constants.Agent_Activity_Booking, uuid); bonusErr != nil {
+		logger.LogError(sessionId, "failed to record the agent bonus error: "+bonusErr.Error())
+	}
+
 	message := fmt.Sprintf(constants.NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER, request.Seats, vehicleNumber)
 	utils.SendNotification(ctx, sessionId, constants.NOTIFICATION_TITLE_RIDE_BOOKED, driverId, constants.NOTIFICATION_TITLE_RIDE_BOOKED, message, map[string]string{
 		constants.SMS_KEY_MOBILE_NUMBER:    driverMobile,

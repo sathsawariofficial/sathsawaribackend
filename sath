@@ -337,6 +337,16 @@ ADMIN CONSOLE (roles, audit, complaints, settings):
   422); a new admin permission goes in adminRolePermissions in constants/consts.go.
   KYC documents are private (utils.SavePrivateImage, never /media) and are only opened
   through the signed link from GET /admin/verification/document.
+- Agents (folder 21, services/agent for the agent's own app, the admin side in
+  services/admin, shared logic in the AGENTS section of pkgs/database/service.go,
+  tools/agent_test.py, labels "Admin · ", "Agent · ", "Referral · "): role agent is made
+  by an admin only, never self registered. A person keeps the first agent they were
+  given and only a NEW account is referred. A referral counts, and pays, only once the
+  number is proved by the otp (database.ActivateAgentReferral). Money is whole rupees,
+  earnings are written with the rate in force at that moment, due = earned - paid and a
+  payment may never exceed it (row lock on agent_profiles). A blocked agent (role
+  suspended) earns nothing and is refused everywhere. ID cards live in user_id_cards,
+  private, opened by signed link, and are allowed per role by constants.IDCard_Roles.
 
 PICTURES (profile and vehicle):
 - Never accept an upload any other way than utils.SaveImage: it judges the bytes (JPEG,
@@ -498,16 +508,17 @@ cmd_identity() {
 
   # the suites that reach redis or the chat socket go where the config points, share
   # and term_shift wipe the redis they are given
-  local redis_port ws_port media_dir
+  local redis_port ws_port media_dir private_dir
   media_dir="$(python3 -c "import json;print(json.load(open('$CONFIG'))['general'].get('media_path',''))")"
+  private_dir="$(python3 -c "import json;print(json.load(open('$CONFIG'))['general'].get('private_path','') or '$ROOT/private')")"
   redis_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['database']['redis']['port'])")"
   ws_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['socket_port'])")"
 
-  for suite in identity integrity clash alerts trips verification share admin_console admin_portal profile term_shift chat; do
+  for suite in identity integrity clash alerts trips verification share admin_console admin_portal profile agent term_shift chat; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \
-        QA_REDIS_PORT="$redis_port" QA_WS_PORT="$ws_port" MEDIA_DIR="$media_dir" \
+        QA_REDIS_PORT="$redis_port" QA_WS_PORT="$ws_port" MEDIA_DIR="$media_dir" PRIVATE_DIR="$private_dir" \
         QA_DB="$db" QA_SUFFIX="${suffix}${RANDOM:0:1}" python3 "tools/${suite}_test.py" ) || failed=1
   done
 

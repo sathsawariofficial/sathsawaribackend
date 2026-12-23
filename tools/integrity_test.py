@@ -153,7 +153,7 @@ check("M3 and the archive names the last role held",
 # =============================================================================
 section("N · notifications are addressed by role name")
 # =============================================================================
-bad = sql("SELECT count(*) FROM notification_requests WHERE user_type NOT IN ('driver','passenger','admin','')")
+bad = sql("SELECT count(*) FROM notification_requests WHERE user_type NOT IN ('driver','passenger','admin','agent','')")
 check("N1 no notification carries a stale numeric user_type", bad == "0", bad)
 bad2 = sql("SELECT count(*) FROM place_notification_settings WHERE user_type NOT IN ('driver','passenger')")
 check("N2 no place setting carries a stale numeric user_type", bad2 == "0", bad2)

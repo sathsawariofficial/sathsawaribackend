@@ -12,6 +12,7 @@ import (
 	"rideshare/pkgs/monitoring"
 	"rideshare/pkgs/utils"
 	"rideshare/services/admin"
+	"rideshare/services/agent"
 	"rideshare/services/chat"
 	"rideshare/services/driver"
 	general "rideshare/services/general/rest"
@@ -82,6 +83,7 @@ func main() {
 	router.GET("/sr/:id", shift.GetOpenShiftHandler)
 	router.GET("/p/:id", pickdrop.GetOpenServiceHandler)
 	router.GET("/ad/:id", pickdrop.GetOpenAdvertisementHandler)
+	router.GET("/a/:code", agent.OpenReferralHandler)
 
 	v1 := router.Group(constants.Api_Prefix)
 	{
@@ -136,6 +138,9 @@ func main() {
 				passengerPublic.GET("/notification/settings", passenger.GetNotificationSettingsHandler)
 				passengerPublic.PUT("/notification/settings", passenger.SaveNotificationSettingsHandler)
 			}
+
+			// whether a referral code is real, for the sign up screen
+			public.GET("/referral", agent.CheckReferralHandler)
 
 			// Pick & Drop advertisements, searchable by anybody looking for a service
 			pickDropPublic := public.Group("/pickdrop")
@@ -196,6 +201,29 @@ func main() {
 				// what passengers said about drivers, and taking a review down
 				adminProtected.GET("/reviews", perm(constants.Perm_Users_View), admin.GetReviewsHandler)
 				adminProtected.PATCH("/review", perm(constants.Perm_Users_Manage), admin.HideReviewHandler)
+
+				// agents: who they are, who they brought, what they earn and are paid,
+				// and the conversation each has with support
+				adminProtected.POST("/agent", perm(constants.Perm_Agents_Manage), admin.CreateAgentHandler)
+				adminProtected.GET("/agents", perm(constants.Perm_Agents_View), admin.GetAgentsHandler)
+				adminProtected.GET("/agent", perm(constants.Perm_Agents_View), admin.GetAgentHandler)
+				adminProtected.PATCH("/agent", perm(constants.Perm_Agents_Manage), admin.UpdateAgentHandler)
+				adminProtected.PATCH("/agent/status", perm(constants.Perm_Agents_Manage), admin.UpdateAgentStatusHandler)
+				adminProtected.GET("/agent/id-card", perm(constants.Perm_Agents_Manage), admin.GetAgentIDCardHandler)
+				adminProtected.PUT("/agent/id-card", perm(constants.Perm_Agents_Manage), admin.ReplaceAgentIDCardHandler)
+				adminProtected.GET("/agent/rates", perm(constants.Perm_Agents_View), admin.GetAgentRatesHandler)
+				adminProtected.PUT("/agent/rates", perm(constants.Perm_Agents_Pay), admin.SetAgentRateHandler)
+				adminProtected.DELETE("/agent/rates", perm(constants.Perm_Agents_Pay), admin.DeleteAgentRateHandler)
+				adminProtected.GET("/agent/referrals", perm(constants.Perm_Agents_View), admin.GetAgentReferralsHandler)
+				adminProtected.GET("/agent/earnings", perm(constants.Perm_Agents_View), admin.GetAgentEarningsHandler)
+				adminProtected.POST("/agent/bonus", perm(constants.Perm_Agents_Pay), admin.AddAgentBonusHandler)
+				adminProtected.GET("/agent/payments", perm(constants.Perm_Agents_View), admin.GetAgentPaymentsHandler)
+				adminProtected.POST("/agent/payment", perm(constants.Perm_Agents_Pay), admin.RecordAgentPaymentHandler)
+				adminProtected.DELETE("/agent/payment", perm(constants.Perm_Agents_Pay), admin.VoidAgentPaymentHandler)
+				adminProtected.GET("/agent/support", perm(constants.Perm_Agents_Support), admin.GetAgentSupportThreadsHandler)
+				adminProtected.GET("/agent/support/thread", perm(constants.Perm_Agents_Support), admin.GetAgentSupportThreadHandler)
+				adminProtected.POST("/agent/support/reply", perm(constants.Perm_Agents_Support), admin.ReplyToAgentHandler)
+				adminProtected.PATCH("/agent/support/read", perm(constants.Perm_Agents_Support), admin.MarkAgentSupportHandler)
 
 				adminProtected.POST("/broadcast", perm(constants.Perm_Broadcast_Send), admin.AdminBroadcastHandler)
 				adminProtected.POST("/announcement", perm(constants.Perm_Broadcast_Send), admin.AnnouncementHandler)
@@ -548,6 +576,19 @@ func main() {
 				passengerActing.DELETE("/shift/request", shift.DeleteShiftRequestHandler)
 			}
 
+			// the agent's own app: who they brought, what they earned and were paid, and
+			// writing to support. A blocked agent fails the role check on every one.
+			agentProtected := protected.Group("/agent")
+			agentProtected.Use(middleware.RequireRole(constants.Role_Agent))
+			{
+				agentProtected.GET("/me", agent.GetMeHandler)
+				agentProtected.GET("/referrals", agent.GetReferralsHandler)
+				agentProtected.GET("/earnings", agent.GetEarningsHandler)
+				agentProtected.GET("/payments", agent.GetPaymentsHandler)
+				agentProtected.GET("/support", agent.GetSupportHandler)
+				agentProtected.POST("/support", agent.SendSupportMessageHandler)
+			}
+
 			// everything that is about the person rather than about one of the things
 			// they do: their profile, their password, their session, their roles. No
 			// role is required, only that they are signed in and their account works.
@@ -568,6 +609,10 @@ func main() {
 				userProtected.POST("/picture", user.UploadProfilePictureHandler)
 				userProtected.DELETE("/picture", user.RemoveProfilePictureHandler)
 				userProtected.POST("/mobile", user.ChangeMobileHandler)
+
+				// an ID card, kept for the roles that are allowed to (agents for now)
+				userProtected.GET("/id-card", user.GetIDCardHandler)
+				userProtected.POST("/id-card", user.SaveIDCardHandler)
 
 				// what a driver or passenger tells the platform, and what comes back
 				userProtected.POST("/complaint", user.CreateComplaintHandler)

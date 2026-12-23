@@ -19,6 +19,10 @@ type RegistrationRequest struct {
 	Gender       utils.Gender `json:"gender"`
 	Password     string       `json:"password"`
 	EXTPassword  string       `json:"-"`
+	// ReferralCode is the code of the agent who brought them, when one did. It only
+	// counts for a person new to the platform: somebody who already has an account
+	// was not brought by anybody.
+	ReferralCode string `json:"referralCode"`
 	// Role is filled in from the path, never from what the caller sent
 	Role string `json:"-"`
 }
@@ -189,4 +193,12 @@ type ChangeMobileRequest struct {
 
 type PictureResponse struct {
 	ProfilePicture string `json:"profilePicture"`
+}
+
+// IDCardResponse says whether a person may keep an ID card and whether they do. The
+// pictures themselves are never sent back, only the console can open them.
+type IDCardResponse struct {
+	Available bool       `json:"available"`
+	HasCard   bool       `json:"hasCard"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }

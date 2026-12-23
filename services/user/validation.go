@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/utils"
 	"strings"
 	"unicode/utf8"
@@ -19,6 +20,10 @@ func ValidateRegistration(request *RegistrationRequest) error {
 	}
 
 	request.Name = utils.CleanName(request.Name)
+	request.ReferralCode = database.NormalizeAgentCode(request.ReferralCode)
+	if len(request.ReferralCode) > 20 {
+		return errors.New(constants.Agent_Code_Invalid)
+	}
 
 	var errMessage string
 	if utils.IsStringEmptyWithKey(request.Name, "Name", &errMessage) ||

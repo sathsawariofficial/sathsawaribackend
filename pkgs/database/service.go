@@ -2,9 +2,11 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database/postgress"
@@ -197,6 +199,8 @@ func DeleteRoleProfile(tx *gorm.DB, userId, role string) error {
 		return tx.Where("user_id = ?", userId).Delete(&postgress.PassengerProfile{}).Error
 	case constants.Role_Admin:
 		return tx.Where("user_id = ?", userId).Delete(&postgress.AdminProfile{}).Error
+	case constants.Role_Agent:
+		return tx.Where("user_id = ?", userId).Delete(&postgress.AgentProfile{}).Error
 	default:
 		return nil
 	}
@@ -3027,4 +3031,365 @@ func PostBookedInquiryMessages(tx *gorm.DB, rideId, mobileNumber, name string) (
 	}
 
 	return
+}
+
+////////////////////////////// AGENTS //////////////////////////////
+// An agent brings people to the platform and is paid for it. What is shared between
+// the agent's own app, the console, registration, the otp and the places an activity
+// happens lives here, because none of those services may import another.
+
+// NormalizeAgentCode is a code as it is stored, however somebody typed it
+func NormalizeAgentCode(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	code = strings.ReplaceAll(code, "-", "")
+
+	return strings.ReplaceAll(code, " ", "")
+}
+
+// newAgentCode is the code an agent is known by: a prefix and random letters and
+// digits with the look-alikes left out, so it can be read out over a phone
+func newAgentCode() (string, error) {
+	chars := constants.Agent_Code_Chars
+	code := make([]byte, constants.Agent_Code_Length)
+
+	for i := range code {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(chars))))
+		if err != nil {
+			return "", err
+		}
+
+		code[i] = chars[n.Int64()]
+	}
+
+	return constants.Agent_Code_Prefix + string(code), nil
+}
+
+// CreateAgentProfile writes the agent's own row with a code nobody else has
+func CreateAgentProfile(tx *gorm.DB, userId, address, createdBy string) (code string, err error) {
+	for attempt := 0; attempt < 5; attempt++ {
+		if code, err = newAgentCode(); err != nil {
+			return
+		}
+
+		var taken int64
+		if err = tx.Model(&postgress.AgentProfile{}).Where("code = ?", code).Count(&taken).Error; err != nil {
+			return
+		}
+
+		if taken == 0 {
+			err = tx.Create(&postgress.AgentProfile{UserID: userId, Code: code, Address: address, CreatedBy: createdBy}).Error
+			return
+		}
+	}
+
+	return "", errors.New("could not find a free agent code")
+}
+
+// GetAgentByCode finds the agent a referral code belongs to, working or not
+func GetAgentByCode(orgCtx context.Context, code string) (profile postgress.AgentProfile, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Where("code = ?", NormalizeAgentCode(code)).Take(&profile).Error
+
+	return
+}
+
+// AgentIsActive says whether an agent can still earn: their account and their agent
+// role both work. Blocking an agent switches the role off, which is all this reads.
+func AgentIsActive(db *gorm.DB, agentId string) bool {
+	var working int64
+	db.Table("user_roles").
+		Joins("JOIN users ON users.id = user_roles.user_id").
+		Where("user_roles.user_id = ? AND user_roles.role = ? AND user_roles.status = ? AND users.status = ?",
+			agentId, constants.Role_Agent, constants.Status_Active, constants.Status_Active).
+		Count(&working)
+
+	return working > 0
+}
+
+// AgentRateFor is what an agent earns for people of one role: their own rate when the
+// console set one, the rate everybody gets when not, and nothing when neither exists
+func AgentRateFor(db *gorm.DB, agentId, role string) (rate postgress.AgentBonusRate) {
+	// the empty id sorts first, so the agent's own row wins when there is one
+	db.Where("role = ? AND agent_id IN (?, '')", role, agentId).Order("agent_id DESC").Limit(1).Take(&rate)
+
+	return
+}
+
+// AttachReferral records that a person was brought by the agent the code belongs to.
+// It is written in the transaction that makes the account, so there is never an
+// account that was meant to be referred and is not. A person keeps the first agent
+// they were given, and only the role of a referral still pending can be changed,
+// which is a registration begun again as the other role.
+func AttachReferral(tx *gorm.DB, userId, role, code string) error {
+	var profile postgress.AgentProfile
+	if err := tx.Where("code = ?", NormalizeAgentCode(code)).Take(&profile).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New(constants.Agent_Code_Invalid)
+		}
+
+		return err
+	}
+
+	if profile.UserID == userId {
+		return errors.New(constants.Agent_Code_Invalid)
+	}
+
+	return tx.Exec(`
+		INSERT INTO agent_referrals (id, agent_id, user_id, role, status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role WHERE agent_referrals.status = ?`,
+		GenerateUUID(), profile.UserID, userId, role, constants.Agent_Referral_Pending, time.Now(), constants.Agent_Referral_Pending).Error
+}
+
+// AgentReferralNotice is what the agent is told once somebody they brought finishes
+// registering. Blocked says the agent can no longer be reached or paid.
+type AgentReferralNotice struct {
+	AgentID      string
+	Code         string
+	ReferredName string
+	Role         string
+	Bonus        int64
+	Blocked      bool
+}
+
+// ActivateAgentReferral counts a referral once the number it registered with has been
+// proved, and pays the registration bonus that was in force at that moment. It returns
+// nil for a person nobody brought, and for one whose referral is already counted, which
+// is what keeps a code that is verified twice from paying twice.
+func ActivateAgentReferral(orgCtx context.Context, mobile, role string) (notice *AgentReferralNotice, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user postgress.User
+		if err := tx.Where("mobile = ?", mobile).Take(&user).Error; err != nil {
+			return err
+		}
+
+		var referral postgress.AgentReferral
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND status = ? AND role = ?", user.ID, constants.Agent_Referral_Pending, role).
+			Take(&referral).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		now := time.Now()
+		if err := tx.Model(&postgress.AgentReferral{}).Where("id = ?", referral.ID).
+			Updates(map[string]interface{}{"status": constants.Agent_Referral_Registered, "registered_at": now}).Error; err != nil {
+			return err
+		}
+
+		var profile postgress.AgentProfile
+		if err := tx.Where("user_id = ?", referral.AgentID).Take(&profile).Error; err != nil {
+			return err
+		}
+
+		notice = &AgentReferralNotice{AgentID: referral.AgentID, Code: profile.Code, ReferredName: user.Name, Role: role}
+
+		// a blocked agent earns nothing, though the person is still recorded as theirs
+		if !AgentIsActive(tx, referral.AgentID) {
+			notice.Blocked = true
+			return nil
+		}
+
+		rate := AgentRateFor(tx, referral.AgentID, role)
+		if rate.RegistrationBonus <= 0 {
+			return nil
+		}
+
+		notice.Bonus = rate.RegistrationBonus
+
+		return tx.Create(&postgress.AgentEarning{
+			ID: GenerateUUID(), AgentID: referral.AgentID, ReferralID: referral.ID,
+			Kind: constants.Agent_Earning_Registration, Role: role, Amount: rate.RegistrationBonus, RefID: referral.ID,
+		}).Error
+	})
+
+	return
+}
+
+// RecordAgentActivity pays the agent of a person who did something worth a bonus: a
+// driver posting a ride, a passenger booking a seat. refId is the ride or the booking,
+// and the same one is never paid for twice. It does nothing for a person nobody
+// brought, outside the bonus window, past the cap, for a blocked agent, or when no
+// activity bonus is set, and says nothing about any of those: the person did what they
+// came to do and this is only a side effect of it.
+//
+// A passenger is found by the number they booked with, because a booking only carries
+// a number.
+func RecordAgentActivity(orgCtx context.Context, userId, mobile, role, activity, refId string) (err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	return DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "agent_referrals"}}).
+			Table("agent_referrals").
+			Joins("JOIN users ON users.id = agent_referrals.user_id").
+			Where("agent_referrals.status = ?", constants.Agent_Referral_Registered)
+
+		if userId != "" {
+			query = query.Where("agent_referrals.user_id = ?", userId)
+		} else {
+			query = query.Where("users.mobile = ?", mobile)
+		}
+
+		var referral postgress.AgentReferral
+		if err := query.Select("agent_referrals.*").Take(&referral).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+
+			return err
+		}
+
+		rate := AgentRateFor(tx, referral.AgentID, role)
+		if rate.ActivityBonus <= 0 || referral.RegisteredAt == nil {
+			return nil
+		}
+
+		if time.Now().After(referral.RegisteredAt.AddDate(0, 0, rate.PeriodDays)) {
+			return nil
+		}
+
+		if !AgentIsActive(tx, referral.AgentID) {
+			return nil
+		}
+
+		if rate.ActivityCap > 0 {
+			var paid int64
+			if err := tx.Model(&postgress.AgentEarning{}).
+				Where("referral_id = ? AND kind = ? AND role = ?", referral.ID, constants.Agent_Earning_Activity, role).
+				Count(&paid).Error; err != nil {
+				return err
+			}
+
+			if paid >= int64(rate.ActivityCap) {
+				return nil
+			}
+		}
+
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&postgress.AgentEarning{
+			ID: GenerateUUID(), AgentID: referral.AgentID, ReferralID: referral.ID,
+			Kind: constants.Agent_Earning_Activity, Role: role, Amount: rate.ActivityBonus,
+			RefID: activity + ":" + refId,
+		}).Error
+	})
+}
+
+// AgentTotals is how much an agent has brought and been paid for, and what is still
+// owed: everything earned less everything paid, a voided payment counting for nothing
+type AgentTotals struct {
+	Referred   int64 `json:"referred"`
+	Registered int64 `json:"registered"`
+	Earned     int64 `json:"earned"`
+	Paid       int64 `json:"paid"`
+	Due        int64 `json:"due"`
+}
+
+func GetAgentTotals(orgCtx context.Context, agentId string) (totals AgentTotals, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Raw(`
+		SELECT
+			(SELECT COUNT(*) FROM agent_referrals WHERE agent_id = @agent) AS referred,
+			(SELECT COUNT(*) FROM agent_referrals WHERE agent_id = @agent AND status = @registered) AS registered,
+			COALESCE((SELECT SUM(amount) FROM agent_earnings WHERE agent_id = @agent), 0) AS earned,
+			COALESCE((SELECT SUM(amount) FROM agent_payments WHERE agent_id = @agent AND status = @paid), 0) AS paid`,
+		map[string]interface{}{"agent": agentId, "registered": constants.Agent_Referral_Registered, "paid": constants.Agent_Payment_Paid}).
+		Scan(&totals).Error
+	totals.Due = totals.Earned - totals.Paid
+
+	return
+}
+
+// AgentReferrer is the agent who brought a person
+type AgentReferrer struct {
+	AgentID    string `json:"agentId"`
+	AgentCode  string `json:"agentCode"`
+	AgentName  string `json:"agentName"`
+	Status     string `json:"status"`
+	ReferredAs string `json:"referredAs"`
+}
+
+func GetUserReferrer(db *gorm.DB, userId string) *AgentReferrer {
+	var referrer AgentReferrer
+	result := db.Table("agent_referrals").
+		Select(`agent_referrals.agent_id AS agent_id, agent_profiles.code AS agent_code, users.name AS agent_name,
+			agent_referrals.status AS status, agent_referrals.role AS referred_as`).
+		Joins("JOIN agent_profiles ON agent_profiles.user_id = agent_referrals.agent_id").
+		Joins("JOIN users ON users.id = agent_referrals.agent_id").
+		Where("agent_referrals.user_id = ?", userId).
+		Limit(1).Scan(&referrer)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil
+	}
+
+	return &referrer
+}
+
+////////////////////////////// ID CARDS //////////////////////////////
+
+// GetUserIDCard is the ID card somebody keeps, ErrRecordNotFound when they have none
+func GetUserIDCard(orgCtx context.Context, userId string) (card postgress.UserIDCard, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Where("user_id = ?", userId).Take(&card).Error
+
+	return
+}
+
+// SaveUserIDCard stores the sides that were given and keeps the ones that were not.
+// The first card needs both sides. It returns the files that were replaced, which the
+// caller deletes once the write has committed.
+func SaveUserIDCard(tx *gorm.DB, userId, front, back string) (replaced []string, err error) {
+	var card postgress.UserIDCard
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userId).Take(&card).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if front == "" || back == "" {
+			return nil, constants.Refuse(constants.IDCard_Both_Sides)
+		}
+
+		return nil, tx.Create(&postgress.UserIDCard{UserID: userId, FrontFile: front, BackFile: back}).Error
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	changes := map[string]interface{}{"updated_at": time.Now()}
+	if front != "" {
+		replaced = append(replaced, card.FrontFile)
+		changes["front_file"] = front
+	}
+	if back != "" {
+		replaced = append(replaced, card.BackFile)
+		changes["back_file"] = back
+	}
+
+	return replaced, tx.Model(&postgress.UserIDCard{}).Where("user_id = ?", userId).Updates(changes).Error
+}
+
+// FindIDCardFile is where one side of somebody's card is kept
+func FindIDCardFile(orgCtx context.Context, userId, side string) (file string, err error) {
+	card, err := GetUserIDCard(orgCtx, userId)
+	if err != nil {
+		return
+	}
+
+	switch side {
+	case constants.IDCard_Front:
+		return card.FrontFile, nil
+	case constants.IDCard_Back:
+		return card.BackFile, nil
+	default:
+		return "", gorm.ErrRecordNotFound
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"rideshare/pkgs/configuration"
 	"rideshare/pkgs/constants"
 	"rideshare/pkgs/database"
@@ -72,7 +73,16 @@ func createAccountWithRole(orgCtx *gin.Context, sessionId string, request Regist
 			return err
 		}
 
-		return database.SetRoleProfile(tx, user.ID, request.Role)
+		if err := database.SetRoleProfile(tx, user.ID, request.Role); err != nil {
+			return err
+		}
+
+		// the agent who brought them is written with the account, never after it
+		if !utils.IsStringEmpty(request.ReferralCode) {
+			return database.AttachReferral(tx, user.ID, request.Role, request.ReferralCode)
+		}
+
+		return nil
 	})
 	if err != nil {
 		logger.LogError(sessionId, err)
@@ -513,4 +523,85 @@ func swapProfilePicture(orgCtx *gin.Context, userId, path string) (old string, e
 	})
 
 	return
+}
+
+// attachReferral records the agent of a registration begun again over an account that
+// is still waiting on its code. A failure is logged and the registration goes on: the
+// person is registering, whether they are credited to an agent is not theirs to fail on.
+func attachReferral(orgCtx *gin.Context, sessionId, userId string, request RegistrationRequest) {
+	if utils.IsStringEmpty(request.ReferralCode) {
+		return
+	}
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	if err := database.AttachReferral(database.DatabaseConn.Postgres.WithContext(ctx), userId, request.Role, request.ReferralCode); err != nil {
+		logger.LogError(sessionId, "failed to attach the referral error: "+err.Error())
+	}
+}
+
+// idCardAvailable says whether any role the person works in may keep an ID card
+func idCardAvailable(orgCtx *gin.Context, userId string) (bool, error) {
+	roles, err := database.GetUserRoles(orgCtx, userId)
+	if err != nil {
+		return false, err
+	}
+
+	return constants.IDCardAvailable(activeRoleNames(roles)), nil
+}
+
+// storeIDCard writes the pictures to the private folder, points the card at them and
+// only then removes the ones they replace. Pictures the card never pointed at are
+// removed again.
+func storeIDCard(orgCtx *gin.Context, sessionId, userId string, front, back *multipart.FileHeader) (err error) {
+	var frontPath, backPath string
+	saved := []string{}
+
+	for _, side := range []struct {
+		header *multipart.FileHeader
+		path   *string
+	}{{front, &frontPath}, {back, &backPath}} {
+		if side.header == nil {
+			continue
+		}
+
+		if *side.path, err = utils.SavePrivateImage(constants.Media_IDCard, side.header); err != nil {
+			logger.LogError(sessionId, err)
+			for _, file := range saved {
+				utils.DeletePrivateImage(file)
+			}
+			return
+		}
+
+		saved = append(saved, *side.path)
+	}
+
+	ctx, cancel := timeoutContext(orgCtx)
+	defer cancel()
+
+	var replaced []string
+	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) (e error) {
+		replaced, e = database.SaveUserIDCard(tx, userId, frontPath, backPath)
+		return
+	})
+	if err != nil {
+		logger.LogError(sessionId, err)
+		for _, file := range saved {
+			utils.DeletePrivateImage(file)
+		}
+
+		var refusal constants.Refusal
+		if errors.As(err, &refusal) {
+			return errors.New(refusal.Message)
+		}
+
+		return fmt.Errorf(constants.Update_Failed, "ID card")
+	}
+
+	for _, file := range replaced {
+		utils.DeletePrivateImage(file)
+	}
+
+	return nil
 }
