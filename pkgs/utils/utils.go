@@ -2,11 +2,13 @@ package utils
 
 import (
 	"context"
+	"crypto/hmac"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -867,6 +869,10 @@ func ClientError(sessionId string, err error, fallback string) error {
 
 	var refusal Refusal
 	if errors.As(err, &refusal) {
+		// a refusal with a code keeps it, the chat handlers send it as errorCode
+		if refusal.Code != "" {
+			return refusal
+		}
 		return errors.New(refusal.Message)
 	}
 
@@ -1226,6 +1232,75 @@ func MediaURL(path string) string {
 // PNG or WebP picture is refused whatever it is called. The returned path is what is
 // stored, and what DeleteImage and MediaURL take.
 func SaveImage(kind string, header *multipart.FileHeader) (path string, err error) {
+	return saveImageIn(MediaDir(), kind, header)
+}
+
+// PrivateDir is the folder documents are kept in that are never served from /media.
+func PrivateDir() string {
+	if dir := configuration.ConfigurationData.General.PrivatePath; dir != "" {
+		return dir
+	}
+
+	return "./private"
+}
+
+// SavePrivateImage is SaveImage into the private folder, for documents only the
+// console may read through a signed link.
+func SavePrivateImage(kind string, header *multipart.FileHeader) (path string, err error) {
+	return saveImageIn(PrivateDir(), kind, header)
+}
+
+// PrivateFilePath is where a stored private document is on disk, empty for a path that
+// tries to leave the private folder.
+func PrivateFilePath(path string) string {
+	if path == "" || strings.Contains(path, "..") {
+		return ""
+	}
+
+	return filepath.Join(PrivateDir(), filepath.FromSlash(path))
+}
+
+func DeletePrivateImage(path string) {
+	if target := PrivateFilePath(path); target != "" {
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			logger.LogError("media", err)
+		}
+	}
+}
+
+// documentKey is what signed document links are made with, tied to the site secret and
+// good for nothing else
+func documentKey() []byte {
+	return []byte("document|" + configuration.ConfigurationData.Auth.Secrect)
+}
+
+func documentSignature(documentId string, expires int64) string {
+	mac := hmac.New(sha256.New, documentKey())
+	mac.Write([]byte(documentId + "|" + strconv.FormatInt(expires, 10)))
+
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// SignDocumentLink is a link to a private document that works until it expires
+func SignDocumentLink(documentId string, ttl time.Duration) (link string, expires time.Time) {
+	expires = time.Now().Add(ttl)
+
+	return fmt.Sprintf("%s%s/document?doc=%s&exp=%d&sig=%s", constants.APP_BASE_URL, strings.TrimPrefix(constants.Api_Prefix, "/"),
+		documentId, expires.Unix(), documentSignature(documentId, expires.Unix())), expires
+}
+
+// DocumentLinkValid says whether a signed link was made by SignDocumentLink and has
+// not run out
+func DocumentLinkValid(documentId, expiresText, signature string) bool {
+	expires, err := strconv.ParseInt(expiresText, 10, 64)
+	if err != nil || time.Now().Unix() > expires {
+		return false
+	}
+
+	return hmac.Equal([]byte(documentSignature(documentId, expires)), []byte(signature))
+}
+
+func saveImageIn(root, kind string, header *multipart.FileHeader) (path string, err error) {
 	if header == nil {
 		return "", errors.New(constants.Image_Required)
 	}
@@ -1270,13 +1345,13 @@ func SaveImage(kind string, header *multipart.FileHeader) (path string, err erro
 		}
 	}
 
-	directory := filepath.Join(MediaDir(), kind)
+	directory := filepath.Join(root, kind)
 	if err = os.MkdirAll(directory, 0o755); err != nil {
 		return "", err
 	}
 
 	path = kind + "/" + uuid.NewString() + extension
-	target, err := os.OpenFile(filepath.Join(MediaDir(), filepath.FromSlash(path)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	target, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(path)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return "", err
 	}
@@ -1291,7 +1366,11 @@ func SaveImage(kind string, header *multipart.FileHeader) (path string, err erro
 		err = fmt.Errorf(constants.Image_Too_Large, constants.Image_Max_MB)
 	}
 	if err != nil {
-		DeleteImage(path)
+		if root == MediaDir() {
+			DeleteImage(path)
+		} else {
+			DeletePrivateImage(path)
+		}
 		return "", err
 	}
 
@@ -1360,6 +1439,20 @@ func PublishChatEvent(sessionId string, userIds []string, eventType string, data
 
 	if err = redis.PublishMessage(database.DatabaseConn.RedisConn, redis.CHAT_CHANNEL, redis.ChatEvent{UserIds: userIds, Frame: frame}); err != nil {
 		logger.LogError(sessionId, "failed to publish a chat event error: "+err.Error())
+	}
+}
+
+// DeliverBookedInquiryMessages sends what database.PostBookedInquiryMessages posted to
+// the open sockets of the two people in each chat. A system message pushes nobody.
+func DeliverBookedInquiryMessages(sessionId string, posted []database.BookedInquiryMessage) {
+	for _, entry := range posted {
+		audience, err := database.ChatAudience(database.DatabaseConn.Postgres, entry.Group.ID)
+		if err != nil {
+			logger.LogError(sessionId, "failed to read the chat audience error: "+err.Error())
+			continue
+		}
+
+		PublishChatEvent(sessionId, ChatSocketUserIds(audience), constants.Chat_Event_Message_New, ChatMessageViewOf(entry.Message, ""))
 	}
 }
 
@@ -1485,7 +1578,7 @@ func DeliverChatMessage(sessionId string, group postgress.ChatGroup, message pos
 	}
 
 	for _, userId := range ChatPushTargets(audience, skipPush) {
-		QueueChatPush(sessionId, ChatPush{
+		push := ChatPush{
 			UserId: userId,
 			Title:  group.Name,
 			Body:   pushBody,
@@ -1493,6 +1586,17 @@ func DeliverChatMessage(sessionId string, group postgress.ChatGroup, message pos
 				constants.NOTIFICATION_KEY_GROUP_ID:   group.ID,
 				constants.NOTIFICATION_KEY_MESSAGE_ID: message.ID,
 			},
-		})
+		}
+
+		// the chat of an inquiry is named differently for each of its two people, so the
+		// push is titled with who wrote, and says what kind of chat it belongs to
+		if !IsStringEmpty(group.PassengerID) {
+			push.Title = senderName
+			push.Data[constants.NOTIFICATION_KEY_RIDE_ID] = group.RideID
+			push.Data[constants.NOTIFICATION_KEY_KIND] = constants.Chat_Kind_Ride_Inquiry
+			push.Data[constants.NOTIFICATION_KEY_SENDER_NAME] = senderName
+		}
+
+		QueueChatPush(sessionId, push)
 	}
 }

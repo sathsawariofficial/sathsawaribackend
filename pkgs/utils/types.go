@@ -12,6 +12,8 @@ type APIResponse struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Data    any    `json:"data"`
+	// set on a few refusals the app has to tell apart, empty and left out otherwise
+	ErrorCode string `json:"errorCode,omitempty"`
 }
 
 type Gender string

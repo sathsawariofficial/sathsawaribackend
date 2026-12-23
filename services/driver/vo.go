@@ -1,10 +1,12 @@
 package driver
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/utils"
 	"time"
@@ -158,6 +160,14 @@ func notificationSettingsResp(setting postgress.PlaceNotificationSetting) utils.
 			Enabled: setting.Enabled,
 			Places:  places,
 		},
+	}
+}
+
+func weeklyTipsResp(enabled bool) utils.APIResponse {
+	return utils.APIResponse{
+		Code:    http.StatusOK,
+		Message: constants.Success,
+		Data:    WeeklyTipsResponse{Enabled: enabled},
 	}
 }
 
@@ -423,7 +433,16 @@ func tripStartable(trip postgress.ShiftOccurrence) bool {
 }
 
 func mapVerificationRequest(request postgress.VerificationRequest) *VerificationRequestItem {
+	documents := []VerificationDocumentItem{}
+	var stored []database.VerificationDocument
+	if json.Unmarshal([]byte(request.Documents), &stored) == nil {
+		for _, document := range stored {
+			documents = append(documents, VerificationDocumentItem{ID: document.ID, Label: document.Label, UploadedAt: document.UploadedAt})
+		}
+	}
+
 	return &VerificationRequestItem{
+		Documents:  documents,
 		ID:         request.ID,
 		Kind:       request.Kind,
 		Status:     request.Status,

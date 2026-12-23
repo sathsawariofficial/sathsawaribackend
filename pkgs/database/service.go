@@ -2359,6 +2359,81 @@ func CreateVerificationRequest(orgCtx context.Context, userId, role, kind, messa
 	return
 }
 
+// VerificationDocument is one document sent with a verification request. File is where
+// it is kept under the private folder and never leaves the server.
+type VerificationDocument struct {
+	ID         string    `json:"id"`
+	Label      string    `json:"label"`
+	File       string    `json:"file"`
+	UploadedAt time.Time `json:"uploadedAt"`
+}
+
+// AddVerificationDocument attaches a stored document to a request still waiting for an
+// answer, one that belongs to the person sending it
+func AddVerificationDocument(orgCtx context.Context, userId, requestId, label, file string) (documents []VerificationDocument, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	err = DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var request postgress.VerificationRequest
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND user_id = ? AND status = ?", requestId, userId, constants.Verification_Status_Pending).
+			Take(&request).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return constants.Refuse(constants.Verification_No_Open_Request)
+			}
+			return err
+		}
+
+		if err := json.Unmarshal([]byte(request.Documents), &documents); err != nil {
+			documents = nil
+		}
+
+		if len(documents) >= constants.Verification_Max_Documents {
+			return constants.Refuse(fmt.Sprintf(constants.Verification_Too_Many_Docs, constants.Verification_Max_Documents))
+		}
+
+		documents = append(documents, VerificationDocument{ID: GenerateUUID(), Label: label, File: file, UploadedAt: time.Now().UTC()})
+
+		encoded, err := json.Marshal(documents)
+		if err != nil {
+			return err
+		}
+
+		return tx.Model(&postgress.VerificationRequest{}).Where("id = ?", requestId).
+			Updates(map[string]any{"documents": string(encoded), "updated_at": time.Now()}).Error
+	})
+
+	return
+}
+
+// FindVerificationDocument is one document by its id, whichever request carries it
+func FindVerificationDocument(orgCtx context.Context, documentId string) (document VerificationDocument, requestId string, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	needle, _ := json.Marshal([]map[string]string{{"id": documentId}})
+
+	var request postgress.VerificationRequest
+	if err = DatabaseConn.Postgres.WithContext(ctx).
+		Where("documents @> ?::jsonb", string(needle)).Take(&request).Error; err != nil {
+		return
+	}
+
+	var documents []VerificationDocument
+	if err = json.Unmarshal([]byte(request.Documents), &documents); err != nil {
+		return
+	}
+
+	for _, candidate := range documents {
+		if candidate.ID == documentId {
+			return candidate, request.ID, nil
+		}
+	}
+
+	return document, "", gorm.ErrRecordNotFound
+}
+
 // WithdrawVerificationRequest takes back a request nobody has answered yet.
 func WithdrawVerificationRequest(orgCtx context.Context, userId, role, requestId string) error {
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
@@ -2412,11 +2487,9 @@ func GetVerificationStatus(orgCtx context.Context, userId, role string) (verifie
 
 // GetVerificationRequests lists the requests for a role, newest first, filtered by
 // status (all of them for "all") and optionally by kind.
-func GetVerificationRequests(orgCtx context.Context, role, status, kind string, page int) (rows []postgress.VerificationDetails, totalRows int64, err error) {
+func GetVerificationRequests(orgCtx context.Context, role, status, kind string, page, pageSize int) (rows []postgress.VerificationDetails, totalRows int64, err error) {
 	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
 	defer cancel()
-
-	pageSize := configuration.ConfigurationData.PageSize
 
 	filter := func() *gorm.DB {
 		query := DatabaseConn.Postgres.WithContext(ctx).
@@ -2742,18 +2815,23 @@ func ChatAudience(db *gorm.DB, groupId string) (recipients []postgress.ChatRecip
 		WHERE g.id = ? AND g.ride_id <> ''
 		AND EXISTS (SELECT 1 FROM users d WHERE d.id = g.created_by AND d.status = 'active')
 		UNION
+		SELECT asker.id, 'passenger', COALESCE(asker.parent_id, '')
+		FROM chat_groups g
+		JOIN users asker ON asker.id = g.passenger_id AND asker.status = 'active'
+		WHERE g.id = ? AND g.passenger_id <> ''
+		UNION
 		SELECT riders.id, 'passenger', COALESCE(riders.parent_id, '')
 		FROM chat_groups g
 		JOIN ride_bookings b ON b.ride_id = g.ride_id
 		JOIN users riders ON riders.mobile = b.mobile_number AND riders.status = 'active'
-		WHERE g.id = ?
+		WHERE g.id = ? AND g.passenger_id = ''
 		UNION
 		SELECT child.id, 'passenger', child.parent_id
 		FROM chat_groups g
 		JOIN ride_bookings b ON b.ride_id = g.ride_id
 		JOIN users parent ON parent.mobile = b.mobile_number AND parent.status = 'active'
 		JOIN users child ON child.parent_id = parent.id AND child.status = 'active'
-		WHERE g.id = ? AND `+RideSeatIsChilds, groupId, groupId, groupId, groupId, groupId).Scan(&recipients).Error
+		WHERE g.id = ? AND g.passenger_id = '' AND `+RideSeatIsChilds, groupId, groupId, groupId, groupId, groupId, groupId).Scan(&recipients).Error
 
 	return
 }
@@ -2821,8 +2899,8 @@ func ArchiveRideChats(tx *gorm.DB, rideIds []string, reason string) (ended []End
 	}
 
 	statements := []string{
-		`INSERT INTO del_chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at, archive_reason, archived_at)
-			SELECT id, service_id, ride_id, name, description, status, created_by, created_at, updated_at, ?, now()
+		`INSERT INTO del_chat_groups (id, service_id, ride_id, passenger_id, blocked_at, name, description, status, created_by, created_at, updated_at, archive_reason, archived_at)
+			SELECT id, service_id, ride_id, passenger_id, blocked_at, name, description, status, created_by, created_at, updated_at, ?, now()
 			FROM chat_groups WHERE id IN ? ON CONFLICT (id) DO NOTHING`,
 		`INSERT INTO del_chat_messages (id, seq, group_id, sender_id, kind, body, poll_id, data, client_message_id, deleted_by, deleted_at, created_at)
 			SELECT id, seq, group_id, sender_id, kind, body, poll_id, data, client_message_id, deleted_by, deleted_at, created_at
@@ -2909,6 +2987,44 @@ func OpenRideChat(tx *gorm.DB, rideId string) error {
 		INSERT INTO chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at)
 		SELECT ?, '', r.id, r.start_location || ' → ' || r.end_location, 'Departs ' || r.start_datetime, ?, r.driver_id, now(), now()
 		FROM rides r WHERE r.id = ? AND r.is_active = true
-		ON CONFLICT (ride_id) WHERE ride_id <> '' DO NOTHING`,
+		ON CONFLICT (ride_id) WHERE ride_id <> '' AND passenger_id = '' DO NOTHING`,
 		GenerateUUID(), constants.Chat_Group_Status_Active, rideId).Error
+}
+
+// BookedInquiryMessage is a "Seat booked" system message posted into the inquiry chats
+// the people who now hold a seat had opened with the ride's driver, so the driver sees
+// that the person they were talking to has booked. The chats are kept as they are.
+type BookedInquiryMessage struct {
+	Group   postgress.ChatGroup
+	Message postgress.ChatMessage
+}
+
+// PostBookedInquiryMessages runs inside the booking's transaction. The booking row is
+// made under a phone number and a name, so the people it seats are the accounts with
+// that number and the sub accounts of one of them with that name. It returns what was
+// posted, for DeliverBookedInquiryMessages once the transaction has committed.
+func PostBookedInquiryMessages(tx *gorm.DB, rideId, mobileNumber, name string) (posted []BookedInquiryMessage, err error) {
+	var groups []postgress.ChatGroup
+	if err = tx.Raw(`
+		SELECT g.* FROM chat_groups g
+		WHERE g.ride_id = ? AND g.passenger_id <> '' AND g.status = ?
+			AND (g.passenger_id IN (SELECT id FROM users WHERE mobile = ? AND status = 'active')
+				OR g.passenger_id IN (
+					SELECT child.id FROM users parent
+					JOIN users child ON child.parent_id = parent.id AND child.status = 'active'
+					WHERE parent.mobile = ? AND parent.status = 'active'
+						AND lower(btrim(regexp_replace(?, '\s+', ' ', 'g'))) = lower(btrim(regexp_replace(child.name, '\s+', ' ', 'g')))))`,
+		rideId, constants.Chat_Group_Status_Active, mobileNumber, mobileNumber, name).Scan(&groups).Error; err != nil {
+		return
+	}
+
+	for _, group := range groups {
+		message := postgress.ChatMessage{GroupID: group.ID, Kind: constants.Chat_Message_System, Body: constants.Chat_System_Seat_Booked}
+		if err = PostChatMessage(tx, &message); err != nil {
+			return nil, err
+		}
+		posted = append(posted, BookedInquiryMessage{Group: group, Message: message})
+	}
+
+	return
 }

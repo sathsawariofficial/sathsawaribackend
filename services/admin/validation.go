@@ -42,12 +42,34 @@ func ValidatePage(page int) error {
 	return nil
 }
 
-func ValidateApprochInfoReq(approchType, page string) error {
-	if utils.IsStringEmpty(approchType) && !constants.NewApprochType(approchType) {
-		return fmt.Errorf(constants.Invalid_Data, "approch type")
+func ParseApprochFilter(ctx *gin.Context) (filter ApprochFilter, err error) {
+	filter = ApprochFilter{
+		Type:    ctx.Query(constants.Type_Key),
+		Handled: ctx.Query("handled"),
+		Search:  searchOf(ctx),
 	}
 
-	return ValidatePage(utils.ToInt(page))
+	if filter.Type != "" && !constants.NewApprochType(filter.Type) {
+		return filter, fmt.Errorf(constants.Invalid_Data, "type")
+	}
+	if !oneOf(filter.Handled, "true", "false") {
+		return filter, fmt.Errorf(constants.Invalid_Data, "handled")
+	}
+
+	return
+}
+
+func ValidateHandleApproch(approchId string, request *HandleApprochRequest) error {
+	if err := utils.ValidateId(approchId); err != nil {
+		return fmt.Errorf(constants.Invalid_Data, "message id")
+	}
+
+	request.Note = strings.TrimSpace(request.Note)
+	if len(request.Note) > 300 {
+		return fmt.Errorf("the note should not be longer than %d characters", 300)
+	}
+
+	return utils.RefuseMarkup("note", request.Note)
 }
 
 func ValidateBoardcastRequest(request *AdminBroadcastRequest) error {
@@ -61,7 +83,31 @@ func ValidateBoardcastRequest(request *AdminBroadcastRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "notification type")
 	}
 
-	if !constants.NewRole(request.UserType) {
+	switch {
+	case len(request.UserIds) > 0:
+		if len(request.UserIds) > 1000 {
+			return errors.New("a message can name up to 1000 accounts")
+		}
+		seen := map[string]bool{}
+		unique := make([]string, 0, len(request.UserIds))
+		for _, id := range request.UserIds {
+			if err := utils.ValidateId(id); err != nil {
+				return fmt.Errorf(constants.Invalid_Data, "user id")
+			}
+			if !seen[id] {
+				seen[id] = true
+				unique = append(unique, id)
+			}
+		}
+		request.UserIds = unique
+		request.UserType = constants.Broadcast_Audience_Users
+	case request.UserType == constants.Broadcast_Audience_All:
+	case strings.HasPrefix(request.UserType, constants.Broadcast_Audience_Service_Prefix):
+		if err := utils.ValidateId(strings.TrimPrefix(request.UserType, constants.Broadcast_Audience_Service_Prefix)); err != nil {
+			return fmt.Errorf(constants.Invalid_Data, "service id")
+		}
+	case request.UserType == constants.Role_Driver || request.UserType == constants.Role_Passenger:
+	default:
 		return fmt.Errorf(constants.Invalid_Data, "user type")
 	}
 
@@ -244,6 +290,12 @@ func ValidateCreateAdmin(request *CreateAdminRequest) error {
 		return fmt.Errorf(constants.Invalid_Data, "role")
 	}
 
+	if request.Mobile = strings.TrimSpace(request.Mobile); request.Mobile != "" {
+		if err := utils.IsValidMobileNumber(request.Mobile); err != nil {
+			return err
+		}
+	}
+
 	return validateAdminPassword(request.Password)
 }
 
@@ -252,8 +304,18 @@ func ValidateUpdateAdmin(adminId string, request *UpdateAdminRequest) error {
 		return err
 	}
 
-	if request.Name == nil && request.Role == nil && request.Status == nil {
+	if request.Name == nil && request.Role == nil && request.Status == nil && request.Mobile == nil {
 		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.Mobile != nil {
+		mobile := strings.TrimSpace(*request.Mobile)
+		if mobile != "" {
+			if err := utils.IsValidMobileNumber(mobile); err != nil {
+				return err
+			}
+		}
+		request.Mobile = &mobile
 	}
 
 	if request.Name != nil {
@@ -465,4 +527,261 @@ func ValidateUpdateAnnouncement(announcementId string, request *UpdateAnnounceme
 	}
 
 	return validateSchedule(request.ScheduleAt)
+}
+
+////////////////////////////// FILTERS AND EDITS THE CONSOLE SENDS //////////////////////////////
+
+// oneOf says whether value is empty or one of the allowed words
+func oneOf(value string, allowed ...string) bool {
+	if value == "" {
+		return true
+	}
+
+	for _, word := range allowed {
+		if value == word {
+			return true
+		}
+	}
+
+	return false
+}
+
+func parseDay(name, value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+
+	if _, err := time.Parse("2006-01-02", value); err != nil {
+		return "", fmt.Errorf("%s should be a date like 2026-01-31", name)
+	}
+
+	return value, nil
+}
+
+func optionalId(name, value string) error {
+	if value == "" {
+		return nil
+	}
+
+	if err := utils.ValidateId(value); err != nil {
+		return fmt.Errorf(constants.Invalid_Data, name)
+	}
+
+	return nil
+}
+
+func ParseDriverFilter(ctx *gin.Context) (filter DriverFilter, err error) {
+	filter = DriverFilter{
+		Search:   searchOf(ctx),
+		Status:   ctx.Query(constants.Status_Key),
+		Verified: ctx.Query("verified"),
+	}
+
+	if !oneOf(filter.Status, constants.Status_Active, constants.Status_InActive) {
+		err = fmt.Errorf(constants.Invalid_Data, "status")
+	} else if !oneOf(filter.Verified, "true", "false") {
+		err = fmt.Errorf(constants.Invalid_Data, "verified")
+	}
+
+	return
+}
+
+func ParseVehicleFilter(ctx *gin.Context) (filter VehicleFilter, err error) {
+	filter = VehicleFilter{
+		Search:   searchOf(ctx),
+		Status:   ctx.Query(constants.Status_Key),
+		DriverId: ctx.Query(constants.Driver_Key),
+	}
+
+	if !oneOf(filter.Status, constants.Status_Active, constants.Status_InActive, constants.Vehicle_Status_Blocked, constants.Vehicle_Status_Restricted) {
+		return filter, fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	err = optionalId("driver id", filter.DriverId)
+
+	return
+}
+
+func ParseRideFilter(ctx *gin.Context) (filter RideFilter, err error) {
+	filter = RideFilter{
+		Search:   searchOf(ctx),
+		DriverId: ctx.Query(constants.Driver_Key),
+		Status:   ctx.Query(constants.Status_Key),
+	}
+
+	if filter.From, err = parseDay("from", ctx.Query("from")); err != nil {
+		return
+	}
+	if filter.To, err = parseDay("to", ctx.Query("to")); err != nil {
+		return
+	}
+	if filter.From != "" && filter.To != "" && filter.From > filter.To {
+		return filter, errors.New("from should not be after to")
+	}
+	if !oneOf(filter.Status, rideStatusActive, rideStatusCompleted, rideStatusCancelled) {
+		return filter, fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	err = optionalId("driver id", filter.DriverId)
+
+	return
+}
+
+func ValidateUpdateDriver(driverId string, request *UpdateDriverRequest) error {
+	if err := utils.ValidateId(driverId); err != nil {
+		return fmt.Errorf(constants.Invalid_Data, "driver id")
+	}
+
+	if request.DriverName == nil && request.DriverMobile == nil && request.VehicleNumber == nil && request.VehicleInfo == nil {
+		return fmt.Errorf(constants.Missing_Data, "Something to change")
+	}
+
+	if request.DriverName != nil {
+		name := utils.CleanName(*request.DriverName)
+		if len(name) < constants.Name_Min_Len || len(name) > constants.Name_Max_Len {
+			return fmt.Errorf("length of the name should be between %v and %v characters", constants.Name_Min_Len, constants.Name_Max_Len)
+		}
+		if err := utils.RefuseMarkup("name", name); err != nil {
+			return err
+		}
+		request.DriverName = &name
+	}
+
+	if request.DriverMobile != nil {
+		mobile := strings.TrimSpace(*request.DriverMobile)
+		if err := utils.IsValidMobileNumber(mobile); err != nil {
+			return err
+		}
+		request.DriverMobile = &mobile
+	}
+
+	if request.VehicleId != nil {
+		if err := utils.ValidateId(*request.VehicleId); err != nil {
+			return fmt.Errorf(constants.Invalid_Data, "vehicle id")
+		}
+	}
+
+	if request.VehicleNumber != nil {
+		number := utils.NormalizeVehicleNumber(*request.VehicleNumber)
+		if len(number) < constants.VehicleNumber_Min_Len || len(number) > constants.VehicleNumber_Max_Len {
+			return fmt.Errorf("length of the vehicle number should be between %v and %v characters", constants.VehicleNumber_Min_Len, constants.VehicleNumber_Max_Len)
+		}
+		request.VehicleNumber = &number
+	}
+
+	if request.VehicleInfo != nil {
+		info := strings.TrimSpace(*request.VehicleInfo)
+		if len(info) < constants.VehicleInfo_Min_Len || len(info) > constants.VehicleInfo_Max_Len {
+			return fmt.Errorf("length of the vehicle information should be between %v and %v characters", constants.VehicleInfo_Min_Len, constants.VehicleInfo_Max_Len)
+		}
+		if err := utils.RefuseMarkup("vehicle information", info); err != nil {
+			return err
+		}
+		request.VehicleInfo = &info
+	}
+
+	return nil
+}
+
+func ValidateVehicleStatus(vehicleId string, request *UpdateVehicleStatusRequest) error {
+	if err := utils.ValidateId(vehicleId); err != nil {
+		return fmt.Errorf(constants.Invalid_Data, "vehicle id")
+	}
+
+	if request.Status == "" || !oneOf(request.Status, constants.Status_Active, constants.Vehicle_Status_Blocked, constants.Vehicle_Status_Restricted) {
+		return fmt.Errorf(constants.Invalid_Data, "status")
+	}
+
+	request.Note = strings.TrimSpace(request.Note)
+	if len(request.Note) > 300 {
+		return fmt.Errorf("the note should not be longer than %d characters", 300)
+	}
+
+	return utils.RefuseMarkup("note", request.Note)
+}
+
+func ValidateCancelRide(rideId string, request *CancelRideRequest) error {
+	if err := utils.ValidateId(rideId); err != nil {
+		return fmt.Errorf(constants.Invalid_Data, "ride id")
+	}
+
+	request.Reason = strings.TrimSpace(request.Reason)
+	if len(request.Reason) < 3 || len(request.Reason) > 300 {
+		return errors.New("say why the ride is cancelled, between 3 and 300 characters")
+	}
+
+	return utils.RefuseMarkup("reason", request.Reason)
+}
+
+func ParseFinanceFilter(ctx *gin.Context) (filter FinanceFilter, err error) {
+	filter = FinanceFilter{ServiceId: ctx.Query(constants.Service_Key), DriverId: ctx.Query(constants.Driver_Key)}
+
+	if err = optionalId("service id", filter.ServiceId); err != nil {
+		return
+	}
+	if err = optionalId("driver id", filter.DriverId); err != nil {
+		return
+	}
+	if filter.From, err = parseDay("from", ctx.Query("from")); err != nil {
+		return
+	}
+	if filter.To, err = parseDay("to", ctx.Query("to")); err != nil {
+		return
+	}
+	if filter.From != "" && filter.To != "" && filter.From > filter.To {
+		err = errors.New("from should not be after to")
+	}
+
+	return
+}
+
+// ParseReportFilter reads the range and grouping of a report: the last 30 days by day
+// unless asked, and never more than a year at once
+func ParseReportFilter(ctx *gin.Context) (filter ReportFilter, err error) {
+	filter = ReportFilter{GroupBy: ctx.DefaultQuery("group_by", "day"), CSV: ctx.Query("format") == "csv"}
+
+	if !oneOf(filter.GroupBy, "day", "week", "month") {
+		return filter, fmt.Errorf(constants.Invalid_Data, "group_by")
+	}
+	if format := ctx.Query("format"); format != "" && format != "csv" && format != "json" {
+		return filter, fmt.Errorf(constants.Invalid_Data, "format")
+	}
+
+	today := time.Now().In(constants.Business_Location)
+	if filter.To, err = parseDay("to", ctx.Query("to")); err != nil {
+		return
+	}
+	if filter.To == "" {
+		filter.To = today.Format("2006-01-02")
+	}
+	if filter.From, err = parseDay("from", ctx.Query("from")); err != nil {
+		return
+	}
+	if filter.From == "" {
+		to, _ := time.Parse("2006-01-02", filter.To)
+		filter.From = to.AddDate(0, 0, -29).Format("2006-01-02")
+	}
+
+	from, _ := time.Parse("2006-01-02", filter.From)
+	to, _ := time.Parse("2006-01-02", filter.To)
+	if from.After(to) {
+		return filter, errors.New("from should not be after to")
+	}
+	if to.Sub(from) > 366*24*time.Hour {
+		return filter, errors.New("a report covers one year at most")
+	}
+
+	return
+}
+
+func ParseReviewFilter(ctx *gin.Context) (filter ReviewFilter, err error) {
+	filter = ReviewFilter{DriverId: ctx.Query(constants.Driver_Key), Hidden: ctx.Query("hidden"), Search: searchOf(ctx)}
+
+	if !oneOf(filter.Hidden, "true", "false") {
+		return filter, fmt.Errorf(constants.Invalid_Data, "hidden")
+	}
+
+	err = optionalId("driver id", filter.DriverId)
+
+	return
 }

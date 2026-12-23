@@ -615,7 +615,18 @@ func bookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSeatR
 		return uuid, fmt.Errorf(constants.Registeration_Failed, "driver")
 	}
 
-	return uuid, tx.Commit().Error
+	posted, err := database.PostBookedInquiryMessages(tx, request.RideId, request.MobileNumber, request.Name)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		tx.Rollback()
+		return uuid, fmt.Errorf(constants.Registeration_Failed, "driver")
+	}
+
+	if err = tx.Commit().Error; err == nil {
+		utils.DeliverBookedInquiryMessages(sessionId, posted)
+	}
+
+	return uuid, err
 }
 
 func unBookRide(orgCtx *gin.Context, sessionId, driverID string, request BookSeatRequest) error {
@@ -776,6 +787,39 @@ func mapNotificationSetting(driverId string, request NotificationSettingsRequest
 	}
 }
 
+// setWeeklyTips switches the weekly nudge on or off on the driver's profile, and
+// returns false when the account holds no driver profile.
+func setWeeklyTips(orgCtx *gin.Context, driverId string, enabled bool) (found bool, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	result := database.DatabaseConn.Postgres.WithContext(ctx).
+		Model(&postgress.DriverProfile{}).
+		Where("user_id = ?", driverId).
+		Update("weekly_tips_off", !enabled)
+
+	return result.RowsAffected > 0, result.Error
+}
+
+// getWeeklyTips says whether the driver still gets the weekly nudge, on unless they
+// turned it off.
+func getWeeklyTips(orgCtx *gin.Context, driverId string) (enabled bool, found bool, err error) {
+	ctx, cancel := context.WithTimeout(orgCtx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
+
+	var profiles []postgress.DriverProfile
+	err = database.DatabaseConn.Postgres.WithContext(ctx).
+		Select("user_id", "weekly_tips_off").
+		Where("user_id = ?", driverId).
+		Limit(1).
+		Find(&profiles).Error
+	if err != nil || len(profiles) == 0 {
+		return false, false, err
+	}
+
+	return !profiles[0].WeeklyTipsOff, true, nil
+}
+
 // getDriverRatings reads one page of the reviews a driver received, newest first, with
 // the ride's route or the shift's name to say what each was for.
 func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings []postgress.DriverRatingDetails, totalRows int64, err error) {
@@ -789,7 +833,7 @@ func getDriverRatings(orgCtx *gin.Context, driverId string, page int) (ratings [
 		Table("driver_ratings").
 		Joins("LEFT JOIN rides ON driver_ratings.source = ? AND rides.id = driver_ratings.trip_id", constants.Rating_Source_Ride).
 		Joins("LEFT JOIN shift_occurrences ON driver_ratings.source = ? AND shift_occurrences.id = driver_ratings.trip_id", constants.Rating_Source_Shift).
-		Where("driver_ratings.driver_id = ?", driverId)
+		Where("driver_ratings.driver_id = ? AND driver_ratings.hidden = ?", driverId, false)
 
 	if err = query.Session(&gorm.Session{}).Count(&totalRows).Error; err != nil {
 		return

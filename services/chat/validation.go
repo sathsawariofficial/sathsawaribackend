@@ -285,3 +285,11 @@ func ValidateSaveTemplate(request *SaveTemplateRequest) error {
 
 	return validatePollContent(&request.Question, request.VehicleId, request.DriverId, request.Options)
 }
+
+func ValidateStartInquiry(request *StartInquiryRequest) error {
+	return ValidateId(request.RideId, "ride id")
+}
+
+func ValidateBlockInquiry(request *BlockInquiryRequest) error {
+	return ValidateId(request.GroupId, "group id")
+}

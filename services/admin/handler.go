@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,7 +9,9 @@ import (
 	"rideshare/pkgs/database"
 	"rideshare/pkgs/logger"
 	"rideshare/pkgs/utils"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
@@ -66,217 +69,205 @@ func GetDriverDetailsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetDriverDetailsHandler", sessionId)
 
-	page, err := utils.GetPageNumber(ctx)
+	filter, err := ParseDriverFilter(ctx)
 	if err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
+		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
 
-	err = ValidatePage(page)
+	page, _ := utils.GetPageNumber(ctx)
+
+	drivers, totalRows, err := GetDrivers(ctx, sessionId, filter, page)
 	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list drivers"))
 		return
 	}
-
-	driverDetails, totalRows, err := GetDrivers(ctx, sessionId, page)
-	if err != nil {
-		logger.LogError(sessionId, "get driver details error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
-		return
-	}
-
-	if totalRows == 0 {
-		logger.LogError(sessionId, "no drivers found error")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusNoContent,
-			Message: fmt.Sprintf(constants.Not_Found, "Driver"),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
-		return
-	}
-
-	driverDetailsResp := driverDetailsResp(driverDetails, totalRows)
 
 	logger.LogInfo("Response returned from GetDriverDetailsHandler", sessionId)
-	logger.LogDebug2("Response returned from GetDriverDetailsHandler", sessionId, driverDetailsResp)
 
-	ctx.JSON(http.StatusOK, driverDetailsResp)
+	ctx.JSON(http.StatusOK, driverDetailsResp(drivers, listMeta(ctx, totalRows)))
+}
+
+// one driver with everything the console shows about them
+func GetDriverHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	driverId := ctx.Query(constants.Driver_Key)
+	if err := utils.ValidateId(driverId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "driver id"))
+		return
+	}
+
+	detail, err := GetDriver(ctx, sessionId, driverId)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Not_Found, "Driver"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, okResp(detail))
+}
+
+// changes a driver's name, number, or one of their vehicles' number and details
+func UpdateDriverHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	driverId := ctx.Query(constants.Driver_Key)
+	var request UpdateDriverRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateUpdateDriver(driverId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	changes, err := UpdateDriver(ctx, sessionId, driverId, request)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "driver"))
+		return
+	}
+
+	auditAdmin(ctx, "driver.update", "driver", driverId, strings.Join(changes, ", "))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Driver")))
 }
 
 func GetVehiclesHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetVehiclesHandler", sessionId)
 
-	page, err := utils.GetPageNumber(ctx)
+	filter, err := ParseVehicleFilter(ctx)
 	if err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: VehicleDetailsResponse{
-				Vehicles: []Vehicle{},
-			},
-		})
+		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
 
-	err = ValidatePage(page)
+	page, _ := utils.GetPageNumber(ctx)
+
+	vehicles, totalRows, err := GetVehicles(ctx, sessionId, filter, page)
 	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: VehicleDetailsResponse{
-				Vehicles: []Vehicle{},
-			},
-		})
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list vehicles"))
 		return
 	}
-
-	vehicles, totalRows, err := GetVehicles(ctx, sessionId, page)
-	if err != nil {
-		logger.LogError(sessionId, "get vechile details error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: VehicleDetailsResponse{
-				Vehicles: []Vehicle{},
-			},
-		})
-		return
-	}
-
-	if totalRows == 0 {
-		logger.LogError(sessionId, "no vehicles found error")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusNoContent,
-			Message: fmt.Sprintf(constants.Not_Found, "Vehicles"),
-			Data: VehicleDetailsResponse{
-				Vehicles: []Vehicle{},
-			},
-		})
-		return
-	}
-
-	vehicleDetailsResp := vechileDetailsResp(vehicles, totalRows)
 
 	logger.LogInfo("Response returned from GetVehiclesHandler", sessionId)
-	logger.LogDebug2("Response returned from GetVehiclesHandler", sessionId, vehicleDetailsResp)
 
-	ctx.JSON(http.StatusOK, vehicleDetailsResp)
+	ctx.JSON(http.StatusOK, vechileDetailsResp(vehicles, listMeta(ctx, totalRows)))
+}
+
+// blocks, restricts or restores a vehicle
+func UpdateVehicleStatusHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	vehicleId := ctx.Query(constants.Vehicle_Key)
+	var request UpdateVehicleStatusRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateVehicleStatus(vehicleId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := UpdateVehicleStatus(ctx, sessionId, vehicleId, request); err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "vehicle"))
+		return
+	}
+
+	auditAdmin(ctx, "vehicle.status", "vehicle", vehicleId, strings.TrimSpace(request.Status+" "+request.Note))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Vehicle")))
 }
 
 func GetRidesHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetRidesHandler", sessionId)
 
-	page, err := utils.GetPageNumber(ctx)
+	filter, err := ParseRideFilter(ctx)
 	if err != nil {
-		logger.LogError(sessionId, "binding error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: RideDetailsResponse{
-				Rides: []RideDetail{},
-			},
-		})
+		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
 
-	err = ValidatePage(page)
+	page, _ := utils.GetPageNumber(ctx)
+
+	rides, totalRows, err := GetRides(ctx, sessionId, filter, page)
 	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		err = fmt.Errorf(constants.Invalid_Data, "page")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: RideDetailsResponse{
-				Rides: []RideDetail{},
-			},
-		})
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list rides"))
 		return
 	}
-
-	rides, totalRows, err := GetRides(ctx, sessionId, page)
-	if err != nil {
-		logger.LogError(sessionId, "get ride details error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: RideDetailsResponse{
-				Rides: []RideDetail{},
-			},
-		})
-		return
-	}
-
-	if totalRows == 0 {
-		logger.LogError(sessionId, "no rides found error")
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusNoContent,
-			Message: fmt.Sprintf(constants.Not_Found, "Rides"),
-			Data: RideDetailsResponse{
-				Rides: []RideDetail{},
-			},
-		})
-		return
-	}
-
-	rideDetailsResp := rideDetailsResp(rides, totalRows)
 
 	logger.LogInfo("Response returned from GetRidesHandler", sessionId)
-	logger.LogDebug2("Response returned from GetRidesHandler", sessionId, rideDetailsResp)
 
-	ctx.JSON(http.StatusOK, rideDetailsResp)
+	ctx.JSON(http.StatusOK, rideDetailsResp(rides, listMeta(ctx, totalRows)))
+}
+
+// one ride with the seats booked on it
+func GetRideHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	rideId := ctx.Query(constants.Ride_Key)
+	if err := utils.ValidateId(rideId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "ride id"))
+		return
+	}
+
+	ride, bookings, err := GetRide(ctx, sessionId, rideId)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Not_Found, "Ride"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, okResp(RideDetailResponse{Ride: mapRide(ride), Bookings: bookings}))
+}
+
+// takes a ride off the platform and tells the riders why
+func CancelRideHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	rideId := ctx.Query(constants.Ride_Key)
+	var request CancelRideRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateCancelRide(rideId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	riders, err := CancelRide(ctx, sessionId, rideId, request)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "ride"))
+		return
+	}
+
+	auditAdmin(ctx, "ride.cancel", "ride", rideId, fmt.Sprintf("%d riders told: %s", riders, request.Reason))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Ride")))
 }
 
 func DeleteDriverHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in DeleteDriverHandler", sessionId)
 
-	err := DeleteDriver(ctx, sessionId)
-	if err != nil {
-		logger.LogError(sessionId, err)
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
+	// the same id every other driver route takes, user_id still works
+	driverId := ctx.Query(constants.Driver_Key)
+	if driverId == "" {
+		driverId = ctx.Query(constants.User_KEY)
+	}
+
+	if err := utils.ValidateId(driverId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "driver id"))
 		return
 	}
 
-	auditAdmin(ctx, "driver.delete", "driver", ctx.Query(constants.User_KEY), "")
+	if err := DeleteDriver(ctx, sessionId, driverId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	auditAdmin(ctx, "driver.delete", "driver", driverId, "")
 	logger.LogInfo("Response returned from DeleteDriverHandler", sessionId)
-	logger.LogDebug2("Response returned from DeleteDriverHandler", sessionId, driverDetailsResp)
 
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Success))
 }
@@ -310,6 +301,11 @@ func AdminBroadcastHandler(ctx *gin.Context) {
 	err = CreateAdminBroadcastRequest(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, "broadcast error: "+err.Error())
+		var coded adminError
+		if errors.As(err, &coded) {
+			fail(ctx, sessionId, err, "")
+			return
+		}
 		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
 			Code:    http.StatusBadRequest,
 			Message: err.Error(),
@@ -365,42 +361,70 @@ func AnnouncementHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Success))
 }
 
+// the get-in-touch messages, contact and complaint type, with whether they were dealt with
 func GetApprochRequestsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
 	logger.LogInfo("Request received in GetApprochRequestsHandler", sessionId)
 
-	approchType := ctx.Query(constants.Type_Key)
-	page := ctx.Query(constants.Page_Key)
-
-	err := ValidateApprochInfoReq(approchType, page)
+	filter, err := ParseApprochFilter(ctx)
 	if err != nil {
-		logger.LogError(sessionId, "validation error: "+err.Error())
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-		})
+		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
 
-	approches, totalRows, err := GetApprochRequest(ctx, sessionId, approchType, utils.ToInt(page))
+	page, _ := utils.GetPageNumber(ctx)
+
+	approches, totalRows, err := GetApprochRequest(ctx, sessionId, filter, page)
 	if err != nil {
-		logger.LogError(sessionId, err)
-		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
-			Data: DriverDetailsResponse{
-				Details: []DriverWithVehicle{},
-			},
-		})
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list messages"))
 		return
 	}
-
-	resp := createApprochInfoResp(approches, totalRows)
 
 	logger.LogInfo("Response returned from GetApprochRequestsHandler", sessionId)
-	logger.LogDebug2("Response returned from GetApprochRequestsHandler", sessionId, resp)
 
-	ctx.JSON(http.StatusOK, resp)
+	ctx.JSON(http.StatusOK, createApprochInfoResp(approches, listMeta(ctx, totalRows)))
+}
+
+func HandleApprochHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	approchId := ctx.Query(constants.Approch_Key)
+	var request HandleApprochRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := ValidateHandleApproch(approchId, &request); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := HandleApproch(ctx, sessionId, approchId, request); err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "message"))
+		return
+	}
+
+	auditAdmin(ctx, "approach.handle", "approach", approchId, fmt.Sprintf("handled=%t %s", request.Handled, request.Note))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Message")))
+}
+
+func ConvertApprochHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	approchId := ctx.Query(constants.Approch_Key)
+	if err := utils.ValidateId(approchId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "message id"))
+		return
+	}
+
+	complaintId, err := ConvertApproch(ctx, sessionId, approchId)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "message"))
+		return
+	}
+
+	auditAdmin(ctx, "approach.convert", "approach", approchId, "complaint "+complaintId)
+	ctx.JSON(http.StatusOK, okResp(gin.H{"complaintId": complaintId}))
 }
 
 // the whole platform counted in one call, the admin's first screen
@@ -462,7 +486,7 @@ func GetPassengersHandler(ctx *gin.Context) {
 		return
 	}
 
-	passengersResp := passengersResp(passengers, totalRows)
+	passengersResp := passengersResp(passengers, listMeta(ctx, totalRows))
 
 	logger.LogInfo("Response returned from GetPassengersHandler", sessionId)
 
@@ -495,11 +519,15 @@ func GetPassengerProfileHandler(ctx *gin.Context) {
 		return
 	}
 
-	profileResp := passengerProfileResp(passenger)
+	detail := AdminPassengerProfileResponse{Passenger: mapPassengerDetail(passenger)}
+	if err := getPassengerExtras(ctx, passenger, &detail); err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "read the passenger"))
+		return
+	}
 
 	logger.LogInfo("Response returned from GetPassengerProfileHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, profileResp)
+	ctx.JSON(http.StatusOK, okResp(detail))
 }
 
 // switches a passenger account on or off without destroying anything
@@ -652,7 +680,7 @@ func GetPickDropServicesHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from GetPickDropServicesHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, servicesResp(services, totalRows))
+	ctx.JSON(http.StatusOK, servicesResp(services, listMeta(ctx, totalRows)))
 }
 
 // one service, its roster counts and every active shift it has
@@ -729,7 +757,7 @@ func GetShiftsHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from GetShiftsHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, shiftsResp(shifts, totalRows))
+	ctx.JSON(http.StatusOK, shiftsResp(shifts, listMeta(ctx, totalRows)))
 }
 
 // every open shift request on the platform, addressed to a service or still open to
@@ -776,7 +804,7 @@ func GetShiftRequestsHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from GetShiftRequestsHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, shiftRequestsResp(requests, totalRows))
+	ctx.JSON(http.StatusOK, shiftRequestsResp(requests, listMeta(ctx, totalRows)))
 }
 
 // every advertisement on the platform, whatever the status of the service that
@@ -809,7 +837,7 @@ func GetAdvertisementsHandler(ctx *gin.Context) {
 
 	logger.LogInfo("Response returned from GetAdvertisementsHandler", sessionId)
 
-	ctx.JSON(http.StatusOK, advertisementsResp(ads, totalRows))
+	ctx.JSON(http.StatusOK, advertisementsResp(ads, listMeta(ctx, totalRows)))
 }
 
 ////////////////////////////// VERIFICATION //////////////////////////////
@@ -923,7 +951,7 @@ func GetAdminMeHandler(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, okResp(AdminMeResponse{AdminLogin: me}))
+	ctx.JSON(http.StatusOK, okResp(AdminMeResponse{Admin: me}))
 }
 
 func ChangeOwnPasswordHandler(ctx *gin.Context) {
@@ -965,7 +993,7 @@ func GetAdminsHandler(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, adminsResp(admins, totalRows))
+	ctx.JSON(http.StatusOK, adminsResp(admins, listMeta(ctx, totalRows)))
 }
 
 func CreateAdminHandler(ctx *gin.Context) {
@@ -983,12 +1011,12 @@ func CreateAdminHandler(ctx *gin.Context) {
 
 	adminId, err := CreateAdmin(ctx, sessionId, request)
 	if err != nil {
-		reject(ctx, sessionId, http.StatusBadRequest, err)
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Creation_Failed, "admin"))
 		return
 	}
 
 	auditAdmin(ctx, "admin.create", "admin", adminId, request.Username+" as "+request.Role)
-	ctx.JSON(http.StatusOK, okResp(AdminLogin{ID: adminId, Username: request.Username, Name: request.Name, Role: request.Role, Permissions: constants.AdminPermissions(request.Role)}))
+	ctx.JSON(http.StatusOK, okResp(AdminLogin{ID: adminId, Username: request.Username, Name: request.Name, Mobile: request.Mobile, Role: request.Role, Status: constants.Status_Active, Permissions: constants.AdminPermissions(request.Role)}))
 }
 
 func UpdateAdminHandler(ctx *gin.Context) {
@@ -1006,6 +1034,11 @@ func UpdateAdminHandler(ctx *gin.Context) {
 	}
 
 	if err := UpdateAdmin(ctx, sessionId, ctx.GetString(constants.User_KEY), targetId, request); err != nil {
+		var coded adminError
+		if errors.As(err, &coded) {
+			fail(ctx, sessionId, err, "")
+			return
+		}
 		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
@@ -1013,6 +1046,9 @@ func UpdateAdminHandler(ctx *gin.Context) {
 	detail := []string{}
 	if request.Name != nil {
 		detail = append(detail, "name="+*request.Name)
+	}
+	if request.Mobile != nil {
+		detail = append(detail, "mobile="+*request.Mobile)
 	}
 	if request.Role != nil {
 		detail = append(detail, "role="+*request.Role)
@@ -1037,7 +1073,12 @@ func ResetAdminPasswordHandler(ctx *gin.Context) {
 		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
-	if err := validateAdminPassword(request.NewPassword); err != nil {
+
+	// no password sent means one is made and handed back once, for the admin to be told
+	generated := request.NewPassword == ""
+	if generated {
+		request.NewPassword = generateTemporaryPassword()
+	} else if err := validateAdminPassword(request.NewPassword); err != nil {
 		reject(ctx, sessionId, http.StatusBadRequest, err)
 		return
 	}
@@ -1048,6 +1089,12 @@ func ResetAdminPasswordHandler(ctx *gin.Context) {
 	}
 
 	auditAdmin(ctx, "admin.password.reset", "admin", targetId, "")
+
+	if generated {
+		ctx.JSON(http.StatusOK, okResp(gin.H{"temporaryPassword": request.NewPassword}))
+		return
+	}
+
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Password")))
 }
 
@@ -1085,7 +1132,7 @@ func GetAuditLogHandler(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, auditResp(entries, totalRows))
+	ctx.JSON(http.StatusOK, auditResp(entries, listMeta(ctx, totalRows)))
 }
 
 func GetComplaintsHandler(ctx *gin.Context) {
@@ -1104,7 +1151,7 @@ func GetComplaintsHandler(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, complaintsResp(complaints, totalRows))
+	ctx.JSON(http.StatusOK, complaintsResp(complaints, listMeta(ctx, totalRows)))
 }
 
 func GetComplaintDetailHandler(ctx *gin.Context) {
@@ -1234,7 +1281,10 @@ func GetBroadcastHistoryHandler(ctx *gin.Context) {
 
 	page, _ := utils.GetPageNumber(ctx)
 	kind := ctx.Query(constants.Kind_Key)
-	if kind != "" && kind != "notification" && kind != "announcement" {
+	if kind == "notification" {
+		kind = "broadcast"
+	}
+	if kind != "" && kind != "broadcast" && kind != "announcement" {
 		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "kind"))
 		return
 	}
@@ -1245,7 +1295,7 @@ func GetBroadcastHistoryHandler(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, broadcastHistoryResp(items, totalRows))
+	ctx.JSON(http.StatusOK, broadcastHistoryResp(items, listMeta(ctx, totalRows)))
 }
 
 func UpdateAnnouncementHandler(ctx *gin.Context) {
@@ -1305,4 +1355,316 @@ func DeleteBroadcastHandler(ctx *gin.Context) {
 
 	auditAdmin(ctx, "broadcast.cancel", "broadcast", broadcastId, "")
 	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Deleted_Successfully, "Broadcast")))
+}
+
+////////////////////////////// SESSION AND ROLES //////////////////////////////
+
+// ends the session on the server, so the token stops working at once
+func LogoutAdminHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	adminId := ctx.GetString(constants.User_KEY)
+	auditAdmin(ctx, "admin.logout", "admin", adminId, "")
+	endAdminSession(sessionId, adminId)
+
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(constants.Success))
+}
+
+// every role with what it may do, and every permission there is
+func GetAdminRolesHandler(ctx *gin.Context) {
+	roles := []AdminRoleItem{}
+	for _, role := range constants.AdminRoleNames {
+		roles = append(roles, AdminRoleItem{Role: role, Permissions: constants.AdminPermissions(role)})
+	}
+
+	ctx.JSON(http.StatusOK, okResp(gin.H{"roles": roles, "permissions": constants.AdminPermissions(constants.Admin_Role_Super)}))
+}
+
+////////////////////////////// ONE SHIFT, FINANCE, REPORTS, REVIEWS, USERS //////////////////////////////
+
+// one shift with its route, passengers, announcements, trips and attendance
+func GetShiftHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	shiftId := ctx.Query(constants.Shift_Key)
+	if err := utils.ValidateId(shiftId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "shift id"))
+		return
+	}
+
+	detail, err := GetShiftDetail(ctx, sessionId, shiftId)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Not_Found, "Shift"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, okResp(detail))
+}
+
+// the fee payments passengers made to services, read only
+func GetFeesHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	filter, err := ParseFinanceFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	payments, totals, totalRows, err := GetFeePayments(ctx, sessionId, filter, page)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list the fees"))
+		return
+	}
+
+	if payments == nil {
+		payments = []AdminFeePayment{}
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminFeesResponse{PageMeta: listMeta(ctx, totalRows), Payments: payments, Totals: totals}))
+}
+
+// what service owners paid their drivers, read only
+func GetDriverPaymentsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	filter, err := ParseFinanceFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	payments, totals, totalRows, err := GetDriverPayments(ctx, sessionId, filter, page)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list the payments"))
+		return
+	}
+
+	if payments == nil {
+		payments = []AdminDriverPayment{}
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminDriverPaymentsResponse{PageMeta: listMeta(ctx, totalRows), Payments: payments, Totals: totals}))
+}
+
+// csvSafe keeps a spreadsheet from running a name that starts like a formula
+func csvSafe(cell string) string {
+	if cell == "" {
+		return cell
+	}
+
+	switch cell[0] {
+	case '=', '@', '\t', '\r':
+		return "'" + cell
+	case '+', '-':
+		if _, err := strconv.ParseFloat(cell, 64); err != nil && !strings.HasPrefix(cell, "+92") {
+			return "'" + cell
+		}
+	}
+
+	return cell
+}
+
+// the platform over a range of days, as json or a csv to download
+func GetReportsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	filter, err := ParseReportFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	report, err := GetReport(ctx, sessionId, filter)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "build the report"))
+		return
+	}
+
+	if !filter.CSV {
+		ctx.JSON(http.StatusOK, okResp(report))
+		return
+	}
+
+	auditAdmin(ctx, "report.export", "report", "", fmt.Sprintf("%s to %s by %s", filter.From, filter.To, filter.GroupBy))
+
+	rows := reportCSV(report)
+	for _, row := range rows {
+		for i, cell := range row {
+			row[i] = csvSafe(cell)
+		}
+	}
+
+	ctx.Header("Content-Type", "text/csv; charset=utf-8")
+	ctx.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="sathsawari-report-%s-to-%s.csv"`, filter.From, filter.To))
+	ctx.Status(http.StatusOK)
+
+	writer := csv.NewWriter(ctx.Writer)
+	_ = writer.WriteAll(rows)
+}
+
+func GetReviewsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	filter, err := ParseReviewFilter(ctx)
+	if err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	reviews, totalRows, err := GetReviews(ctx, sessionId, filter, page)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list the reviews"))
+		return
+	}
+
+	if reviews == nil {
+		reviews = []AdminReviewItem{}
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminReviewsResponse{PageMeta: listMeta(ctx, totalRows), Reviews: reviews}))
+}
+
+// takes a review off a driver's profile, or puts it back
+func HideReviewHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	reviewId := ctx.Query("review_id")
+	var request HideReviewRequest
+	if !bindJSON(ctx, sessionId, &request) {
+		return
+	}
+
+	if err := utils.ValidateId(reviewId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "review id"))
+		return
+	}
+
+	if err := HideReview(ctx, sessionId, reviewId, request.Hidden); err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Update_Failed, "review"))
+		return
+	}
+
+	auditAdmin(ctx, "review.hide", "review", reviewId, fmt.Sprintf("hidden=%t", request.Hidden))
+	ctx.JSON(http.StatusOK, utils.GeneralSuccessResp(fmt.Sprintf(constants.Updated_Successfully, "Review")))
+}
+
+// what passengers asked for that no driver has offered yet
+func GetRideRequestsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	active := ctx.Query("active")
+	if !oneOf(active, "true", "false") {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "active"))
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	requests, totalRows, err := GetRideRequests(ctx, sessionId, searchOf(ctx), active, page)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list the requests"))
+		return
+	}
+
+	if requests == nil {
+		requests = []AdminRideRequestItem{}
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminRideRequestsResponse{PageMeta: listMeta(ctx, totalRows), Requests: requests}))
+}
+
+// every seat booked on any ride
+func GetBookingsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	rideId := ctx.Query(constants.Ride_Key)
+	if err := optionalId("ride id", rideId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, err)
+		return
+	}
+
+	page, _ := utils.GetPageNumber(ctx)
+
+	bookings, totalRows, err := GetBookings(ctx, sessionId, searchOf(ctx), rideId, page)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Unable_To_Do_Job, "list the bookings"))
+		return
+	}
+
+	if bookings == nil {
+		bookings = []AdminBookingItem{}
+	}
+
+	ctx.JSON(http.StatusOK, okResp(AdminBookingsResponse{PageMeta: listMeta(ctx, totalRows), Bookings: bookings}))
+}
+
+// one person with everything they are, whichever roles they hold
+func GetUserViewHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	userId := ctx.Query("user_id")
+	if err := utils.ValidateId(userId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "user id"))
+		return
+	}
+
+	view, err := GetUserView(ctx, sessionId, userId)
+	if err != nil {
+		fail(ctx, sessionId, err, fmt.Sprintf(constants.Not_Found, "User"))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, okResp(gin.H{"user": view}))
+}
+
+////////////////////////////// VERIFICATION DOCUMENTS //////////////////////////////
+
+// a link to one document that opens for five minutes, and the audit trail says who asked
+func GetVerificationDocumentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+
+	documentId := ctx.Query("id")
+	if err := utils.ValidateId(documentId); err != nil {
+		reject(ctx, sessionId, http.StatusBadRequest, fmt.Errorf(constants.Invalid_Data, "document id"))
+		return
+	}
+
+	document, requestId, err := database.FindVerificationDocument(ctx, documentId)
+	if err != nil {
+		fail(ctx, sessionId, notFoundError("Document"), "")
+		return
+	}
+
+	link, expires := utils.SignDocumentLink(document.ID, 5*time.Minute)
+
+	auditAdmin(ctx, "verification.document", "verification", requestId, document.Label)
+	ctx.JSON(http.StatusOK, okResp(gin.H{"id": document.ID, "label": document.Label, "url": link, "expiresAt": expires.UTC()}))
+}
+
+// opens a document for whoever holds a link that is signed and has not run out
+func ServeDocumentHandler(ctx *gin.Context) {
+	documentId := ctx.Query("doc")
+
+	if !utils.DocumentLinkValid(documentId, ctx.Query("exp"), ctx.Query("sig")) {
+		ctx.JSON(http.StatusForbidden, utils.APIResponse{Code: http.StatusForbidden, Message: "This link has expired"})
+		return
+	}
+
+	document, _, err := database.FindVerificationDocument(ctx, documentId)
+	target := utils.PrivateFilePath(document.File)
+	if err != nil || target == "" {
+		ctx.JSON(http.StatusNotFound, utils.APIResponse{Code: http.StatusNotFound, Message: fmt.Sprintf(constants.Not_Found, "Document")})
+		return
+	}
+
+	ctx.Header("Cache-Control", "private, no-store")
+	ctx.Header("X-Content-Type-Options", "nosniff")
+	ctx.File(target)
 }

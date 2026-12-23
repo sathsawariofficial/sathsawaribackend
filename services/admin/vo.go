@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
+	"rideshare/pkgs/database"
 	"rideshare/pkgs/database/postgress"
 	"rideshare/pkgs/utils"
 )
@@ -25,132 +26,119 @@ func loginAdminResp(adminSessionId string, admin postgress.UserAccount) utils.AP
 	}
 }
 
-func driverDetailsResp(drivers []AdminDriverRow, totalRows int64) utils.APIResponse {
+// whether an account may work right now: the account and the driver role both have to be on
+func effectiveStatus(accountStatus, roleStatus string) string {
+	if accountStatus == constants.Status_Active && roleStatus == constants.Status_Active {
+		return constants.Status_Active
+	}
+
+	return constants.Status_InActive
+}
+
+func mapDriverVehicle(vehicle postgress.Vehicle) Vehicle {
+	return Vehicle{
+		ID:            vehicle.ID,
+		DriverId:      vehicle.DriverId,
+		VehicleNumber: vehicle.VehicleNumber,
+		VehicleInfo:   vehicle.VehicleInfo,
+		Seats:         vehicle.NumberOfSeats,
+		Status:        vehicle.Status,
+		Picture:       utils.MediaURL(vehicle.Picture),
+		CreatedAt:     vehicle.CreatedAt,
+	}
+}
+
+func driverDetailsResp(drivers []AdminDriverRow, meta PageMeta) utils.APIResponse {
 	driverDetails := []DriverWithVehicle{}
 
 	for _, driver := range drivers {
-
 		vehicles := []Vehicle{}
 		for _, vehicle := range driver.Vehicles {
-			vehicles = append(vehicles, Vehicle{
-				ID:            vehicle.ID,
-				DriverId:      vehicle.DriverId,
-				VehicleNumber: vehicle.VehicleNumber,
-				VehicleInfo:   vehicle.VehicleInfo,
-				Status:        vehicle.Status,
-				Picture:       utils.MediaURL(vehicle.Picture),
-			})
+			vehicles = append(vehicles, mapDriverVehicle(vehicle))
 		}
 
 		driverDetails = append(driverDetails, DriverWithVehicle{
 			ID:            driver.ID,
+			UserId:        driver.ID,
 			DriverName:    driver.Name,
 			DriverMobile:  driver.Mobile,
 			Rating:        driver.Rating,
 			NumberOfVotes: driver.NumberOfVotes,
 			Verified:      driver.Verified,
-			Status:        driver.Status,
+			Status:        effectiveStatus(driver.Status, driver.RoleStatus),
+			CreatedAt:     driver.CreatedAt,
 			Vehicles:      vehicles,
 		})
 	}
 
-	driverDetailsResp := utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.Success,
-		Data: DriverDetailsResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Details:    driverDetails,
-		},
-	}
-
-	return driverDetailsResp
+	return okResp(DriverDetailsResponse{PageMeta: meta, Drivers: driverDetails})
 }
 
-func vechileDetailsResp(vehicles []postgress.Vehicle, totalRows int64) utils.APIResponse {
-	vehicleDetails := []Vehicle{}
+func vechileDetailsResp(vehicles []adminVehicleRow, meta PageMeta) utils.APIResponse {
+	items := []AdminVehicleItem{}
 
-	for _, vehicle := range vehicles {
-		vehicleDetails = append(vehicleDetails, Vehicle{
-			ID:            vehicle.ID,
-			DriverId:      vehicle.DriverId,
-			VehicleNumber: vehicle.VehicleNumber,
-			VehicleInfo:   vehicle.VehicleInfo,
-			Status:        vehicle.Status,
+	for _, row := range vehicles {
+		items = append(items, AdminVehicleItem{
+			ID:            row.ID,
+			DriverId:      row.DriverId,
+			OwnerName:     row.OwnerName,
+			OwnerMobile:   row.OwnerMobile,
+			DriverName:    row.OwnerName,
+			VehicleNumber: row.VehicleNumber,
+			VehicleInfo:   row.VehicleInfo,
+			Seats:         row.NumberOfSeats,
+			HasAc:         row.HasAC,
+			HasHeating:    row.HasHeating,
+			Picture:       utils.MediaURL(row.Picture),
+			Status:        row.Status,
+			CreatedAt:     row.CreatedAt,
+			UpdatedAt:     row.UpdatedAt,
 		})
 	}
 
-	vehicleDetailsResp := utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.Success,
-		Data: VehicleDetailsResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Vehicles:   vehicleDetails,
-		},
-	}
-
-	return vehicleDetailsResp
+	return okResp(VehicleDetailsResponse{PageMeta: meta, Vehicles: items})
 }
 
-func rideDetailsResp(rides []postgress.RideDetails, totalRows int64) utils.APIResponse {
-	rideDetails := []RideDetail{}
+func mapRide(row adminRideRow) RideDetail {
+	return RideDetail{
+		ID:                   row.ID,
+		DriverId:             row.DriverID,
+		DriverName:           row.DriverName,
+		DriverMobile:         row.DriverMobile,
+		Rating:               row.Rating,
+		DriverVerified:       row.DriverVerified,
+		VehicleId:            row.VehicleID,
+		VehicleNumber:        row.VehicleNumber,
+		VehicleInfo:          row.VehicleInfo,
+		StartDatetime:        row.StartDatetime,
+		EstimatedEndDatetime: row.EstimatedEndDatetime,
+		NumberOfSeats:        row.NumberOfSeats,
+		SeatsTaken:           row.SeatsTaken,
+		StartLocation:        row.StartLocation,
+		EndLocation:          row.EndLocation,
+		Fare:                 row.Fare,
+		RouteDetails:         row.RouteDetails,
+		IsActive:             row.Status == rideStatusActive,
+		Status:               row.Status,
+		CreatedAt:            row.CreatedAt,
+	}
+}
 
+func rideDetailsResp(rides []adminRideRow, meta PageMeta) utils.APIResponse {
+	items := []RideDetail{}
 	for _, ride := range rides {
-		rideDetails = append(rideDetails, RideDetail{
-			ID:                   ride.ID,
-			DriverID:             ride.DriverID,
-			DriverName:           ride.DriverName,
-			DriverMobile:         ride.DriverMobile,
-			Rating:               ride.Rating,
-			VehicleNumber:        ride.VehicleNumber,
-			VehicleInfo:          ride.VehicleInfo,
-			StartDatetime:        ride.StartDatetime,
-			EstimatedEndDatetime: ride.EstimatedEndDatetime,
-			NumberOfSeats:        ride.NumberOfSeats,
-			SeatsTaken:           ride.SeatsTaken,
-			StartLocation:        ride.StartLocation,
-			EndLocation:          ride.EndLocation,
-			Fare:                 ride.Fare,
-			RouteDetails:         ride.RouteDetails,
-			IsActive:             ride.IsActive,
-		})
+		items = append(items, mapRide(ride))
 	}
 
-	rideDetailsResp := utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.Success,
-		Data: RideDetailsResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Rides:      rideDetails,
-		},
-	}
-
-	return rideDetailsResp
+	return okResp(RideDetailsResponse{PageMeta: meta, Rides: items})
 }
 
-func createApprochInfoResp(approches []postgress.ApprochInfo, totalRows int64) utils.APIResponse {
-	var approcheDetails []ApprochInfo
-
-	for _, approch := range approches {
-		approcheDetails = append(approcheDetails, ApprochInfo{
-			Name:      approch.Name,
-			Number:    approch.Number,
-			Email:     approch.Email,
-			Message:   approch.Message,
-			Type:      approch.Type,
-			CreatedAt: approch.CreatedAt,
-		})
+func createApprochInfoResp(approches []ApprochInfo, meta PageMeta) utils.APIResponse {
+	if approches == nil {
+		approches = []ApprochInfo{}
 	}
 
-	approchInfoResp := utils.APIResponse{
-		Code:    http.StatusOK,
-		Message: constants.Success,
-		Data: ApprochInfoResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Approches:  approcheDetails,
-		},
-	}
-
-	return approchInfoResp
+	return okResp(ApprochInfoResponse{PageMeta: meta, Approaches: approches})
 }
 
 func platformOverviewResp(o postgress.PlatformOverview) utils.APIResponse {
@@ -184,7 +172,7 @@ func mapPassengerDetail(passenger postgress.UserAccount) AdminPassengerDetail {
 	}
 }
 
-func passengersResp(passengers []postgress.UserAccount, totalRows int64) utils.APIResponse {
+func passengersResp(passengers []postgress.UserAccount, meta PageMeta) utils.APIResponse {
 	details := []AdminPassengerDetail{}
 	for _, passenger := range passengers {
 		details = append(details, mapPassengerDetail(passenger))
@@ -194,7 +182,7 @@ func passengersResp(passengers []postgress.UserAccount, totalRows int64) utils.A
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: AdminPassengerListResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
+			PageMeta:   meta,
 			Passengers: details,
 		},
 	}
@@ -229,7 +217,7 @@ func mapServiceSummary(row postgress.PickDropServiceDetails) AdminServiceSummary
 	}
 }
 
-func servicesResp(services []postgress.PickDropServiceDetails, totalRows int64) utils.APIResponse {
+func servicesResp(services []postgress.PickDropServiceDetails, meta PageMeta) utils.APIResponse {
 	details := []AdminServiceSummary{}
 	for _, row := range services {
 		details = append(details, mapServiceSummary(row))
@@ -239,8 +227,8 @@ func servicesResp(services []postgress.PickDropServiceDetails, totalRows int64) 
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: AdminServicesResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Services:   details,
+			PageMeta: meta,
+			Services: details,
 		},
 	}
 }
@@ -300,7 +288,7 @@ func serviceDetailResp(service postgress.PickDropServiceDetails, counts pickDrop
 	}
 }
 
-func shiftsResp(shifts []postgress.ShiftDetails, totalRows int64) utils.APIResponse {
+func shiftsResp(shifts []postgress.ShiftDetails, meta PageMeta) utils.APIResponse {
 	details := []AdminShiftSummary{}
 	for _, row := range shifts {
 		details = append(details, mapShiftSummary(row))
@@ -310,13 +298,13 @@ func shiftsResp(shifts []postgress.ShiftDetails, totalRows int64) utils.APIRespo
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: AdminShiftsResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Shifts:     details,
+			PageMeta: meta,
+			Shifts:   details,
 		},
 	}
 }
 
-func shiftRequestsResp(requests []postgress.ShiftRequestDetails, totalRows int64) utils.APIResponse {
+func shiftRequestsResp(requests []postgress.ShiftRequestDetails, meta PageMeta) utils.APIResponse {
 	details := []AdminShiftRequestItem{}
 	for _, row := range requests {
 		days := make([]int, 0, len(row.DaysOfWeek))
@@ -343,13 +331,13 @@ func shiftRequestsResp(requests []postgress.ShiftRequestDetails, totalRows int64
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: AdminShiftRequestsResponse{
-			TotalPages: utils.CalculatePagesize(totalRows),
-			Requests:   details,
+			PageMeta: meta,
+			Requests: details,
 		},
 	}
 }
 
-func advertisementsResp(ads []postgress.AdvertisementDetails, totalRows int64) utils.APIResponse {
+func advertisementsResp(ads []postgress.AdvertisementDetails, meta PageMeta) utils.APIResponse {
 	details := []AdminAdvertisementItem{}
 	for _, row := range ads {
 		days := make([]int, 0, len(row.DaysOfWeek))
@@ -379,13 +367,13 @@ func advertisementsResp(ads []postgress.AdvertisementDetails, totalRows int64) u
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: AdminAdvertisementsResponse{
-			TotalPages:     utils.CalculatePagesize(totalRows),
+			PageMeta:       meta,
 			Advertisements: details,
 		},
 	}
 }
 
-func verificationsResp(rows []postgress.VerificationDetails, totalRows int64) utils.APIResponse {
+func verificationsResp(rows []postgress.VerificationDetails, meta PageMeta) utils.APIResponse {
 	items := []AdminVerificationItem{}
 	for _, row := range rows {
 		items = append(items, AdminVerificationItem{
@@ -403,7 +391,7 @@ func verificationsResp(rows []postgress.VerificationDetails, totalRows int64) ut
 			Rating:        row.Rating,
 			NumberOfVotes: row.NumberOfVotes,
 			Verified:      row.Verified,
-			Documents:     json.RawMessage(row.Documents),
+			Documents:     documentItems(row.Documents),
 			CreatedAt:     row.CreatedAt,
 		})
 	}
@@ -412,7 +400,7 @@ func verificationsResp(rows []postgress.VerificationDetails, totalRows int64) ut
 		Code:    http.StatusOK,
 		Message: constants.Success,
 		Data: VerificationsResponse{
-			TotalPages:    utils.CalculatePagesize(totalRows),
+			PageMeta:      meta,
 			Verifications: items,
 		},
 	}
@@ -424,15 +412,15 @@ func okResp(data any) utils.APIResponse {
 	return utils.APIResponse{Code: http.StatusOK, Message: constants.Success, Data: data}
 }
 
-func adminsResp(admins []AdminAccountItem, totalRows int64) utils.APIResponse {
+func adminsResp(admins []AdminAccountItem, meta PageMeta) utils.APIResponse {
 	if admins == nil {
 		admins = []AdminAccountItem{}
 	}
 
-	return okResp(AdminAccountsResponse{TotalPages: utils.CalculatePagesize(totalRows), Admins: admins})
+	return okResp(AdminAccountsResponse{PageMeta: meta, Admins: admins})
 }
 
-func auditResp(rows []postgress.AuditLogDetails, totalRows int64) utils.APIResponse {
+func auditResp(rows []postgress.AuditLogDetails, meta PageMeta) utils.APIResponse {
 	entries := []AuditEntryItem{}
 	for _, row := range rows {
 		entries = append(entries, AuditEntryItem{
@@ -442,7 +430,7 @@ func auditResp(rows []postgress.AuditLogDetails, totalRows int64) utils.APIRespo
 		})
 	}
 
-	return okResp(AuditResponse{TotalPages: utils.CalculatePagesize(totalRows), Entries: entries})
+	return okResp(AuditResponse{PageMeta: meta, Entries: entries})
 }
 
 func mapComplaint(row postgress.ComplaintDetails) AdminComplaintItem {
@@ -454,45 +442,63 @@ func mapComplaint(row postgress.ComplaintDetails) AdminComplaintItem {
 	}
 }
 
-func complaintsResp(rows []postgress.ComplaintDetails, totalRows int64) utils.APIResponse {
+func complaintsResp(rows []postgress.ComplaintDetails, meta PageMeta) utils.APIResponse {
 	complaints := []AdminComplaintItem{}
 	for _, row := range rows {
 		complaints = append(complaints, mapComplaint(row))
 	}
 
-	return okResp(AdminComplaintsResponse{TotalPages: utils.CalculatePagesize(totalRows), Complaints: complaints})
+	return okResp(AdminComplaintsResponse{PageMeta: meta, Complaints: complaints})
 }
 
 func complaintDetailResp(complaint postgress.ComplaintDetails, messages []postgress.ComplaintMessageDetails) utils.APIResponse {
 	thread := []ComplaintThreadEntry{}
 	for _, message := range messages {
 		thread = append(thread, ComplaintThreadEntry{
-			ID: message.ID, Kind: message.Kind, AuthorId: message.AuthorID,
+			ID: message.ID, Kind: message.Kind, Internal: message.Kind == constants.Complaint_Msg_Note, AuthorId: message.AuthorID,
 			AuthorName: message.AuthorName, Body: message.Body, CreatedAt: message.CreatedAt,
 		})
 	}
 
-	return okResp(AdminComplaintDetailResponse{Complaint: mapComplaint(complaint), Thread: thread})
+	return okResp(AdminComplaintDetailResponse{Complaint: mapComplaint(complaint), Messages: thread})
 }
 
 func settingsResp(values map[string]any) utils.APIResponse {
 	definitions := []SettingDefinition{}
 	for _, def := range constants.Settings {
-		definitions = append(definitions, SettingDefinition{Key: def.Key, Kind: def.Kind, Default: def.Default, Min: def.Min, Max: def.Max})
+		definition := SettingDefinition{Key: def.Key, Kind: def.Kind, Label: def.Label, Description: def.Description, Default: def.Default, Min: def.Min, Max: def.Max}
+		if def.Kind == "text" {
+			definition.MaxLength = int(def.Max)
+		}
+		definitions = append(definitions, definition)
 	}
 
 	return okResp(SettingsResponse{Settings: values, Definitions: definitions})
 }
 
-func broadcastHistoryResp(rows []postgress.BroadcastHistoryItem, totalRows int64) utils.APIResponse {
+func broadcastHistoryResp(rows []postgress.BroadcastHistoryItem, meta PageMeta) utils.APIResponse {
 	messages := []BroadcastHistoryItem{}
 	for _, row := range rows {
 		messages = append(messages, BroadcastHistoryItem{
 			ID: row.ID, Kind: row.Kind, Audience: row.Audience, Type: row.Type, Title: row.Title,
-			Message: row.Message, Link: row.Link, Sent: row.Processed, ScheduledAt: row.ScheduledAt,
+			Message: row.Message, Link: row.Link, Sent: row.Processed, ScheduleAt: row.ScheduledAt,
 			SentBy: row.CreatedBy, SentByName: row.SenderName, CreatedAt: row.CreatedAt,
 		})
 	}
 
-	return okResp(BroadcastHistoryResponse{TotalPages: utils.CalculatePagesize(totalRows), Messages: messages})
+	return okResp(BroadcastHistoryResponse{PageMeta: meta, Messages: messages})
+}
+
+// documentItems is what a request carries without where it is kept
+func documentItems(stored string) []AdminDocumentItem {
+	items := []AdminDocumentItem{}
+
+	var documents []database.VerificationDocument
+	if json.Unmarshal([]byte(stored), &documents) == nil {
+		for _, document := range documents {
+			items = append(items, AdminDocumentItem{ID: document.ID, Label: document.Label, UploadedAt: document.UploadedAt})
+		}
+	}
+
+	return items
 }

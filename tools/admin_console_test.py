@@ -103,7 +103,7 @@ def main():
     check("login carries role and permissions",
           d(r, "admin", "role") == "super_admin" and "admins.manage" in (d(r, "admin", "permissions") or []), r)
     st, r = call("GET", "/admin/me", root, label="Console · me")
-    check("me returns role", st == 200 and d(r, "role") == "super_admin" and d(r, "username") == ADMIN_USER, r)
+    check("me returns role", st == 200 and d(r, "admin", "role") == "super_admin" and d(r, "admin", "username") == ADMIN_USER, r)
 
     pw = "Admin@" + SUF + "xY"
     people = {}
@@ -114,7 +114,7 @@ def main():
         people[role] = d(r, "id")
 
     st, r = call("POST", "/admin/admin", root, {"username": f"qa_support_{SUF}".upper(), "name": "Dup", "password": pw, "role": "support"})
-    check("username unique, case insensitive", st == 400, r)
+    check("username unique, case insensitive", st == 409, r)
     st, r = call("POST", "/admin/admin", root, {"username": f"qa_weak_{SUF}", "name": "Weak", "password": "weakpass", "role": "support"}, label="Console · weak password refused")
     check("weak password refused", st == 400, r)
     st, r = call("POST", "/admin/admin", root, {"username": f"qa_role_{SUF}", "name": "Bad Role", "password": pw, "role": "owner"}, label="Console · unknown role refused")
@@ -141,9 +141,9 @@ def main():
         check(f"{role} {method} {path.split('?')[0]} -> {want}", st == want, (st, r))
 
     print("== account guards")
-    st, r = call("PATCH", f"/admin/admin?admin_id={d(call('GET', '/admin/me', root)[1], 'id')}", root, {"role": "support"}, label="Console · cannot change own role")
+    st, r = call("PATCH", f"/admin/admin?admin_id={d(call('GET', '/admin/me', root)[1], 'admin', 'id')}", root, {"role": "support"}, label="Console · cannot change own role")
     check("cannot change own role", st == 400, r)
-    me = d(call("GET", "/admin/me", root)[1], "id")
+    me = d(call("GET", "/admin/me", root)[1], "admin", "id")
     st, r = call("DELETE", f"/admin/admin?admin_id={me}", root, label="Console · cannot delete self")
     check("cannot delete self", st == 400, r)
 
@@ -228,7 +228,7 @@ def main():
     st, r = call("POST", f"/admin/complaint/reply?complaint_id={cid}", tokens["support"], {"body": "We have spoken to the driver"}, label="Console · reply to the user")
     check("reply to the user", st == 200, r)
     st, r = call("GET", f"/admin/complaint?complaint_id={cid}", tokens["support"], label="Console · complaint detail")
-    thread = d(r, "thread") or []
+    thread = d(r, "messages") or []
     check("admin sees note and reply, status moved on",
           [t["kind"] for t in thread] == ["note", "reply"] and d(r, "complaint", "status") == "in_progress"
           and d(r, "complaint", "assignedToName") == "QA support", r)
@@ -311,11 +311,11 @@ def main():
     push = next((m for m in msgs if m["title"] == f"Push {SUF}"), None)
     now = next((m for m in msgs if m["title"] == f"Now {SUF}"), None)
     check("history lists both kinds with sender",
-          later and push and now and push["kind"] == "notification" and now["kind"] == "announcement"
+          later and push and now and push["kind"] == "broadcast" and now["kind"] == "announcement"
           and now["sent"] is True and later["sent"] is False and push["sent"] is False
-          and now["sentByName"] == "QA support" and push["scheduledAt"], msgs[:3])
-    st, r = call("GET", "/admin/broadcasts?kind=notification", tokens["support"])
-    check("history filters by kind", st == 200 and all(m["kind"] == "notification" for m in d(r, "messages")), r)
+          and now["sentByName"] == "QA support" and push["scheduleAt"], msgs[:3])
+    st, r = call("GET", "/admin/broadcasts?kind=broadcast", tokens["support"])
+    check("history filters by kind", st == 200 and all(m["kind"] == "broadcast" for m in d(r, "messages")), r)
 
     time.sleep(1)
     st, r = call("PATCH", f"/admin/announcement?announcement_id={later['id']}", tokens["support"],

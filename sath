@@ -330,6 +330,13 @@ ADMIN CONSOLE (roles, audit, complaints, settings):
   declared in constants.Settings (kind, limits, default) and validated against it; the
   apps only ever read /app/config, never pricing. tools/admin_console_test.py records
   labelled calls ("Console · ...") the Postman folder 15 is built from.
+- The admin portal API (folder 20, tools/admin_portal_test.py, labels "Admin · ...")
+  has these rules: every list takes page, limit (default 20, max 100) and search and
+  answers totalPages, totalCount, page, limit through PageMeta/listMeta; errors go
+  through fail()/reject() with a real status (401 session, 403 permission, 404, 409,
+  422); a new admin permission goes in adminRolePermissions in constants/consts.go.
+  KYC documents are private (utils.SavePrivateImage, never /media) and are only opened
+  through the signed link from GET /admin/verification/document.
 
 PICTURES (profile and vehicle):
 - Never accept an upload any other way than utils.SaveImage: it judges the bytes (JPEG,
@@ -496,7 +503,7 @@ cmd_identity() {
   redis_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['database']['redis']['port'])")"
   ws_port="$(python3 -c "import json;print(json.load(open('$CONFIG'))['socket_port'])")"
 
-  for suite in identity integrity clash alerts trips verification share admin_console profile term_shift chat; do
+  for suite in identity integrity clash alerts trips verification share admin_console admin_portal profile term_shift chat; do
     say "$suite"
     ( cd "$ROOT" && SATH_BASE="$BASE" OPEN_TOKEN_FILE="$WORK/open_token.txt" \
         SERVER_LOG="$WORK/server.log" \

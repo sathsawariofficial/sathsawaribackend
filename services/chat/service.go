@@ -252,7 +252,8 @@ func GetGroup(ctx *gin.Context, sessionId, userId, groupId string) (resp GroupDe
 				if utils.IsStringEmpty(access.RideID) {
 					resp.Members, err = listMembers(db, access, access.Standing == constants.Chat_Standing_Owner)
 				} else {
-					resp.Members, err = listRideMembers(db, access, access.Standing == constants.Chat_Standing_Owner)
+					// somebody who has not booked is not shown to the driver by number
+					resp.Members, err = listRideMembers(db, access, access.Standing == constants.Chat_Standing_Owner && utils.IsStringEmpty(access.PassengerID))
 				}
 			}
 			if err == nil && utils.IsStringEmpty(access.RideID) {
@@ -316,6 +317,32 @@ func ListRideChats(ctx *gin.Context, sessionId, userId string) (chats []GroupSum
 			chats = append(chats, summary)
 		}
 	}
+
+	// the chats a passenger started before booking, as the driver they went to and as the
+	// passenger who started them
+	var inquiryIds []string
+	if err == nil {
+		err = db.Raw(`
+			SELECT g.id FROM chat_groups g
+			JOIN rides r ON r.id = g.ride_id AND r.is_active = true
+			WHERE g.passenger_id <> '' AND g.status = ? AND (g.created_by = ? OR g.passenger_id = ?)
+			ORDER BY g.created_at, g.id
+			LIMIT ?`, constants.Chat_Group_Status_Active, userId, userId, constants.Chat_Ride_Chats_Max).Pluck("id", &inquiryIds).Error
+	}
+	for index := 0; err == nil && index < len(inquiryIds); index++ {
+		var access groupAccess
+		if access, err = rideAccess(db, userId, inquiryIds[index]); err != nil {
+			if errors.As(err, new(constants.Refusal)) {
+				err = nil
+			}
+			continue
+		}
+
+		summary := summaryOf(access)
+		if err = describeActivity(db, userId, &summary); err == nil {
+			chats = append(chats, summary)
+		}
+	}
 	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the ride chats"))
 		return
@@ -335,6 +362,48 @@ func chatActivity(summary GroupSummary) time.Time {
 	}
 
 	return time.Time{}
+}
+
+// StartInquiry opens the one to one chat of a passenger who has not booked with the
+// driver of a ride, and gives it as GetRideChat gives a ride chat. Asking again gives
+// the same chat.
+func StartInquiry(ctx *gin.Context, sessionId, userId string, request StartInquiryRequest) (resp GroupDetailResponse, err error) {
+	db, cancel := withDB(ctx)
+	defer cancel()
+
+	groupId, err := startInquiry(db, userId, request.RideId)
+	if err != nil {
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "start the chat"))
+		return
+	}
+
+	return GetGroup(ctx, sessionId, userId, groupId)
+}
+
+// BlockInquiry is the driver of a ride refusing any more messages in one inquiry chat.
+// The chat stays readable, the passenger cannot write in it nor open another for the
+// same ride. It changes nothing about booking.
+func BlockInquiry(ctx *gin.Context, sessionId, userId string, request BlockInquiryRequest) (err error) {
+	db, cancel := withDB(ctx)
+	defer cancel()
+
+	access, err := accessTo(db, userId, request.GroupId)
+	if err == nil && utils.IsStringEmpty(access.PassengerID) {
+		err = utils.Refuse(constants.Chat_Group_Not_Found)
+	}
+	if err == nil && access.Standing != constants.Chat_Standing_Owner {
+		err = utils.Refuse(constants.Chat_Inquiry_Driver_Only)
+	}
+	if err == nil {
+		err = db.Exec(`UPDATE chat_groups SET blocked_at = COALESCE(blocked_at, now()), updated_at = now() WHERE id = ?`, request.GroupId).Error
+	}
+	if err != nil {
+		return utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "block the passenger"))
+	}
+
+	publishGroupChanged(sessionId, request.GroupId)
+
+	return nil
 }
 
 // GetRideChat is the chat of one ride, opened if it was not yet, with who is in it.
@@ -748,6 +817,12 @@ func SendMessage(ctx *gin.Context, sessionId, userId string, request SendMessage
 		return
 	}
 
+	if access.Blocked {
+		err = utils.ClientError(sessionId, inquiryRefusal(constants.Chat_Code_Blocked, constants.Chat_Inquiry_Blocked),
+			fmt.Sprintf(constants.Failed_To_Do_Job, "send the message"))
+		return
+	}
+
 	sent := func() (message postgress.ChatMessage, found bool) {
 		if utils.IsStringEmpty(request.ClientMessageId) {
 			return
@@ -787,7 +862,7 @@ func SendMessage(ctx *gin.Context, sessionId, userId string, request SendMessage
 	}
 
 	name := userName(db, userId)
-	utils.DeliverChatMessage(sessionId, postgress.ChatGroup{ID: access.GroupID, Name: access.GroupName},
+	utils.DeliverChatMessage(sessionId, postgress.ChatGroup{ID: access.GroupID, Name: access.GroupName, RideID: access.RideID, PassengerID: access.PassengerID},
 		message, name, name+": "+message.Body, map[string]bool{userId: true})
 
 	return utils.ChatMessageViewOf(message, name), nil

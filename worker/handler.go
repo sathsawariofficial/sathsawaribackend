@@ -73,6 +73,35 @@ func ShiftScheduler() {
 	}
 }
 
+// RideNoticeScheduler runs the driver ride notices on the ride closer's cadence: the
+// warning that a recurring ride is ending and the weekly nudge to post rides.
+func RideNoticeScheduler() {
+	sessionId := constants.WROKER_SESSION
+	logger.LogInfo("Starting RideNoticeScheduler", sessionId)
+
+	defer func() {
+		if r := recover(); r != nil {
+			logger.LogError(sessionId, fmt.Errorf("panic recovered in scheduler: %v", r))
+		}
+	}()
+
+	ticker := time.NewTicker(
+		time.Duration(configuration.ConfigurationData.General.Tickers.RideCloseScheduler) * time.Second,
+	)
+	defer ticker.Stop()
+
+	ginCtx := utils.GetWorkerGinContext()
+
+	runRideNotices(ginCtx, sessionId)
+
+	for {
+		select {
+		case <-ticker.C:
+			runRideNotices(ginCtx, sessionId)
+		}
+	}
+}
+
 func CloseActiveRideRequestsScheduler() {
 	sessionId := constants.WROKER_SESSION
 	logger.LogInfo("Starting CloseActiveRideRequestsScheduler", sessionId)

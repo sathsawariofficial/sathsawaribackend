@@ -43,6 +43,9 @@ type General struct {
 	// MediaPath is the folder uploaded pictures are kept in, ./media when empty. It has
 	// to be a volume that outlives the process.
 	MediaPath string `json:"media_path"`
+	// PrivatePath is the folder documents nobody but the console may see are kept in,
+	// ./private when empty. It is never served, and has to outlive the process too.
+	PrivatePath string `json:"private_path"`
 	// MediaURL is the public address pictures are linked under, such as an ngrok
 	// address while testing, with the production site used when empty.
 	MediaURL string  `json:"media_url"`

@@ -153,26 +153,59 @@ func main() {
 			rideOpen.GET("", ride.GetRideHandler)
 		}
 
+		// a document the console asked for is opened with the signed link it was given,
+		// which is all the proof of who is looking this needs
+		v1.GET("/document", admin.ServeDocumentHandler)
+
 		protected := v1.Group("")
 		{
 			adminProtected := protected.Group("/admin")
 			adminProtected.Use(middleware.RequireRole(constants.Role_Admin))
+			adminProtected.Use(admin.ListParams())
 			{
 				perm := middleware.RequirePermission
 
-				// who the signed in admin is and what they may do, and their own password
+				// who the signed in admin is and what they may do, their own password,
+				// and signing out for good
 				adminProtected.GET("/me", admin.GetAdminMeHandler)
 				adminProtected.POST("/password", admin.ChangeOwnPasswordHandler)
+				adminProtected.POST("/logout", admin.LogoutAdminHandler)
+				adminProtected.GET("/roles", admin.GetAdminRolesHandler)
 
 				// each route below names the permission it needs, and the admin's role
 				// either has it or does not
+
+				// rides: every one on the platform, one in full, and taking one off
 				adminProtected.GET("/rides", perm(constants.Perm_Rides_View), admin.GetRidesHandler)
-				adminProtected.GET("/vehicles", perm(constants.Perm_Rides_View), admin.GetVehiclesHandler)
+				adminProtected.GET("/ride", perm(constants.Perm_Rides_View), admin.GetRideHandler)
+				adminProtected.PATCH("/ride/cancel", perm(constants.Perm_Users_Manage), admin.CancelRideHandler)
+				adminProtected.GET("/ride/requests", perm(constants.Perm_Rides_View), admin.GetRideRequestsHandler)
+				adminProtected.GET("/bookings", perm(constants.Perm_Rides_View), admin.GetBookingsHandler)
+
+				// vehicles
+				adminProtected.GET("/vehicles", perm(constants.Perm_Vehicles_View), admin.GetVehiclesHandler)
+				adminProtected.PATCH("/vehicle/status", perm(constants.Perm_Users_Manage), admin.UpdateVehicleStatusHandler)
+
+				// drivers
 				adminProtected.GET("/drivers", perm(constants.Perm_Users_View), admin.GetDriverDetailsHandler)
+				adminProtected.GET("/driver", perm(constants.Perm_Users_View), admin.GetDriverHandler)
+				adminProtected.PATCH("/driver", perm(constants.Perm_Users_Manage), admin.UpdateDriverHandler)
 				adminProtected.DELETE("/driver", perm(constants.Perm_Users_Manage), admin.DeleteDriverHandler)
+				adminProtected.GET("/user", perm(constants.Perm_Users_View), admin.GetUserViewHandler)
+
+				// what passengers said about drivers, and taking a review down
+				adminProtected.GET("/reviews", perm(constants.Perm_Users_View), admin.GetReviewsHandler)
+				adminProtected.PATCH("/review", perm(constants.Perm_Users_Manage), admin.HideReviewHandler)
+
 				adminProtected.POST("/broadcast", perm(constants.Perm_Broadcast_Send), admin.AdminBroadcastHandler)
-				adminProtected.GET("/approch", perm(constants.Perm_Complaints_View), admin.GetApprochRequestsHandler)
 				adminProtected.POST("/announcement", perm(constants.Perm_Broadcast_Send), admin.AnnouncementHandler)
+
+				// the get-in-touch messages, spelled both ways while the old spelling lives on
+				for _, path := range []string{"/approach", "/approch"} {
+					adminProtected.GET(path, perm(constants.Perm_Complaints_View), admin.GetApprochRequestsHandler)
+					adminProtected.PATCH(path, perm(constants.Perm_Complaints_Manage), admin.HandleApprochHandler)
+					adminProtected.POST(path+"/convert", perm(constants.Perm_Complaints_Manage), admin.ConvertApprochHandler)
+				}
 
 				// what was sent before, and taking a message back or changing it
 				adminProtected.GET("/broadcasts", perm(constants.Perm_Broadcast_View), admin.GetBroadcastHistoryHandler)
@@ -180,8 +213,13 @@ func main() {
 				adminProtected.DELETE("/announcement", perm(constants.Perm_Broadcast_Send), admin.DeleteAnnouncementHandler)
 				adminProtected.DELETE("/broadcast", perm(constants.Perm_Broadcast_Send), admin.DeleteBroadcastHandler)
 
-				// the whole platform at a glance
+				// the whole platform at a glance, and over a stretch of days
 				adminProtected.GET("/overview", perm(constants.Perm_Overview_View), admin.GetOverviewHandler)
+				adminProtected.GET("/reports", perm(constants.Perm_Reports_View), admin.GetReportsHandler)
+
+				// money, read only: what passengers paid services and services paid drivers
+				adminProtected.GET("/fees", perm(constants.Perm_Finance_View), admin.GetFeesHandler)
+				adminProtected.GET("/driver/payments", perm(constants.Perm_Finance_View), admin.GetDriverPaymentsHandler)
 
 				// moderation: switch an account off rather than destroying it
 				adminProtected.PATCH("/driver/status", perm(constants.Perm_Users_Manage), admin.UpdateDriverStatusHandler)
@@ -190,6 +228,7 @@ func main() {
 				// revoking one
 				adminProtected.GET("/verifications", perm(constants.Perm_Verifications), admin.GetVerificationsHandler)
 				adminProtected.PATCH("/verification", perm(constants.Perm_Verifications), admin.DecideVerificationHandler)
+				adminProtected.GET("/verification/document", perm(constants.Perm_Verifications), admin.GetVerificationDocumentHandler)
 
 				// passenger accounts
 				adminProtected.GET("/passengers", perm(constants.Perm_Users_View), admin.GetPassengersHandler)
@@ -199,11 +238,12 @@ func main() {
 
 				// Pick & Drop is still run by each service's own owner, the admin
 				// console only ever looks
-				adminProtected.GET("/pickdrop/services", perm(constants.Perm_Users_View), admin.GetPickDropServicesHandler)
-				adminProtected.GET("/pickdrop/service", perm(constants.Perm_Users_View), admin.GetPickDropServiceDetailHandler)
-				adminProtected.GET("/pickdrop/advertisements", perm(constants.Perm_Users_View), admin.GetAdvertisementsHandler)
-				adminProtected.GET("/shifts", perm(constants.Perm_Rides_View), admin.GetShiftsHandler)
-				adminProtected.GET("/shift/requests", perm(constants.Perm_Rides_View), admin.GetShiftRequestsHandler)
+				adminProtected.GET("/pickdrop/services", perm(constants.Perm_Pickdrop_View), admin.GetPickDropServicesHandler)
+				adminProtected.GET("/pickdrop/service", perm(constants.Perm_Pickdrop_View), admin.GetPickDropServiceDetailHandler)
+				adminProtected.GET("/pickdrop/advertisements", perm(constants.Perm_Pickdrop_View), admin.GetAdvertisementsHandler)
+				adminProtected.GET("/shifts", perm(constants.Perm_Shifts_View), admin.GetShiftsHandler)
+				adminProtected.GET("/shift", perm(constants.Perm_Shifts_View), admin.GetShiftHandler)
+				adminProtected.GET("/shift/requests", perm(constants.Perm_Shifts_View), admin.GetShiftRequestsHandler)
 
 				// admin accounts and the roles they hold
 				adminProtected.GET("/admins", perm(constants.Perm_Admins_Manage), admin.GetAdminsHandler)
@@ -245,6 +285,7 @@ func main() {
 				driverProtected.GET("/dashboard", driver.GetDashboardHandler)
 				// the verified badge: ask for it, see where the request stands, take it back
 				driverProtected.POST("/verification", driver.ApplyForVerificationHandler)
+				driverProtected.POST("/verification/document", driver.UploadVerificationDocumentHandler)
 				driverProtected.GET("/verification", driver.GetVerificationHandler)
 				driverProtected.DELETE("/verification", driver.WithdrawVerificationHandler)
 				driverProtected.DELETE("/delete", driver.DeleteDriverProfileHandler)
@@ -262,6 +303,10 @@ func main() {
 				// the places a driver follows to hear about ride requests
 				driverProtected.GET("/notification/settings", driver.GetNotificationSettingsHandler)
 				driverProtected.PUT("/notification/settings", driver.SaveNotificationSettingsHandler)
+
+				// the weekly "post a ride" nudge, on until the driver turns it off
+				driverProtected.GET("/notification/weekly-tips", driver.GetWeeklyTipsHandler)
+				driverProtected.PUT("/notification/weekly-tips", driver.SaveWeeklyTipsHandler)
 
 				/*
 					// NOTE: this feature is not needed atm
@@ -359,6 +404,10 @@ func main() {
 				// reads and the socket are the ones below. It ends with the ride.
 				chatProtected.GET("/rides", chat.ListRideChatsHandler)
 				chatProtected.GET("/ride", chat.GetRideChatHandler)
+				// a passenger who has not booked asks the driver about the ride: a chat of
+				// the two of them, text only, which the driver can block
+				chatProtected.POST("/ride/inquiry", chat.StartInquiryHandler)
+				chatProtected.POST("/ride/inquiry/block", chat.BlockInquiryHandler)
 
 				chatProtected.POST("/group", chat.CreateGroupHandler)
 				chatProtected.PATCH("/group", chat.UpdateGroupHandler)

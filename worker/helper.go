@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func closeActiveRides() {
@@ -142,6 +143,137 @@ func getAllActiveRideRequest() (requests []postgress.RideRequest, err error) {
 	return
 }
 
+// runRideNotices is one tick of the ride notices. Both are claimed in the database
+// before they are sent, so each goes out once however often this runs, and neither is
+// sent before Ride_Notice_From_Hour of the business day.
+func runRideNotices(ginCtx *gin.Context, sessionId string) {
+	logger.LogInfo("Request received in runRideNotices", sessionId)
+
+	defer func() {
+		if r := recover(); r != nil {
+			logger.LogError(sessionId, fmt.Errorf("panic recovered: %v", r))
+		}
+	}()
+
+	if database.BusinessNow().Hour() < constants.Ride_Notice_From_Hour {
+		return
+	}
+
+	warnEndingRecurringRides(ginCtx, sessionId)
+	sendWeeklyTips(ginCtx, sessionId)
+
+	logger.LogInfo("Response returned from runRideNotices", sessionId)
+}
+
+// warnEndingRecurringRides tells a driver whose recurring ride series has its last ride
+// tomorrow, and again when it is today, as long as they have posted no ride after it.
+// A series is a ride and the repeats written under it, and its last ride is the latest
+// of them. The notice is claimed by series, kind and last ride, so extending the series
+// warns again for the new end.
+func warnEndingRecurringRides(ginCtx *gin.Context, sessionId string) {
+	today := database.BusinessToday()
+	tomorrow := database.AddDays(today, 1)
+
+	type endingSeries struct {
+		ID            string
+		DriverID      string
+		StartLocation string
+		EndLocation   string
+		StartDatetime string
+		SeriesID      string
+	}
+
+	var ending []endingSeries
+
+	// candidates are the rides starting today or tomorrow that end a series of more than
+	// one ride, which keeps the scan to two days of rides
+	if err := database.DatabaseConn.Postgres.Raw(`
+		SELECT c.id, c.driver_id, c.start_location, c.end_location, c.start_datetime,
+			COALESCE(NULLIF(c.parent_ride_id, ''), c.id) AS series_id
+		FROM rides c
+		JOIN users u ON u.id = c.driver_id AND u.status = ?
+		JOIN user_roles ur ON ur.user_id = c.driver_id AND ur.role = ? AND ur.status = ?
+		WHERE c.start_datetime >= ? AND c.start_datetime < ?
+		  AND (c.parent_ride_id <> '' OR EXISTS (SELECT 1 FROM rides k WHERE k.parent_ride_id = c.id))
+		  AND NOT EXISTS (
+		  	SELECT 1 FROM rides l
+		  	WHERE l.parent_ride_id = COALESCE(NULLIF(c.parent_ride_id, ''), c.id)
+		  	  AND l.start_datetime > c.start_datetime)
+		  AND NOT EXISTS (
+		  	SELECT 1 FROM rides n
+		  	WHERE n.driver_id = c.driver_id AND n.is_active AND n.start_datetime > c.start_datetime)`,
+		constants.Status_Active, constants.Role_Driver, constants.Status_Active,
+		today+" 00:00:00", database.AddDays(tomorrow, 1)+" 00:00:00").Scan(&ending).Error; err != nil {
+		logger.LogError(sessionId, "failed to find the ending recurring rides error: "+err.Error())
+		return
+	}
+
+	for _, series := range ending {
+		kind, message := constants.Series_Notice_Day_Before, constants.NOTIFICATION_MESSAGE_SERIES_ENDING_TOMORROW
+		if strings.HasPrefix(series.StartDatetime, today) {
+			kind, message = constants.Series_Notice_Same_Day, constants.NOTIFICATION_MESSAGE_SERIES_ENDING_TODAY
+		}
+
+		claim := database.DatabaseConn.Postgres.Clauses(clause.OnConflict{DoNothing: true}).Create(&postgress.RecurringRideNotice{
+			ID:        database.GenerateUUID(),
+			SeriesID:  series.SeriesID,
+			Kind:      kind,
+			LastStart: series.StartDatetime,
+		})
+		if claim.Error != nil {
+			logger.LogError(sessionId, "failed to claim the recurring ride notice error: "+claim.Error.Error())
+			continue
+		}
+		if claim.RowsAffected == 0 {
+			continue
+		}
+
+		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_RIDE_SERIES_ENDING, series.DriverID, constants.Role_Driver,
+			constants.NOTIFICATION_TITLE_SERIES_ENDING,
+			fmt.Sprintf(message, series.StartLocation, series.EndLocation),
+			map[string]string{constants.NOTIFICATION_KEY_RIDE_ID: series.ID})
+	}
+}
+
+// sendWeeklyTips nudges every driver who has posted no ride for a week, and has none
+// coming up, to post one. It skips drivers who turned it off, and drivers who cannot
+// be reached, so a week is never spent on a nudge nobody got. The driver is claimed on
+// their profile in the same statement that finds them.
+func sendWeeklyTips(ginCtx *gin.Context, sessionId string) {
+	var drivers []string
+
+	if err := database.DatabaseConn.Postgres.Raw(`
+		UPDATE driver_profiles
+		SET weekly_tip_at = NOW()
+		WHERE user_id IN (
+			SELECT p.user_id FROM driver_profiles p
+			JOIN users u ON u.id = p.user_id AND u.status = ?
+			JOIN user_roles ur ON ur.user_id = p.user_id AND ur.role = ? AND ur.status = ?
+			JOIN user_fcms f ON f.user_id = p.user_id AND f.fcm <> ''
+			WHERE NOT p.weekly_tips_off
+			  AND p.created_at < NOW() - make_interval(days => ?)
+			  AND (p.weekly_tip_at IS NULL OR p.weekly_tip_at < NOW() - make_interval(days => ?))
+			  AND NOT EXISTS (
+			  	SELECT 1 FROM rides r
+			  	WHERE r.driver_id = p.user_id
+			  	  AND (r.is_active OR r.created_at > NOW() - make_interval(days => ?)))
+			LIMIT ?)
+		RETURNING user_id`,
+		constants.Status_Active, constants.Role_Driver, constants.Status_Active,
+		constants.Weekly_Tip_Days, constants.Weekly_Tip_Days, constants.Weekly_Tip_Days,
+		constants.Weekly_Tip_Batch_Size).Scan(&drivers).Error; err != nil {
+		logger.LogError(sessionId, "failed to find the drivers for the weekly tip error: "+err.Error())
+		return
+	}
+
+	for _, driverId := range drivers {
+		utils.SendUserNotification(ginCtx, sessionId, constants.NOTIFICATION_TYPE_DRIVER_WEEKLY_TIP, driverId, constants.Role_Driver,
+			constants.NOTIFICATION_TITLE_WEEKLY_TIP,
+			constants.NOTIFICATION_MESSAGE_WEEKLY_TIP,
+			nil)
+	}
+}
+
 func getAllRecurringRides() (rides []postgress.Ride, err error) {
 	err = database.DatabaseConn.Postgres.
 		Table("rides r").
@@ -205,7 +337,7 @@ func processBroadcastBatch(ginCtx *gin.Context, sessionId string, batchSize int)
 
 	err := database.DatabaseConn.Postgres.
 		WithContext(ctx).
-		Where("user_type = ? AND processed = false AND (scheduled_at IS NULL OR scheduled_at <= ?)", constants.Role_Driver, time.Now()).
+		Where("processed = false AND (scheduled_at IS NULL OR scheduled_at <= ?)", time.Now()).
 		Order("created_at asc").
 		Limit(batchSize).
 		Find(&requests).Error
@@ -231,69 +363,81 @@ func processBroadcastBatch(ginCtx *gin.Context, sessionId string, batchSize int)
 }
 
 func processBroadcastRequest(ctx *gin.Context, sessionId string, req postgress.BroadcastNotificationRequests) {
+	recipients, err := broadcastRecipients(ctx, req)
+	if err != nil {
+		logger.LogError(sessionId, "failed to find who a broadcast is for: "+err.Error())
+		return
+	}
 
-	switch req.UserType {
+	for _, recipient := range recipients {
+		data := map[string]string{
+			"userId":                  recipient.ID,
+			"title":                   req.Title,
+			constants.SMS_KEY_MESSAGE: req.Message,
+		}
+		if recipient.Role == constants.Role_Driver {
+			data["driverId"] = recipient.ID
+		}
 
-	case constants.Role_Driver:
-		sendDriverBroadcast(ctx, sessionId, req)
-
-	default:
-		logger.LogInfo("unimplemented user type in broadcast: "+fmt.Sprint(req.UserType), sessionId)
+		utils.SendUserNotification(ctx, sessionId, req.NotificationType, recipient.ID, recipient.Role, req.Title, req.Message, data)
 	}
 }
 
-func sendDriverBroadcast(ginCtx *gin.Context, sessionId string, req postgress.BroadcastNotificationRequests) {
-	const driverBatchSize = 50
-	offset := 0
+type broadcastRecipient struct {
+	ID   string
+	Role string
+}
 
-	for {
+// broadcastRecipients are the working accounts a broadcast is for. A person who both
+// drives and rides is told once, as a driver. Sub accounts are left out, their pushes
+// reach their parent, who is already on the list.
+func broadcastRecipients(ctx *gin.Context, req postgress.BroadcastNotificationRequests) (recipients []broadcastRecipient, err error) {
+	dbCtx, cancel := context.WithTimeout(ctx, time.Duration(configuration.ConfigurationData.Timeout)*time.Second)
+	defer cancel()
 
-		var drivers []postgress.UserAccount
+	db := database.DatabaseConn.Postgres.WithContext(dbCtx)
 
-		ctx, cancel := context.WithTimeout(
-			ginCtx,
-			time.Duration(configuration.ConfigurationData.Timeout)*time.Second,
-		)
+	const working = `JOIN user_roles ON user_roles.user_id = users.id AND user_roles.status = 'active'
+		WHERE users.status = 'active' AND users.parent_id IS NULL`
 
-		// a broadcast to drivers goes to the accounts that hold an active driver
-		// role, not to every working account: somebody who only rides is not a driver
-		err := database.UserAccountQuery(database.DatabaseConn.Postgres.WithContext(ctx), constants.Role_Driver).
-			Where(`users.status = ?`, constants.Status_Active).
-			Where(`user_roles.status = ?`, constants.Status_Active).
-			Order(`users.id`).
-			Limit(driverBatchSize).
-			Offset(offset).
-			Scan(&drivers).Error
+	switch {
+	case req.UserType == constants.Role_Driver || req.UserType == constants.Role_Passenger:
+		err = db.Raw(`SELECT users.id AS id, user_roles.role AS role FROM users `+working+` AND user_roles.role = ? ORDER BY users.id`, req.UserType).Scan(&recipients).Error
 
-		cancel()
+	case req.UserType == constants.Broadcast_Audience_All:
+		err = db.Raw(`SELECT DISTINCT ON (users.id) users.id AS id, user_roles.role AS role FROM users ` + working + `
+			AND user_roles.role IN ('driver', 'passenger') ORDER BY users.id, user_roles.role`).Scan(&recipients).Error
 
-		if err != nil {
-			logger.LogError(sessionId, "failed to fetch drivers: "+err.Error())
+	case strings.HasPrefix(req.UserType, constants.Broadcast_Audience_Service_Prefix):
+		serviceId := strings.TrimPrefix(req.UserType, constants.Broadcast_Audience_Service_Prefix)
+		err = db.Raw(`
+			SELECT DISTINCT ON (members.id) members.id AS id, members.role AS role FROM (
+				SELECT owner_driver_id AS id, 'driver' AS role, 1 AS rank FROM pick_drop_services WHERE id = @service
+				UNION ALL
+				SELECT driver_id, 'driver', 1 FROM pick_drop_drivers WHERE service_id = @service AND status = 'approved'
+				UNION ALL
+				SELECT passenger_id, 'passenger', 2 FROM pick_drop_passengers WHERE service_id = @service AND status = 'approved'
+			) members
+			JOIN users ON users.id = members.id AND users.status = 'active'
+			JOIN user_roles ON user_roles.user_id = users.id AND user_roles.role = members.role AND user_roles.status = 'active'
+			ORDER BY members.id, members.rank`, map[string]any{"service": serviceId}).Scan(&recipients).Error
+
+	case req.UserType == constants.Broadcast_Audience_Users:
+		var named struct {
+			UserIds []string `json:"userIds"`
+		}
+		if err = json.Unmarshal([]byte(req.Data), &named); err != nil {
 			return
 		}
 
-		if len(drivers) == 0 {
-			break
-		}
+		err = db.Raw(`SELECT DISTINCT ON (users.id) users.id AS id, user_roles.role AS role FROM users `+working+`
+			AND user_roles.role IN ('driver', 'passenger') AND users.id IN ? ORDER BY users.id, user_roles.role`, named.UserIds).Scan(&recipients).Error
 
-		for _, driver := range drivers {
-			utils.SendNotification(
-				ginCtx,
-				sessionId,
-				req.NotificationType,
-				driver.ID,
-				req.Title,
-				req.Message,
-				map[string]string{
-					"driverId":                driver.ID,
-					"title":                   req.Title,
-					constants.SMS_KEY_MESSAGE: req.Message,
-				},
-			)
-		}
-
-		offset += driverBatchSize
+	default:
+		logger.LogInfo("unknown audience in broadcast: "+req.UserType, constants.WROKER_SESSION)
 	}
+
+	return
 }
 
 // runShiftSchedule is one tick of the shift scheduler. Every step is a set based

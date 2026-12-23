@@ -135,6 +135,15 @@ type NotificationSettingsRequest struct {
 	Places  []string `json:"places"`
 }
 
+// WeeklyTipsRequest turns the weekly nudge to post rides on or off.
+type WeeklyTipsRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+type WeeklyTipsResponse struct {
+	Enabled bool `json:"enabled"`
+}
+
 type NotificationSettingsResponse struct {
 	Enabled bool     `json:"enabled"`
 	Places  []string `json:"places"`
@@ -399,6 +408,14 @@ type VerificationRequestItem struct {
 	ReviewNote string     `json:"reviewNote,omitempty"`
 	ReviewedAt *time.Time `json:"reviewedAt,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	// what was sent with it, never where it is kept
+	Documents []VerificationDocumentItem `json:"documents"`
+}
+
+type VerificationDocumentItem struct {
+	ID         string    `json:"id"`
+	Label      string    `json:"label"`
+	UploadedAt time.Time `json:"uploadedAt"`
 }
 
 // VerificationStatusResponse is where a driver stands: verified or not, whether they

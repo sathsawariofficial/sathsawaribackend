@@ -72,8 +72,25 @@ type DriverProfile struct {
 	// that every list of drivers can show it with the join it already has.
 	Verified   bool       `json:"verified" gorm:"not null;default:false"`
 	VerifiedAt *time.Time `json:"verified_at"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	// WeeklyTipsOff is the driver opting out of the weekly nudge to post rides, the
+	// nudge is on for everyone until they turn it off. WeeklyTipAt is when it was
+	// last sent, it is what keeps the nudge to one a week.
+	WeeklyTipsOff bool       `json:"weekly_tips_off" gorm:"not null;default:false"`
+	WeeklyTipAt   *time.Time `json:"weekly_tip_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+// RecurringRideNotice is the record that a driver was told their recurring ride ends,
+// one row per series, kind and last ride date. The unique index is the claim that keeps
+// each notice to once however often the worker runs, and extending the series moves its
+// last date so it is warned again for the new end.
+type RecurringRideNotice struct {
+	ID        string    `json:"id" gorm:"primary_key"`
+	SeriesID  string    `json:"series_id" gorm:"not null;uniqueIndex:idx_recurring_ride_notice"`
+	Kind      string    `json:"kind" gorm:"not null;uniqueIndex:idx_recurring_ride_notice"`
+	LastStart string    `json:"last_start" gorm:"not null;uniqueIndex:idx_recurring_ride_notice"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // PassengerProfile is what is only true of somebody while they are riding. It holds
@@ -492,6 +509,11 @@ type DriverRating struct {
 	Rating      int       `json:"rating" gorm:"not null"`
 	Comment     string    `json:"comment"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Hidden is the console taking a review off the driver's profile, the rating
+	// behind it still counts. HiddenBy and HiddenAt say who and when.
+	Hidden   bool       `json:"hidden" gorm:"not null;default:false"`
+	HiddenBy string     `json:"hidden_by"`
+	HiddenAt *time.Time `json:"hidden_at"`
 }
 
 // DriverRatingDetails is one review as the driver reads it, without who wrote it.
@@ -524,6 +546,13 @@ type ApprochInfo struct {
 	Type      string    `json:"type"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Handled is the console saying somebody dealt with it, by whom and when, with a
+	// note. ComplaintID is the complaint it was turned into, empty while it was not.
+	Handled     bool       `json:"handled" gorm:"not null;default:false;index"`
+	HandledBy   string     `json:"handled_by"`
+	HandledAt   *time.Time `json:"handled_at"`
+	HandledNote string     `json:"handled_note"`
+	ComplaintID string     `json:"complaint_id"`
 }
 
 type NotificationRequest struct {
@@ -1471,24 +1500,31 @@ type ChatGroup struct {
 	// set on the chat of one carpool ride, which has no service and no member rows:
 	// its driver and whoever holds a seat on the ride are in it. It lasts as long as the
 	// ride does, then moves to the del_chat_* tables.
-	RideID    string    `json:"ride_id" gorm:"not null;default:''"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	RideID string `json:"ride_id" gorm:"not null;default:''"`
+	// set with RideID on the one to one chat of a passenger who has not booked with the
+	// ride's driver (created_by): one per passenger per ride. Empty on a ride's own chat.
+	PassengerID string `json:"passenger_id" gorm:"not null;default:''"`
+	// when the driver stopped taking this passenger's messages
+	BlockedAt *time.Time `json:"blocked_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // DELChatGroup, DELChatMessage and DELChatRead are what a ride's chat becomes when the
 // ride ends or is cancelled: the same rows, kept out of the live tables. Nothing reads
 // them back, they are there for support and disputes.
 type DELChatGroup struct {
-	ID          string    `json:"id" gorm:"primary_key"`
-	ServiceID   string    `json:"service_id"`
-	RideID      string    `json:"ride_id" gorm:"index"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Status      string    `json:"status"`
-	CreatedBy   string    `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string     `json:"id" gorm:"primary_key"`
+	ServiceID   string     `json:"service_id"`
+	RideID      string     `json:"ride_id" gorm:"index"`
+	PassengerID string     `json:"passenger_id" gorm:"not null;default:''"`
+	BlockedAt   *time.Time `json:"blocked_at"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Status      string     `json:"status"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 	// ended when the ride ran its course, cancelled when it was deleted
 	ArchiveReason string    `json:"archive_reason"`
 	ArchivedAt    time.Time `json:"archived_at"`

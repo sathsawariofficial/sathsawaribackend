@@ -10,6 +10,9 @@ func StartWorkers() {
 	// it writes shift trips ahead, retires finished ones and sends trip reminders
 	go ShiftScheduler()
 
+	// tells drivers their recurring rides are ending and nudges idle drivers weekly
+	go RideNoticeScheduler()
+
 	// send notifications
 	go ProcessNotifications()
 

@@ -275,7 +275,7 @@ st, r = call("GET", "/ride/filtered?start_location=Saddar%20Verification&end_loc
 found = [x for x in (d(r, "rides") or []) if x.get("id") == RIDE]
 check("F7 search results carry it", st == 200 and found and found[0].get("driverVerified") is True, (st, r))
 st, r = call("GET", "/admin/drivers", ADMIN)
-row = [x for x in (d(r, "details") or []) if x["id"] == ADA_ID]
+row = [x for x in (d(r, "drivers") or []) if x["id"] == ADA_ID]
 check("F8 the console's driver list shows it", row and row[0].get("verified") is True, row)
 check("F9 the approval was announced", "verification_decision" in notice_types(ADA_ID))
 check("F10 the badge column agrees with the request",
@@ -361,9 +361,9 @@ check("J1 status=all lists every outcome",
 check("J2 a bad page falls back to the first, like every list", call("GET", "/admin/verifications?page=0", ADMIN)[0] == 200)
 check("J3 kind=identity filter works", call("GET", "/admin/verifications?kind=identity&status=all", ADMIN)[0] == 200)
 total = int(sql("SELECT count(*) FROM verification_requests"))
-st, r = call("GET", "/admin/verifications?status=all", ADMIN)
+st, r = call("GET", "/admin/verifications?status=all&limit=5", ADMIN)
 check("J4 totalPages follows the real count (not the page limit)",
-      d(r, "totalPages") == -(-total // 10), (total, d(r, "totalPages")))
+      d(r, "totalPages") == -(-total // 5) and d(r, "totalCount") == total, (total, d(r, "totalPages"), d(r, "totalCount")))
 
 # =============================================================================
 section("K · nothing is left disagreeing")

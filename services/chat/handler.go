@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"rideshare/pkgs/constants"
@@ -26,9 +27,15 @@ func begin(ctx *gin.Context, name string) (sessionId, userId string) {
 
 func refuse(ctx *gin.Context, sessionId string, err error) {
 	logger.LogError(sessionId, err)
+
+	// a few refusals carry a reason the app switches on
+	var refusal constants.Refusal
+	errors.As(err, &refusal)
+
 	ctx.JSON(http.StatusBadRequest, utils.APIResponse{
-		Code:    http.StatusBadRequest,
-		Message: err.Error(),
+		Code:      http.StatusBadRequest,
+		Message:   err.Error(),
+		ErrorCode: refusal.Code,
 	})
 }
 
@@ -194,6 +201,41 @@ func GetRideChatHandler(ctx *gin.Context) {
 	}
 
 	finish(ctx, sessionId, "GetRideChatHandler", constants.Success, resp)
+}
+
+// a passenger who has not booked opens a private chat with the driver of a ride
+func StartInquiryHandler(ctx *gin.Context) {
+	sessionId, userId := begin(ctx, "StartInquiryHandler")
+
+	request, ok := body(ctx, sessionId, ValidateStartInquiry)
+	if !ok {
+		return
+	}
+
+	resp, err := StartInquiry(ctx, sessionId, userId, request)
+	if err != nil {
+		refuse(ctx, sessionId, err)
+		return
+	}
+
+	finish(ctx, sessionId, "StartInquiryHandler", constants.Success, resp)
+}
+
+// the driver of a ride stops taking messages from a passenger in their inquiry chat
+func BlockInquiryHandler(ctx *gin.Context) {
+	sessionId, userId := begin(ctx, "BlockInquiryHandler")
+
+	request, ok := body(ctx, sessionId, ValidateBlockInquiry)
+	if !ok {
+		return
+	}
+
+	if err := BlockInquiry(ctx, sessionId, userId, request); err != nil {
+		refuse(ctx, sessionId, err)
+		return
+	}
+
+	finish(ctx, sessionId, "BlockInquiryHandler", constants.Success, nil)
 }
 
 // a member of the service asks to be let into a group

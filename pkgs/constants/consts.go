@@ -232,6 +232,7 @@ const (
 	Admin_Key              = "admin_id"
 	Vehicle_Key            = "vehicle_id"
 	Complaint_Key          = "complaint_id"
+	Approch_Key            = "approch_id"
 	Announcement_Key       = "announcement_id"
 	Broadcast_Key          = "broadcast_id"
 	Month_Key              = "month"
@@ -246,9 +247,13 @@ const (
 )
 
 const (
-	Status_Active          = "active"
-	Status_InActive        = "inactive"
-	Status_PendingApproval = "pending"
+	Status_Active   = "active"
+	Status_InActive = "inactive"
+	// what an admin can put a vehicle in besides active: it stays on file but is not
+	// offered for rides or shifts, and its driver cannot switch it back on
+	Vehicle_Status_Blocked    = "blocked"
+	Vehicle_Status_Restricted = "restricted"
+	Status_PendingApproval    = "pending"
 )
 
 // notification titles
@@ -257,6 +262,8 @@ const (
 	NOTIFICATION_TITLE_PIN_CREATION   = "Pin Created"
 	NOTIFICATION_TITLE_RIDE_BOOKED    = "Ride Booked"
 	NOTIFICATION_TITLE_RIDE_ON_HOLD   = "Ride On Hold"
+	NOTIFICATION_TITLE_SERIES_ENDING  = "Recurring Ride Ending"
+	NOTIFICATION_TITLE_WEEKLY_TIP     = "Fill Your Empty Seats"
 	NOTIFICATION_TITLE_SEAT_CANCELLED = "Seat Cancelled"
 	NOTIFICATION_TITLE_RIDE_CODE_LOCK = "Ride Code Paused"
 	NOTIFICATION_TITLE_SMS_TO_SERVICE = "SathSawari sent an OTP"
@@ -307,6 +314,9 @@ const (
 	NOTIFICATION_MESSSGE_RIDE_BOOKED_DRIVER          = "%v seat(s) booked for vehicle %s."
 	NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_PASSENGER = "%s cancelled %v seat(s) on your ride with vehicle %s."
 	NOTIFICATION_MESSAGE_SEAT_CANCELLED_BY_DRIVER    = "The driver cancelled your %v seat(s) on the ride from %s to %s on %s."
+	NOTIFICATION_MESSAGE_SERIES_ENDING_TOMORROW      = "Your recurring ride from %s to %s ends tomorrow. Post a new ride so your passengers can keep booking with you."
+	NOTIFICATION_MESSAGE_SERIES_ENDING_TODAY         = "Your recurring ride from %s to %s ends today and you have not posted a new ride yet. Post one now so you do not miss out on passengers."
+	NOTIFICATION_MESSAGE_WEEKLY_TIP                  = "Post a ride on SathSawari to get more passengers and save money by sharing your trip costs. You can turn these tips off in your notification settings."
 	NOTIFICATION_MESSAGE_RIDE_ON_HOLD                = "Your ride from %s to %s on %s is on hold, its driver cannot drive on SathSawari at the moment"
 	NOTIFICATION_MESSAGE_RIDE_CODE_LOCK              = "%d wrong codes were tried on your ride with vehicle %s, so riders cannot book it with the code for up to %d minutes. You can still book riders yourself"
 	NOTIFICATION_MESSAGE_PIN_UPDATED                 = "Your pin has been updated, Please do not share it with anyone"
@@ -408,6 +418,10 @@ const (
 
 	Verification_Already_Verified = "You are already verified"
 	Verification_Already_Pending  = "You already have a verification request waiting for an answer"
+	Verification_No_Open_Request  = "There is no verification request waiting to attach a document to"
+	Verification_Too_Many_Docs    = "A verification request carries up to %d documents"
+	Verification_Max_Documents    = 5
+	Media_KYC                     = "kyc"
 	Verification_Not_Open         = "This verification request was not found or has already been answered"
 	Verification_Not_Approved     = "Only an approved verification can be revoked"
 	Verification_Note_Required    = "A reason is needed to reject or revoke a verification"
@@ -516,6 +530,14 @@ const (
 	Shift_Locations_Max_Len         = 20
 	Shift_Reminder_Minutes          = 15
 	Occurrence_Backfill_Days        = 1
+	// the ride notices (series ending, weekly tip) go out from this hour of the business
+	// day, so nobody is woken by one, and the weekly tip is sent to at most this many
+	// drivers a tick so a first run does not flood the notification channel
+	Ride_Notice_From_Hour    = 9
+	Weekly_Tip_Days          = 7
+	Weekly_Tip_Batch_Size    = 500
+	Series_Notice_Day_Before = "day_before"
+	Series_Notice_Same_Day   = "same_day"
 	// trips are written a week ahead, which is what the upcoming trip lists show
 	Occurrence_Horizon_Days = 7
 	// a driver may start a trip this long before its start time, and a trip nobody
@@ -988,6 +1010,11 @@ const (
 	Perm_Settings_Manage     = "settings.manage"
 	Perm_Admins_Manage       = "admins.manage"
 	Perm_Audit_View          = "audit.view"
+	Perm_Finance_View        = "finance.view"
+	Perm_Reports_View        = "reports.view"
+	Perm_Pickdrop_View       = "pickdrop.view"
+	Perm_Shifts_View         = "shifts.view"
+	Perm_Vehicles_View       = "vehicles.view"
 	Admin_Role_Not_Found     = "Unknown admin"
 	Admin_Last_Super         = "You cannot do this to your own account, ask another super admin"
 	Admin_Username_Taken     = "That username is already taken"
@@ -1005,6 +1032,7 @@ const (
 	Complaint_Status_Open    = "open"
 	Complaint_Status_Working = "in_progress"
 	Complaint_Status_Done    = "resolved"
+	Complaint_Status_Closed  = "closed"
 	Complaint_Status_All     = "all"
 	Complaint_Msg_User       = "user"
 	Complaint_Msg_Reply      = "reply"
@@ -1016,19 +1044,26 @@ var adminRolePermissions = map[string][]string{
 		Perm_Overview_View, Perm_Users_View, Perm_Users_Manage, Perm_Verifications, Perm_Rides_View,
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
 		Perm_Settings_View, Perm_Settings_Manage, Perm_Admins_Manage, Perm_Audit_View,
+		Perm_Finance_View, Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
 	},
 	Admin_Role_Operations: {
 		Perm_Overview_View, Perm_Users_View, Perm_Users_Manage, Perm_Verifications, Perm_Rides_View,
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View,
+		Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
 	},
 	Admin_Role_Support: {
 		Perm_Overview_View, Perm_Users_View, Perm_Rides_View,
 		Perm_Broadcast_View, Perm_Broadcast_Send, Perm_Complaints_View, Perm_Complaints_Manage,
+		Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
 	},
 	Admin_Role_Finance: {
 		Perm_Overview_View, Perm_Users_View, Perm_Rides_View, Perm_Settings_View, Perm_Settings_Manage,
+		Perm_Finance_View, Perm_Reports_View, Perm_Pickdrop_View, Perm_Shifts_View, Perm_Vehicles_View,
 	},
 }
+
+// AdminRoleNames is the fixed roles in the order the console lists them
+var AdminRoleNames = []string{Admin_Role_Super, Admin_Role_Operations, Admin_Role_Support, Admin_Role_Finance}
 
 func NewAdminRole(role string) bool {
 	_, ok := adminRolePermissions[role]
@@ -1053,7 +1088,7 @@ func AdminCan(role, permission string) bool {
 
 func NewComplaintStatus(status string) bool {
 	switch status {
-	case Complaint_Status_Open, Complaint_Status_Working, Complaint_Status_Done:
+	case Complaint_Status_Open, Complaint_Status_Working, Complaint_Status_Done, Complaint_Status_Closed:
 		return true
 	default:
 		return false
@@ -1072,24 +1107,26 @@ func NewComplaintCategory(category string) bool {
 // SettingDef describes one server side setting the console edits. Number settings are
 // bounded by Min and Max, and a list setting holds up to Max short strings.
 type SettingDef struct {
-	Key     string
-	Kind    string // number, int, bool, text, list
-	Default any
-	Min     float64
-	Max     float64
+	Key         string
+	Kind        string // number, int, bool, text, list
+	Default     any
+	Min         float64
+	Max         float64
+	Label       string
+	Description string
 }
 
 var Settings = []SettingDef{
-	{"farePerKm", "number", 0.0, 0, 10000},
-	{"baseFare", "number", 0.0, 0, 100000},
-	{"commissionPercent", "number", 0.0, 0, 100},
-	{"serviceAreas", "list", []string{}, 0, 100},
-	{"otpExpirySeconds", "int", 120, 30, 900},
-	{"otpMaxAttempts", "int", 5, 1, 10},
-	{"minAppVersion", "text", "", 0, 20},
-	{"latestAppVersion", "text", "", 0, 20},
-	{"maintenanceMode", "bool", false, 0, 0},
-	{"maintenanceMessage", "text", "", 0, 300},
+	{"farePerKm", "number", 0.0, 0, 10000, "Fare per km", "What a ride costs for each kilometre, stored only for now"},
+	{"baseFare", "number", 0.0, 0, 100000, "Base fare", "The fixed part of a fare, stored only for now"},
+	{"commissionPercent", "number", 0.0, 0, 100, "Commission %", "The share of a fare the platform keeps, stored only for now"},
+	{"serviceAreas", "list", []string{}, 0, 100, "Service areas", "The cities the app serves, one per line"},
+	{"otpExpirySeconds", "int", 120, 30, 900, "OTP expiry (seconds)", "How long a one-time code stays valid"},
+	{"otpMaxAttempts", "int", 5, 1, 10, "OTP max attempts", "Wrong codes allowed before a code is thrown away"},
+	{"minAppVersion", "text", "", 0, 20, "Minimum app version", "Apps older than this are told to update"},
+	{"latestAppVersion", "text", "", 0, 20, "Latest app version", "The newest published app version"},
+	{"maintenanceMode", "bool", false, 0, 0, "Maintenance mode", "Switch the apps to the maintenance screen"},
+	{"maintenanceMessage", "text", "", 0, 300, "Maintenance message", "What the maintenance screen says"},
 }
 
 // the folders under the media folder, one for each thing a picture can be of
@@ -1107,9 +1144,11 @@ const (
 	NOTIFICATION_TYPE_CHAT_JOIN_DECISION = "chat_join_decision"
 	NOTIFICATION_TYPE_CHAT_GROUP         = "chat_group"
 
-	NOTIFICATION_KEY_GROUP_ID   = "groupId"
-	NOTIFICATION_KEY_MESSAGE_ID = "messageId"
-	NOTIFICATION_KEY_POLL_ID    = "pollId"
+	NOTIFICATION_KEY_GROUP_ID    = "groupId"
+	NOTIFICATION_KEY_MESSAGE_ID  = "messageId"
+	NOTIFICATION_KEY_POLL_ID     = "pollId"
+	NOTIFICATION_KEY_KIND        = "kind"
+	NOTIFICATION_KEY_SENDER_NAME = "senderName"
 
 	NOTIFICATION_TITLE_CHAT_JOIN_REQUEST = "New group join request"
 	NOTIFICATION_TITLE_CHAT_APPROVED     = "Group request approved"
@@ -1200,6 +1239,30 @@ const (
 
 	Chat_Kind_Service = "service"
 	Chat_Kind_Ride    = "ride"
+	// a passenger who has not booked asking the ride's driver about it, the two of them only
+	Chat_Kind_Ride_Inquiry = "ride_inquiry"
+
+	// no more new inquiry chats than this from one passenger in the window
+	Chat_Inquiry_Limit        = 10
+	Chat_Inquiry_Window_Hours = 24
+	Chat_System_Seat_Booked   = "Seat booked"
+
+	// errorCode of the refusals the app switches on
+	Chat_Code_Ride_Not_Found  = "RIDE_NOT_FOUND"
+	Chat_Code_Ride_Closed     = "RIDE_CLOSED"
+	Chat_Code_Own_Ride        = "OWN_RIDE"
+	Chat_Code_Already_Booked  = "ALREADY_BOOKED"
+	Chat_Code_Blocked         = "BLOCKED"
+	Chat_Code_Rate_Limited    = "RATE_LIMITED"
+	Chat_Code_Not_Booked      = "NOT_BOOKED"
+	Chat_Inquiry_Ride_Missing = "ride not found"
+	Chat_Inquiry_Ride_Closed  = "this ride has already started or is over"
+	Chat_Inquiry_Own_Ride     = "you are the driver of this ride"
+	Chat_Inquiry_Booked       = "you have a seat on this ride, use the ride chat"
+	Chat_Inquiry_Blocked      = "the driver does not take messages from you on this ride"
+	Chat_Inquiry_Limited      = "you have started too many chats today, try again later"
+	Chat_Inquiry_Not_Booked   = "you have not booked a seat on this ride, ask the driver from the ride instead"
+	Chat_Inquiry_Driver_Only  = "only the driver of the ride can do this"
 
 	Chat_Archive_Ended     = "ended"
 	Chat_Archive_Cancelled = "cancelled"

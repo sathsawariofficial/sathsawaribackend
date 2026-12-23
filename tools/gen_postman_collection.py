@@ -66,6 +66,14 @@ except Exception:
     pass
 
 
+# the admin portal API (detail pages, actions, reports, documents), from tools/admin_portal_test.py
+try:
+    with open(os.path.join(ROOT, ".sath", "admin_portal_responses.json")) as _f:
+        RECORDED.update({r["label"]: r for r in json.load(_f)["results"]})
+except Exception:
+    pass
+
+
 # chat groups, polls and shifts built from polls, from tools/chat_test.py
 try:
     with open(os.path.join(ROOT, ".sath", "chat_responses.json")) as _f:
@@ -247,8 +255,11 @@ def passenger_account(prefix, name, gender, mobile, device, session_var, id_var,
 admin = {"name": "0 · Admin Console", "item": [
     req("Admin Login", "POST", "/api/v1/admin/login", "open_token",
         body={"username": "{{admin_username}}", "password": "{{admin_password}}"},
-        desc="Set admin_username and admin_password in your environment; the collection never carries them.",
-        tests=save("admin_session", "r.data.sessionId"), examples=["Admin login"]),
+        desc=("Set admin_username and admin_password in your environment; the collection never carries them.\n\n"
+              "THE OPEN TOKEN is only for login and the public endpoints (register, OTP, get-in-touch, app config). "
+              "Every other /admin route needs the sessionId this returns and answers 401 to the open token. "
+              "A session that is invalid or expired is a 401, a missing permission is a 403."),
+        tests=save("admin_session", "r.data.sessionId"), examples=["Admin login", "Admin · login (open token)"]),
 
     req("Platform Overview", "GET", "/api/v1/admin/overview", "admin_session",
         desc=("Drivers, passengers, vehicles, carpool rides, Pick & Drop services and shifts, each as a total "
@@ -282,9 +293,9 @@ admin = {"name": "0 · Admin Console", "item": [
         examples=["Admin suspend driver", "A shift whose driver is suspended", "Admin restore driver"]),
 
     req("Delete A Driver", "DELETE", "/api/v1/admin/driver", "admin_session",
-        query=[q("user_id", "{{owner_id}}")],
+        query=[q("driver_id", "{{owner_id}}")],
         desc="Refused while the driver owns a Pick & Drop service or drives an active shift.",
-        examples=["Delete a driver who owns a service (refused)"]),
+        examples=["Delete a driver who owns a service (refused)", "Admin · delete driver"]),
 
     req("Delete A Passenger", "DELETE", "/api/v1/admin/passenger", "admin_session",
         query=[q("passenger_id", "{{passenger3_id}}")],
@@ -292,12 +303,26 @@ admin = {"name": "0 · Admin Console", "item": [
               "archives its availability and shift requests. Its travel history stays."),
         examples=["Admin deletes a passenger"]),
 
-    req("List Vehicles", "GET", "/api/v1/admin/vehicles", "admin_session", query=[q("page", "1")],
-        examples=["Admin list vehicles"]),
-    req("List Drivers", "GET", "/api/v1/admin/drivers", "admin_session", query=[q("page", "1")],
-        examples=["Admin list drivers"]),
-    req("List Rides", "GET", "/api/v1/admin/rides", "admin_session", query=[q("page", "1")],
-        examples=["Admin list rides"]),
+    req("List Vehicles", "GET", "/api/v1/admin/vehicles", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("search", "", True), q("status", "", True), q("driver_id", "", True)],
+        tests=save("portal_vehicle_id", "r.data.vehicles[0].id"),
+        desc=("Needs vehicles.view. Answers vehicles, totalPages, totalCount, page and limit. search matches the number, "
+              "the make and model, the owner's name and mobile. status is active, inactive, blocked or restricted."),
+        examples=["Admin · vehicles list"]),
+    req("List Drivers", "GET", "/api/v1/admin/drivers", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("search", "", True), q("status", "", True), q("verified", "", True)],
+        tests=save("portal_driver_id", "r.data.drivers[0].id"),
+        desc=("Needs users.view. Answers drivers, totalPages, totalCount, page and limit. Every row carries verified "
+              "and userId. status is active or inactive (suspended), verified is true or false, search matches name, "
+              "mobile and vehicle number. An empty result is 200 with an empty list."),
+        examples=["Admin · drivers list"]),
+    req("List Rides", "GET", "/api/v1/admin/rides", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("search", "", True), q("status", "", True), q("driver_id", "", True),
+               q("start_date", "", True), q("end_date", "", True)],
+        tests=save("portal_ride_id", "r.data.rides[0].id"),
+        desc=("Needs rides.view. status is active, completed or cancelled. Keys are camelCase "
+              "(startLocation, startDatetime, numberOfSeats ...). Cancelled rides are listed too."),
+        examples=["Admin · rides list"]),
 
     req("Broadcast A Notification", "POST", "/api/v1/admin/broadcast", "admin_session",
         body={"userType": "driver", "title": "Fare update", "message": "Fares are unchanged this month",
@@ -315,10 +340,13 @@ admin = {"name": "0 · Admin Console", "item": [
               "broadcast.send. scheduleAt (optional, future) keeps it off the board until then."),
         examples=["Admin posts an announcement", "Console · schedule an announcement"]),
 
-    req("Get-In-Touch Requests", "GET", "/api/v1/admin/approch", "admin_session",
-        query=[q("type", "contact"), q("page", "1")],
-        desc="Submissions from the public get-in-touch form. type is contact or complain.",
-        examples=["Get-in-touch requests"]),
+    req("Get-In-Touch Requests", "GET", "/api/v1/admin/approach", "admin_session",
+        query=[q("type", "contact", True), q("handled", "false", True), q("search", "", True), q("page", "1")],
+        tests=save("approch_id", "r.data.approaches[0].id"),
+        desc=("Submissions from the public get-in-touch form. Needs complaints.view. The key is approaches; the old "
+              "path /admin/approch answers the same. type is contact or complain, handled is true or false. "
+              "Each row has id, name, number, email, message, type, handled, handledBy, handledAt, handledNote, complaintId."),
+        examples=["Admin · get-in-touch list"]),
 
     req("List Pick & Drop Services", "GET", "/api/v1/admin/pickdrop/services", "admin_session",
         query=[q("page", "1"), q("search", "", True), q("status", "", True)],
@@ -1119,6 +1147,19 @@ rideshare = {"name": "8 · Ride Share", "item": [
     req("Driver's Followed Places", "GET", "/api/v1/driver/notification/settings", "owner_session",
         desc="A driver who never saved any gets enabled false and no places.",
         examples=["Get driver notification settings", "Driver notification settings before saving"]),
+    req("Driver Weekly Tips Switch", "PUT", "/api/v1/driver/notification/weekly-tips", "owner_session",
+        body={"enabled": False},
+        desc=("Turns the weekly nudge off or on. The nudge tells a driver who has posted no ride for a week, and has "
+              "none coming up, that posting rides on SathSawari brings more passengers and saves money. It is on "
+              "for every driver until they turn it off, goes to a driver at most once a week, and only to an active "
+              "driver who is signed in. Turning it off affects only this nudge: the notices that a driver's own "
+              "recurring ride is ending (the day before, and on the day if no new ride was posted) always arrive.\n\n"
+              "Push type: driver_weekly_tip, kept in Driver Notifications. The ending notice is ride_series_ending "
+              "with rideId, the last ride of the series."),
+        examples=[]),
+    req("Driver Weekly Tips Setting", "GET", "/api/v1/driver/notification/weekly-tips", "owner_session",
+        desc="enabled is true unless the driver turned the weekly nudge off.",
+        examples=[]),
     req("Passenger Device Follows Places", "PUT", "/api/v1/passenger/notification/settings", "open_token",
         body={"deviceId": "flow-device", "fcm": "<device fcm token>", "enabled": True,
               "places": ["LocationA1", "Location B"]},
@@ -1818,17 +1859,18 @@ console = {"name": "15 · Admin Console: Roles, Audit, Complaints, Settings", "d
     "broadcasts and announcements, everything in this folder. The trail outlives an admin who is deleted.\n\n"
     "Run it with the super admin (admin_session) and the passenger of folder 3 (passenger_session)."), "item": [
     req("Who Am I", "GET", "/api/v1/admin/me", "admin_session",
-        tests=save("admin_id", "r.data.id"),
-        desc="The signed in admin with their role and permissions. Any admin may read it.",
+        tests=save("admin_id", "r.data.admin.id"),
+        desc=("The signed in admin as {admin: {id, name, username, mobile, role, status, permissions, lastLoginAt}}. "
+              "Any admin may read it. permissions is the real list for the role, never a wildcard."),
         examples=["Console · me"]),
 
     req("Create An Admin", "POST", "/api/v1/admin/admin", "admin_session",
-        body={"username": "support.sara", "name": "Sara Support", "password": "Str0ng@Passw0rd", "role": "support"},
+        body={"username": "support.sara", "name": "Sara Support", "password": "Str0ng@Passw0rd", "role": "support", "mobile": "+923001234567"},
         tests=save("new_admin_id", "r.data.id"),
         desc=("Needs admins.manage. role is super_admin, operations, support or finance. The password needs upper "
               "and lower case letters, a digit and a special character; the username is 5 to 50 characters, "
-              "unique whatever the case."),
-        examples=["Console · create admin", "Console · weak password refused", "Console · unknown role refused"]),
+              "unique whatever the case. mobile is optional and unique; a taken username or mobile is a 409."),
+        examples=["Console · create admin", "Admin · create admin (with mobile)", "Console · weak password refused", "Console · unknown role refused"]),
 
     req("List Admins", "GET", "/api/v1/admin/admins", "admin_session",
         query=[q("page", "1"), q("search", "", True), q("role", "", True), q("status", "", True)],
@@ -1845,7 +1887,7 @@ console = {"name": "15 · Admin Console: Roles, Audit, Complaints, Settings", "d
     req("Reset An Admin's Password", "POST", "/api/v1/admin/password/reset", "admin_session",
         query=[q("admin_id", "{{new_admin_id}}")], body={"newPassword": "An0ther@Passw0rd"},
         desc="Needs admins.manage. Sets a new password and signs that admin out everywhere.",
-        examples=["Console · reset an admin password"]),
+        examples=["Console · reset an admin password", "Admin · reset password (generated)"]),
 
     req("Change My Password", "POST", "/api/v1/admin/password", "admin_session",
         body={"currentPassword": "{{admin_password}}", "newPassword": "{{new_admin_password}}"},
@@ -2356,9 +2398,12 @@ ride_chat = {"name": "19 · Ride Chat (Carpool)", "description": (
     req("Open Ride Chat", "GET", CHAT + "/ride", "owner_session", query=[q("ride_id", "{{ride_id}}")],
         desc=("Opens the chat of a ride, making it if this is the first time, for its driver or a rider holding a seat. "
               "kind is ride, name is the route, members lists the driver first, and numbers are shown to the driver "
-              "only. Refused for anybody else, for a ride nobody has booked, and for a ride that is over."),
+              "only. Refused for anybody else, for a ride nobody has booked, and for a ride that is over. A signed in "
+              "caller with no seat who is not the driver gets errorCode NOT_BOOKED: ask the driver with Ask The Driver "
+              "Before Booking instead."),
         examples=["Open the chat of a ride (driver)", "Open the chat of a ride (rider)",
-                  "Ride chat before any booking (refused)", "Open the chat of a ride (outsider, refused)"],
+                  "Ride chat before any booking (refused)", "Open the chat of a ride (outsider, refused)",
+                  "Open the ride chat without a seat (refused)"],
         tests=save("ride_chat_group_id", "r.data.group.id")),
     req("My Ride Chats", "GET", CHAT + "/rides", "passenger_session",
         desc=("Every open ride you drive or hold a seat on that somebody has booked, busiest first, each with "
@@ -2378,7 +2423,166 @@ ride_chat = {"name": "19 · Ride Chat (Carpool)", "description": (
     chat_get("Delete Own Message", "/message", "passenger_session", [q("message_id", "{{chat_message_id}}")],
              ["Rider deletes their own message", "Driver deletes a rider's message (refused)"],
              "Everybody, the driver too, can only delete their own messages in a ride chat.", method="DELETE"),
+    chat_post("Ask The Driver Before Booking", "/ride/inquiry", "parent_session", {"rideId": "{{ride_id}}"},
+              ["Ask the driver about a ride", "Ask the driver again (same chat)", "Ask about your own ride (refused)",
+               "Ask about a ride that does not exist (refused)", "Ask the driver after booking a seat (refused)",
+               "Ask about a ride that has started (refused)", "Ask again after being blocked (refused)"],
+              ("A passenger who has NOT booked a seat opens a private chat with the ride's driver (kind ride_inquiry). Send it "
+               "from a session that holds no seat on the ride. Asking again returns the same chat. The answer is the shape of "
+               "Open Ride Chat: group (name is the other person's, plus passengerId, passengerName, driverName) and members. "
+               "The two of them are the only members; text only, no polls, templates, joining, leaving or renaming. Read, write "
+               "and mark read with the ordinary /chat/messages, /chat/message and /chat/read by groupId, and it is listed in "
+               "My Ride Chats for both. It closes with the ride like a ride chat. Booking a seat keeps it and posts the system "
+               "message \"Seat booked\"; the ride chat itself is separate and opens as before.\n\n"
+               "Refusals are 400 with the usual message plus errorCode: RIDE_NOT_FOUND, RIDE_CLOSED (started, over or "
+               "cancelled), OWN_RIDE, ALREADY_BOOKED (open the ride chat instead), BLOCKED (the driver blocked this passenger on "
+               "this ride) and RATE_LIMITED (more than 10 new inquiry chats in 24 hours, archived ones count). Open Ride Chat "
+               "answers NOT_BOOKED for a signed in caller with no seat who is not the driver. Push for a new message carries "
+               "groupId, messageId, rideId, kind ride_inquiry and senderName; the socket event is chat.message.new."),
+              save_var="ride_inquiry_group_id", expr="r.data.group.id"),
+    chat_post("Block Passenger In Inquiry Chat", "/ride/inquiry/block", "owner_session",
+              {"groupId": "{{ride_inquiry_group_id}}"},
+              ["Block the passenger in an inquiry chat", "Send a message after being blocked (refused)"],
+              ("Driver only. Stops any more messages in this one chat (sending is refused with errorCode BLOCKED, reading stays) "
+               "and stops the passenger opening another inquiry for the same ride. It is for that ride only and does not "
+               "touch booking. Asking twice is fine. Both people get chat.group.updated on the socket.")),
+    chat_get("Inquiry Chats In The List", "/rides", "owner_session", [],
+             ["List ride chats with an inquiry (driver)", "List ride chats with an inquiry (passenger)"],
+             "My Ride Chats also returns the inquiry chats the caller belongs to, with kind ride_inquiry."),
 ]}
+
+
+# ---------------------------------------------- 20 admin portal API ----
+portal = {"name": "20 · Admin Portal API", "description": (
+    "What the Flutter admin portal is built on: detail pages, actions, reports and finance, KYC documents.\n\n"
+    "Every list takes page, limit (default 20, at most 100) and search, and answers its rows with totalPages, "
+    "totalCount, page and limit. Keys are camelCase, times ISO-8601. Errors are {code, message, data: null} with a "
+    "real status: 400 bad input, 401 invalid or expired session, 403 missing permission, 404 not found, "
+    "409 conflict, 422 cannot be done in the current state. Every write is audited.\n\n"
+    "NEW PERMISSIONS (each role keeps what it had): finance.view, reports.view, pickdrop.view, shifts.view, "
+    "vehicles.view. super_admin has all; operations: reports, pickdrop, shifts, vehicles; support: pickdrop, "
+    "shifts, vehicles; finance: finance, reports, pickdrop, shifts, vehicles. GET /admin/roles lists them.\n\n"
+    "Run it with admin_session (the super admin)."), "item": [
+    req("Logout", "POST", "/api/v1/admin/logout", "admin_session",
+        desc="Ends this session. The same session answers 401 afterwards. Any admin.", examples=["Admin · logout"]),
+
+    req("Roles And Permissions", "GET", "/api/v1/admin/roles", "admin_session",
+        desc="The four fixed roles and the permissions each one grants. Any admin.", examples=["Admin · roles"]),
+
+    req("Driver Detail", "GET", "/api/v1/admin/driver", "admin_session", query=[q("driver_id", "{{portal_driver_id}}")],
+        desc=("Needs users.view. The driver, their vehicles, rating (average, votes, recent), verification status "
+              "and activity counts. 404 for an unknown driver."),
+        examples=["Admin · driver detail"]),
+
+    req("Edit A Driver", "PATCH", "/api/v1/admin/driver", "admin_session", query=[q("driver_id", "{{portal_driver_id}}")],
+        body={"driverName": "Ali Khan", "driverMobile": "+923001112233", "vehicleId": "{{portal_vehicle_id}}",
+              "vehicleNumber": "LEA-1234", "vehicleInfo": "Corolla 2020"},
+        desc=("Needs users.manage. Send only what changes. The vehicle fields change the vehicle named by vehicleId, or "
+              "the driver's only vehicle when it is left out. A mobile or vehicle number that is taken is a 409; an "
+              "empty body is a 400."),
+        examples=["Admin · edit driver"]),
+
+    req("Set Vehicle Status", "PATCH", "/api/v1/admin/vehicle/status", "admin_session", query=[q("vehicle_id", "{{portal_vehicle_id}}")],
+        body={"status": "blocked", "note": "documents expired"},
+        desc=("Needs users.manage. status is active, inactive, blocked or restricted. Anything but active keeps the "
+              "vehicle off new rides and shifts, and the driver cannot switch it back on. Rides already offered are "
+              "left alone; cancel them with Cancel A Ride."),
+        examples=["Admin · vehicle status"]),
+
+    req("Ride Detail", "GET", "/api/v1/admin/ride", "admin_session", query=[q("ride_id", "{{portal_ride_id}}")],
+        desc="Needs rides.view. Active, completed and cancelled rides, with the bookings. 404 for an unknown ride.",
+        examples=["Admin · ride detail"]),
+
+    req("Cancel A Ride", "PATCH", "/api/v1/admin/ride/cancel", "admin_session", query=[q("ride_id", "{{portal_ride_id}}")],
+        body={"reason": "driver unavailable"},
+        desc=("Needs users.manage. reason is required. The ride is archived as cancelled, its bookings are removed, "
+              "the booked riders and the driver get a ride_cancelled push and the ride chat is archived. Cancelling "
+              "again is refused."),
+        examples=["Admin · cancel ride"]),
+
+    req("Ride Requests", "GET", "/api/v1/admin/ride/requests", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("search", "", True)],
+        desc="Needs rides.view. What passengers asked for that no driver has offered yet.", examples=["Admin · ride requests"]),
+
+    req("Bookings", "GET", "/api/v1/admin/bookings", "admin_session",
+        query=[q("ride_id", "{{portal_ride_id}}", True), q("page", "1"), q("limit", "20", True)],
+        desc="Needs rides.view. Seat bookings, for one ride when ride_id is given.", examples=["Admin · bookings"]),
+
+    req("Handle A Get-In-Touch Message", "PATCH", "/api/v1/admin/approach", "admin_session", query=[q("approch_id", "{{approch_id}}")],
+        body={"handled": True, "note": "called back"},
+        desc="Needs complaints.manage. handled true or false; the admin and time are recorded.",
+        examples=["Admin · mark get-in-touch handled"]),
+
+    req("Convert A Get-In-Touch Message To A Complaint", "POST", "/api/v1/admin/approach/convert", "admin_session",
+        query=[q("approch_id", "{{approch_id}}")],
+        desc=("Needs complaints.manage. Opens a complaint for the user whose mobile number matches the message; "
+              "422 when nobody has that number. The complaint id is stored on the message."),
+        examples=["Admin · convert get-in-touch to complaint"]),
+
+    req("Reports", "GET", "/api/v1/admin/reports", "admin_session",
+        query=[q("from", "", True), q("to", "", True), q("group_by", "day", True), q("format", "json", True)],
+        desc=("Needs reports.view. Per day (or week or month with group_by) rides, trips, completed trips, signups by "
+              "role, fees by status and driver payments, bucketed by the Pakistan business day. Default is the last 30 "
+              "days, at most 366. format=csv answers a text/csv download instead."),
+        examples=["Admin · reports"]),
+
+    req("Fee Payments", "GET", "/api/v1/admin/fees", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("status", "", True), q("search", "", True)],
+        desc="Needs finance.view. Passenger monthly fees across every service.", examples=["Admin · fees"]),
+
+    req("Driver Payments", "GET", "/api/v1/admin/driver/payments", "admin_session",
+        query=[q("page", "1"), q("limit", "20", True), q("status", "", True), q("search", "", True)],
+        desc="Needs finance.view. Owner to driver payments across every service.", examples=["Admin · driver payments"]),
+
+    req("Passenger Detail", "GET", "/api/v1/admin/passenger", "admin_session", query=[q("passenger_id", "{{passenger1_id}}")],
+        desc="Needs users.view. The profile plus rides, bookings, memberships and complaints counts.",
+        examples=["Admin · passenger detail"]),
+
+    req("Reviews", "GET", "/api/v1/admin/reviews", "admin_session",
+        query=[q("driver_id", "", True), q("hidden", "", True), q("page", "1"), q("limit", "20", True)],
+        tests=save("review_id", "r.data.reviews[0].id"),
+        desc="Needs users.view. Passenger ratings of drivers.", examples=["Admin · reviews"]),
+
+    req("Hide Or Show A Review", "PATCH", "/api/v1/admin/review", "admin_session", query=[q("review_id", "{{review_id}}")],
+        body={"hidden": True},
+        desc=("Needs users.manage. A hidden review leaves the driver's public review list but still counts in "
+              "their average."),
+        examples=["Admin · hide review"]),
+
+    req("User View", "GET", "/api/v1/admin/user", "admin_session", query=[q("user_id", "{{portal_driver_id}}")],
+        desc="Needs users.view. One account with every role it holds, whichever role it signed up as.",
+        examples=["Admin · combined user view"]),
+
+    req("Verification Document Link", "GET", "/api/v1/admin/verification/document", "admin_session",
+        query=[q("id", "{{document_id}}")],
+        desc=("Needs verifications.manage. Answers a signed url valid for five minutes. Documents are private: never "
+              "under /media, never in a list, only through this link."),
+        examples=["Admin · verification document link"]),
+
+    req("Open A Document Link", "GET", "/api/v1/document", "open_token",
+        query=[q("doc", "{{document_id}}"), q("exp", ""), q("sig", "")],
+        desc="Public, protected by the signature. Use the url from the call above as it is. A wrong or old signature is refused.",
+        examples=[]),
+
+    req("Upload A Verification Document", "POST", "/api/v1/driver/verification/document", "owner_session",
+        query=[q("request_id", "{{verification_request_id}}")], form={"label": "CNIC front", "document": None},
+        desc=("The driver attaches an identity document to their open verification request: multipart with document "
+              "(JPEG, PNG or WebP, at most 5 MB) and label. At most 5 per request. The console sees "
+              "documents: [{id, label, uploadedAt}] on the request."),
+        examples=["Driver · upload verification document"]),
+
+    req("Verification Requests With Documents", "GET", "/api/v1/admin/verifications", "admin_session",
+        query=[q("status", "pending", True), q("page", "1")],
+        tests=save("document_id", "r.data.verifications[0].documents[0].id"),
+        desc="Needs verifications.manage. Each request lists its documents.", examples=["Admin · verifications with documents"]),
+
+    req("Broadcast To Everyone, A Service Or Chosen Users", "POST", "/api/v1/admin/broadcast", "admin_session",
+        body={"userType": "all", "title": "Hello", "message": "Portal test", "notificationType": "information"},
+        desc=("Needs broadcast.send. userType is driver, passenger, all, or service:<serviceId> (the service's "
+              "members); or leave it out and send userIds: [..] for chosen accounts. An unknown service is a 404."),
+        examples=["Admin · broadcast to all", "Admin · broadcast to users"]),
+]}
+
 
 collection = {
     "info": {
@@ -2416,7 +2620,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat, portal],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

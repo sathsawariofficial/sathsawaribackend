@@ -34,6 +34,14 @@ func summaryOf(access groupAccess) GroupSummary {
 		summary.Kind = constants.Chat_Kind_Ride
 	}
 
+	if !utils.IsStringEmpty(access.PassengerID) {
+		summary.Kind = constants.Chat_Kind_Ride_Inquiry
+		summary.PassengerId = access.PassengerID
+		summary.PassengerName = access.PassengerName
+		summary.DriverName = access.DriverName
+		summary.Blocked = access.Blocked
+	}
+
 	if access.Standing == constants.Chat_Standing_Owner {
 		summary.PendingRequests = access.PendingRequests
 	}

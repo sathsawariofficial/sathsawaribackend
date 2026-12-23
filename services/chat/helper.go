@@ -614,6 +614,10 @@ func rideAccess(db *gorm.DB, userId, groupId string) (access groupAccess, err er
 		return
 	}
 
+	if !utils.IsStringEmpty(group.PassengerID) {
+		return inquiryAccess(db, userId, group, ride)
+	}
+
 	standing, err := rideStanding(db, userId, ride)
 	if err != nil {
 		return
@@ -643,12 +647,144 @@ func rideAccess(db *gorm.DB, userId, groupId string) (access groupAccess, err er
 	}, nil
 }
 
+// inquiryAccess reads the chat of a passenger who has not booked as one of its two people
+// sees it: the driver is its owner, the passenger who asked is approved, and the group is
+// named after the other one. Anybody else finds no such group.
+func inquiryAccess(db *gorm.DB, userId string, group postgress.ChatGroup, ride postgress.Ride) (access groupAccess, err error) {
+	var standing string
+	switch userId {
+	case ride.DriverID:
+		standing = constants.Chat_Standing_Owner
+	case group.PassengerID:
+		standing = constants.Chat_Member_Approved
+	default:
+		return access, utils.Refuse(constants.Chat_Group_Not_Found)
+	}
+
+	audience, err := database.ChatAudience(db, group.ID)
+	if err != nil {
+		return
+	}
+	// somebody who closed their account or lost their driving role is gone from the chat
+	if len(audience) < 2 || !slices.Contains(utils.ChatSocketUserIds(audience), userId) {
+		return access, utils.Refuse(constants.Chat_Group_Not_Found)
+	}
+
+	driverName, passengerName := userName(db, ride.DriverID), userName(db, group.PassengerID)
+	name := driverName
+	if standing == constants.Chat_Standing_Owner {
+		name = passengerName
+	}
+	_, description := rideChatName(ride)
+
+	return groupAccess{
+		GroupID:       group.ID,
+		GroupName:     name,
+		Description:   description,
+		OwnerID:       ride.DriverID,
+		RideID:        ride.ID,
+		PassengerID:   group.PassengerID,
+		PassengerName: passengerName,
+		DriverName:    driverName,
+		Blocked:       group.BlockedAt != nil,
+		// summaryOf counts the owner on top of the members
+		MemberCount: 1,
+		CreatedAt:   group.CreatedAt,
+		MyStatus:    standing,
+		Standing:    standing,
+	}, nil
+}
+
+// inquiryRefusal is a refusal of the inquiry routes, with the code the app switches on.
+func inquiryRefusal(code, message string) error {
+	return constants.RefuseWithCode(code, message)
+}
+
+// startInquiry opens the chat of a passenger who has not booked with a ride's driver, or
+// gives the one they already have. The ride's row is held while it is made, so a ride
+// closing at the same moment either archives the new chat or is seen as over.
+func startInquiry(db *gorm.DB, userId, rideId string) (groupId string, err error) {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var ride postgress.Ride
+		if e := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", rideId).Take(&ride).Error; e != nil {
+			if isNotFound(e) {
+				return inquiryRefusal(constants.Chat_Code_Ride_Not_Found, constants.Chat_Inquiry_Ride_Missing)
+			}
+			return e
+		}
+
+		if !ride.IsActive || rideStarted(ride) {
+			return inquiryRefusal(constants.Chat_Code_Ride_Closed, constants.Chat_Inquiry_Ride_Closed)
+		}
+		if ride.DriverID == userId {
+			return inquiryRefusal(constants.Chat_Code_Own_Ride, constants.Chat_Inquiry_Own_Ride)
+		}
+
+		standing, e := rideStanding(tx, userId, ride)
+		if e != nil {
+			return e
+		}
+		if standing != constants.Chat_Standing_None {
+			return inquiryRefusal(constants.Chat_Code_Already_Booked, constants.Chat_Inquiry_Booked)
+		}
+
+		var existing postgress.ChatGroup
+		e = tx.Where("ride_id = ? AND passenger_id = ?", ride.ID, userId).Take(&existing).Error
+		if e != nil && !isNotFound(e) {
+			return e
+		}
+		if e == nil {
+			if existing.BlockedAt != nil {
+				return inquiryRefusal(constants.Chat_Code_Blocked, constants.Chat_Inquiry_Blocked)
+			}
+			groupId = existing.ID
+			return nil
+		}
+
+		// one passenger opening many chats at once is counted one at a time
+		if e = tx.Exec(`SELECT pg_advisory_xact_lock(hashtext(?))`, "inquiry:"+userId).Error; e != nil {
+			return e
+		}
+		var recent int64
+		if e = tx.Raw(`
+			SELECT (SELECT COUNT(*) FROM chat_groups WHERE passenger_id = ? AND created_at > now() - make_interval(hours => ?))
+				+ (SELECT COUNT(*) FROM del_chat_groups WHERE passenger_id = ? AND created_at > now() - make_interval(hours => ?))`,
+			userId, constants.Chat_Inquiry_Window_Hours, userId, constants.Chat_Inquiry_Window_Hours).Scan(&recent).Error; e != nil {
+			return e
+		}
+		if recent >= constants.Chat_Inquiry_Limit {
+			return inquiryRefusal(constants.Chat_Code_Rate_Limited, constants.Chat_Inquiry_Limited)
+		}
+
+		name, description := rideChatName(ride)
+		if e = tx.Exec(`
+			INSERT INTO chat_groups (id, service_id, ride_id, passenger_id, name, description, status, created_by, created_at, updated_at)
+			VALUES (?, '', ?, ?, ?, ?, ?, ?, now(), now())
+			ON CONFLICT (ride_id, passenger_id) WHERE passenger_id <> '' DO NOTHING`,
+			database.GenerateUUID(), ride.ID, userId, name, description, constants.Chat_Group_Status_Active, ride.DriverID).Error; e != nil {
+			return e
+		}
+
+		return tx.Model(&postgress.ChatGroup{}).Where("ride_id = ? AND passenger_id = ?", ride.ID, userId).Pluck("id", &groupId).Error
+	})
+
+	return
+}
+
+// rideStarted is whether a ride has left already. An unreadable time counts as started,
+// nobody asks about a ride whose time is not known.
+func rideStarted(ride postgress.Ride) bool {
+	start, err := time.ParseInLocation(constants.DateTimeLayout, ride.StartDatetime, constants.Business_Location)
+
+	return err != nil || !start.After(time.Now())
+}
+
 // ensureRideChat opens the chat of a ride the caller drives or has a seat on, if it is
 // not open yet, and gives its group id. It waits for somebody to have booked, a ride
 // nobody is on has nobody to talk to. The ride's row is held while the group is made,
 // so a ride closing at the same moment either archives the new chat or is seen as over.
 func ensureRideChat(db *gorm.DB, userId, rideId string) (groupId string, err error) {
-	missing := utils.Refuse(constants.Chat_Ride_Not_Found)
+	missing := inquiryRefusal(constants.Chat_Code_Ride_Not_Found, constants.Chat_Ride_Not_Found)
 
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var ride postgress.Ride
@@ -665,7 +801,7 @@ func ensureRideChat(db *gorm.DB, userId, rideId string) (groupId string, err err
 			return e
 		}
 		if standing == constants.Chat_Standing_None {
-			return missing
+			return inquiryRefusal(constants.Chat_Code_Not_Booked, constants.Chat_Inquiry_Not_Booked)
 		}
 
 		var seats int64
@@ -680,12 +816,12 @@ func ensureRideChat(db *gorm.DB, userId, rideId string) (groupId string, err err
 		if e = tx.Exec(`
 			INSERT INTO chat_groups (id, service_id, ride_id, name, description, status, created_by, created_at, updated_at)
 			VALUES (?, '', ?, ?, ?, ?, ?, now(), now())
-			ON CONFLICT (ride_id) WHERE ride_id <> '' DO NOTHING`,
+			ON CONFLICT (ride_id) WHERE ride_id <> '' AND passenger_id = '' DO NOTHING`,
 			database.GenerateUUID(), ride.ID, name, description, constants.Chat_Group_Status_Active, ride.DriverID).Error; e != nil {
 			return e
 		}
 
-		return tx.Model(&postgress.ChatGroup{}).Where("ride_id = ?", ride.ID).Pluck("id", &groupId).Error
+		return tx.Model(&postgress.ChatGroup{}).Where("ride_id = ? AND passenger_id = ''", ride.ID).Pluck("id", &groupId).Error
 	})
 
 	return

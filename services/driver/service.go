@@ -431,6 +431,46 @@ func GetNotificationSettings(ctx *gin.Context, sessionId, driverId string) (sett
 	return
 }
 
+// SaveWeeklyTips turns the weekly "post a ride" nudge on or off for a driver.
+func SaveWeeklyTips(ctx *gin.Context, sessionId, driverId string, enabled bool) (err error) {
+	logger.LogInfo("Request received in SaveWeeklyTips", sessionId)
+
+	found, err := setWeeklyTips(ctx, driverId, enabled)
+	if err != nil {
+		logger.LogError(sessionId, "failed to save weekly tips error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "save the weekly tips setting")
+		return
+	}
+	if !found {
+		err = errors.New(constants.Driver_Not_Found)
+		return
+	}
+
+	logger.LogInfo("Response returned from SaveWeeklyTips", sessionId)
+
+	return
+}
+
+// GetWeeklyTips says whether a driver still gets the weekly nudge.
+func GetWeeklyTips(ctx *gin.Context, sessionId, driverId string) (enabled bool, err error) {
+	logger.LogInfo("Request received in GetWeeklyTips", sessionId)
+
+	enabled, found, err := getWeeklyTips(ctx, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get weekly tips error: "+err.Error())
+		err = fmt.Errorf(constants.Failed_To_Do_Job, "get the weekly tips setting")
+		return
+	}
+	if !found {
+		err = errors.New(constants.Driver_Not_Found)
+		return
+	}
+
+	logger.LogInfo("Response returned from GetWeeklyTips", sessionId)
+
+	return
+}
+
 // GetDriverRatings is the driver's average and the reviews it is made of, one page at a
 // time. The average also counts votes from before reviews were kept, so it can be
 // drawn from more votes than there are reviews listed.
@@ -604,4 +644,27 @@ func SetVehiclePicture(ctx *gin.Context, sessionId, vehicleId, pin string, heade
 	utils.DeleteImage(old)
 
 	return utils.MediaURL(path), nil
+}
+
+func UploadVerificationDocument(ctx *gin.Context, sessionId, driverId, requestId, label string, header *multipart.FileHeader) (items []VerificationDocumentItem, err error) {
+	logger.LogInfo("Request received in UploadVerificationDocument", sessionId)
+
+	file, err := utils.SavePrivateImage(constants.Media_KYC, header)
+	if err != nil {
+		return
+	}
+
+	documents, err := database.AddVerificationDocument(ctx, driverId, requestId, label, file)
+	if err != nil {
+		utils.DeletePrivateImage(file)
+		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "save the document"))
+		return
+	}
+
+	items = []VerificationDocumentItem{}
+	for _, document := range documents {
+		items = append(items, VerificationDocumentItem{ID: document.ID, Label: document.Label, UploadedAt: document.UploadedAt})
+	}
+
+	return
 }

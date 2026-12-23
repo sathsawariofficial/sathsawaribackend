@@ -19,3 +19,5 @@ api_stats*.json
 .sath/
 
 media/
+# private KYC documents, never public
+private/

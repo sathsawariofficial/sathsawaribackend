@@ -2444,7 +2444,7 @@ r = call("Verification · the badge on the account", "GET", "/api/v1/user/info",
 check("/user/info carries the badge", data(r, "user", "driver", "verified") is True, json.dumps(r.get("data"))[:200])
 r = call("Verification · the badge on the console's drivers", "GET", "/api/v1/admin/drivers", adm)
 check("The console's driver list carries the badge",
-      any(x.get("id") == ENV["owner_id"] and x.get("verified") is True for x in (data(r, "details") or [])),
+      any(x.get("id") == ENV["owner_id"] and x.get("verified") is True for x in (data(r, "drivers") or [])),
       json.dumps(r.get("data"))[:200])
 r = call("Verification · admin lists approved requests", "GET", "/api/v1/admin/verifications?status=approved&kind=identity", adm)
 check("The approved list carries it",

@@ -47,6 +47,15 @@ type SendMessageRequest struct {
 	ClientMessageId string `json:"clientMessageId"`
 }
 
+// StartInquiryRequest opens the chat of a passenger who has not booked with a ride's driver.
+type StartInquiryRequest struct {
+	RideId string `json:"rideId"`
+}
+
+type BlockInquiryRequest struct {
+	GroupId string `json:"groupId"`
+}
+
 type ReadRequest struct {
 	GroupId string `json:"groupId"`
 	Seq     int64  `json:"seq"`
@@ -109,6 +118,12 @@ type GroupSummary struct {
 	// ride, which has no service and whose owner is the ride's driver
 	Kind   string `json:"kind"`
 	RideId string `json:"rideId,omitempty"`
+	// ride_inquiry only: the passenger who asked, and both names, as each of the two
+	// sees the chat (the group's name is the other person's)
+	PassengerId   string `json:"passengerId,omitempty"`
+	PassengerName string `json:"passengerName,omitempty"`
+	DriverName    string `json:"driverName,omitempty"`
+	Blocked       bool   `json:"blocked,omitempty"`
 	// owner, approved, pending or none
 	MyStatus        string `json:"myStatus"`
 	MemberCount     int64  `json:"memberCount"`
@@ -235,6 +250,11 @@ type groupAccess struct {
 	MemberCount int64
 	// set on the chat of a carpool ride
 	RideID string
+	// set as well on the one to one chat of a passenger who has not booked
+	PassengerID   string
+	PassengerName string
+	DriverName    string
+	Blocked       bool
 	// the caller's open member row, empty when they have none
 	MyStatus        string
 	PendingRequests int64

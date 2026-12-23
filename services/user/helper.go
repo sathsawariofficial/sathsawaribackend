@@ -397,7 +397,7 @@ func createComplaint(orgCtx *gin.Context, userId, role string, request CreateCom
 	err = database.DatabaseConn.Postgres.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var waiting int64
 		if err := tx.Model(&postgress.Complaint{}).
-			Where("user_id = ? AND status <> ?", userId, constants.Complaint_Status_Done).Count(&waiting).Error; err != nil {
+			Where("user_id = ? AND status NOT IN ?", userId, []string{constants.Complaint_Status_Done, constants.Complaint_Status_Closed}).Count(&waiting).Error; err != nil {
 			return err
 		}
 		if waiting >= constants.Max_Open_Complaints {

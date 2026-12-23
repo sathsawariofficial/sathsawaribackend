@@ -48,7 +48,13 @@ const (
 	NOTIFICATION_TYPE_COMPLAINT_REPLY       = "complaint_reply"
 	// a rider with a seat is told the driver moved the ride's time or places
 	NOTIFICATION_TYPE_RIDE_UPDATED = "ride_updated"
-	NOTIFICATION_TYPE_MARKETING    = "marketing"
+	// an admin took a ride off the platform, its riders are told with the reason
+	NOTIFICATION_TYPE_RIDE_CANCELLED = "ride_cancelled"
+	NOTIFICATION_TYPE_MARKETING      = "marketing"
+	// a driver is told their recurring ride series ends, the day before and on the day
+	// when they have not posted a new ride, and nudged weekly while they post none
+	NOTIFICATION_TYPE_RIDE_SERIES_ENDING = "ride_series_ending"
+	NOTIFICATION_TYPE_DRIVER_WEEKLY_TIP  = "driver_weekly_tip"
 	// a rider who booked a seat is told their ride is on hold when its driver stops driving
 	NOTIFICATION_TYPE_RIDE_ON_HOLD = "ride_on_hold"
 	// the driver is told a rider cancelled their seat, and the rider that the driver did
@@ -151,6 +157,9 @@ func IsUserNotificationType(notificationType string) bool {
 		NOTIFICATION_TYPE_VERIFICATION,
 		NOTIFICATION_TYPE_COMPLAINT_REPLY,
 		NOTIFICATION_TYPE_RIDE_UPDATED,
+		NOTIFICATION_TYPE_RIDE_CANCELLED,
+		NOTIFICATION_TYPE_RIDE_SERIES_ENDING,
+		NOTIFICATION_TYPE_DRIVER_WEEKLY_TIP,
 		NOTIFICATION_TYPE_CHAT_MESSAGE,
 		NOTIFICATION_TYPE_CHAT_POLL,
 		NOTIFICATION_TYPE_CHAT_JOIN_REQUEST,
@@ -161,6 +170,14 @@ func IsUserNotificationType(notificationType string) bool {
 		return false
 	}
 }
+
+const (
+	// who a console broadcast goes to besides the two roles: everybody, the members of
+	// one service ("service:<id>"), or the accounts it names itself
+	Broadcast_Audience_All            = "all"
+	Broadcast_Audience_Users          = "users"
+	Broadcast_Audience_Service_Prefix = "service:"
+)
 
 const (
 	Approch_Complain = "complain"
@@ -186,6 +203,8 @@ func NewApprochType(approchType string) bool {
 // utils.ClientError are the same thing under a friendlier name and still work.
 type Refusal struct {
 	Message string
+	// an optional machine readable reason the app can switch on, sent as errorCode
+	Code string
 }
 
 func (refusal Refusal) Error() string {
@@ -194,4 +213,9 @@ func (refusal Refusal) Error() string {
 
 func Refuse(message string) error {
 	return Refusal{Message: message}
+}
+
+// RefuseWithCode is a refusal that also names its reason for the app.
+func RefuseWithCode(code, message string) error {
+	return Refusal{Message: message, Code: code}
 }

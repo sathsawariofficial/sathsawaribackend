@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
+	"strings"
 )
 
 // creates a driver account
@@ -653,6 +654,63 @@ func GetNotificationSettingsHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, settingsResp)
 }
 
+// SaveWeeklyTipsHandler turns the weekly "post a ride" nudge on or off for the calling
+// driver. Ride ending notices are not affected, they belong to the driver's own rides.
+func SaveWeeklyTipsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in SaveWeeklyTipsHandler", sessionId)
+
+	var request WeeklyTipsRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		logger.LogError(sessionId, "binding error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf(constants.Unable_To_Do_Job, "save the weekly tips setting"),
+		})
+		return
+	}
+
+	driverId := ctx.GetString(constants.User_KEY)
+	if err := ValidateDriverProfileInfo(driverId); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	if err := SaveWeeklyTips(ctx, sessionId, driverId, request.Enabled); err != nil {
+		logger.LogError(sessionId, "failed to save weekly tips error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	logger.LogInfo("Response returned from SaveWeeklyTipsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, weeklyTipsResp(request.Enabled))
+}
+
+func GetWeeklyTipsHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in GetWeeklyTipsHandler", sessionId)
+
+	driverId := ctx.GetString(constants.User_KEY)
+	if err := ValidateDriverProfileInfo(driverId); err != nil {
+		logger.LogError(sessionId, "validation error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	enabled, err := GetWeeklyTips(ctx, sessionId, driverId)
+	if err != nil {
+		logger.LogError(sessionId, "failed to get weekly tips error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	logger.LogInfo("Response returned from GetWeeklyTipsHandler", sessionId)
+
+	ctx.JSON(http.StatusOK, weeklyTipsResp(enabled))
+}
+
 // the reviews the calling driver received from passengers
 func GetDriverRatingsHandler(ctx *gin.Context) {
 	sessionId := xid.New().String()
@@ -914,4 +972,41 @@ func UploadVehiclePictureHandler(ctx *gin.Context) {
 
 	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Updated_Successfully, "Vehicle picture"),
 		Data: map[string]string{"vehicleId": vehicleId, "picture": picture}})
+}
+
+// sends a picture of a document with the verification request that is waiting
+func UploadVerificationDocumentHandler(ctx *gin.Context) {
+	sessionId := xid.New().String()
+	logger.LogInfo("Request received in UploadVerificationDocumentHandler", sessionId)
+
+	requestId := ctx.Query(constants.Request_Key)
+	if err := utils.ValidateId(requestId); err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: fmt.Sprintf(constants.Invalid_Data, "request id")})
+		return
+	}
+
+	label := strings.TrimSpace(ctx.PostForm("label"))
+	if label == "" {
+		label = "document"
+	}
+	if len(label) > 40 || utils.RefuseMarkup("label", label) != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: fmt.Sprintf(constants.Invalid_Data, "label")})
+		return
+	}
+
+	header, err := ctx.FormFile("document")
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: constants.Image_Required})
+		return
+	}
+
+	items, err := UploadVerificationDocument(ctx, sessionId, ctx.GetString(constants.User_KEY), requestId, label, header)
+	if err != nil {
+		logger.LogError(sessionId, "verification document error: "+err.Error())
+		ctx.JSON(http.StatusBadRequest, utils.APIResponse{Code: http.StatusBadRequest, Message: err.Error()})
+		return
+	}
+
+	ctx.JSON(http.StatusOK, utils.APIResponse{Code: http.StatusOK, Message: fmt.Sprintf(constants.Created_Successfully, "Document"),
+		Data: map[string]any{"requestId": requestId, "documents": items}})
 }

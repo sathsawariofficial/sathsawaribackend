@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (token string, admin postgress.UserAccount, err error) {
@@ -48,58 +49,77 @@ func LoginAdmin(ctx *gin.Context, sessionId string, request AdminLoginRequest) (
 	return
 }
 
-func GetDrivers(ctx *gin.Context, sessionId string, page int) (driverDetails []AdminDriverRow, totalRows int64, err error) {
+func GetDrivers(ctx *gin.Context, sessionId string, filter DriverFilter, page int) (drivers []AdminDriverRow, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetDrivers", sessionId)
 
-	driverDetails, totalRows, err = getAllDriversWithVehicles(ctx, page)
-	if err != nil {
-		logger.LogError(sessionId, " get driver details error: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
+	return getAllDriversWithVehicles(ctx, filter, page)
+}
 
-	logger.LogInfo("Response returned from GetDrivers", sessionId)
-	logger.LogDebug2("Response returned from GetDrivers", sessionId, fmt.Sprintf("driver details: %v, total rows: %v", driverDetails, totalRows))
+func GetDriver(ctx *gin.Context, sessionId, driverId string) (detail AdminDriverDetailResponse, err error) {
+	logger.LogInfo("Request received in GetDriver", sessionId)
+
+	detail, err = getDriverDetail(ctx, driverId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = notFoundError("Driver")
+	}
 
 	return
 }
 
-func GetVehicles(ctx *gin.Context, sessionId string, page int) (vehicles []postgress.Vehicle, totalRows int64, err error) {
+func UpdateDriver(ctx *gin.Context, sessionId, driverId string, request UpdateDriverRequest) (changes []string, err error) {
+	logger.LogInfo("Request received in UpdateDriver", sessionId)
+
+	return updateDriverAccount(ctx, driverId, request)
+}
+
+func GetVehicles(ctx *gin.Context, sessionId string, filter VehicleFilter, page int) (vehicles []adminVehicleRow, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetVehicles", sessionId)
 
-	vehicles, totalRows, err = getAllVehicles(ctx, page)
-	if err != nil {
-		logger.LogError(sessionId, " get driver details error: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
+	return getAllVehicles(ctx, filter, page)
+}
 
-	logger.LogInfo("Response returned from GetVehicles", sessionId)
-	logger.LogDebug2("Response returned from GetVehicles", sessionId, fmt.Sprintf("vehicles: %v, total rows: %v", vehicles, totalRows))
+func UpdateVehicleStatus(ctx *gin.Context, sessionId, vehicleId string, request UpdateVehicleStatusRequest) (err error) {
+	logger.LogInfo("Request received in UpdateVehicleStatus", sessionId)
+
+	_, err = setVehicleStatus(ctx, vehicleId, request.Status)
 
 	return
 }
 
-func GetRides(ctx *gin.Context, sessionId string, page int) (rides []postgress.RideDetails, totalRows int64, err error) {
+func GetRides(ctx *gin.Context, sessionId string, filter RideFilter, page int) (rides []adminRideRow, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetRides", sessionId)
 
-	rides, totalRows, err = getAllRides(ctx, page)
-	if err != nil {
-		logger.LogError(sessionId, " get ride details error: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
+	return getAllRides(ctx, filter, page)
+}
 
-	logger.LogInfo("Response returned from GetRides", sessionId)
-	logger.LogDebug2("Response returned from GetRides", sessionId, fmt.Sprintf("rides: %v, total rows: %v", rides, totalRows))
+func GetRide(ctx *gin.Context, sessionId, rideId string) (ride adminRideRow, bookings []AdminRideBooking, err error) {
+	logger.LogInfo("Request received in GetRide", sessionId)
+
+	ride, bookings, err = getRideById(ctx, rideId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = notFoundError("Ride")
+	}
 
 	return
 }
 
-func DeleteDriver(ctx *gin.Context, sessionId string) (err error) {
+// CancelRide cancels the ride and then tells the riders, returning how many it told
+func CancelRide(ctx *gin.Context, sessionId, rideId string, request CancelRideRequest) (told int, err error) {
+	logger.LogInfo("Request received in CancelRide", sessionId)
+
+	ride, riders, _, err := cancelRide(ctx, sessionId, rideId)
+	if err != nil {
+		return
+	}
+
+	notifyRideCancelled(ctx, sessionId, ride, riders, request.Reason)
+
+	return len(riders), nil
+}
+
+func DeleteDriver(ctx *gin.Context, sessionId, driverId string) (err error) {
 	logger.LogInfo("Request received in DeleteDriver", sessionId)
 
-	driverId := ctx.Query(constants.User_KEY)
 	adminId := ctx.GetString(constants.User_KEY)
 	logger.LogDebug("Driver to be deleted by admin", sessionId, driverId)
 
@@ -140,7 +160,10 @@ func CreateAdminBroadcastRequest(ctx *gin.Context, sessionId string, request Adm
 	err = createAdminBroadcast(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, " create broadcast request: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
+		var coded adminError
+		if !errors.As(err, &coded) {
+			err = errors.New(constants.Unknown_Error)
+		}
 		return
 	}
 
@@ -155,7 +178,10 @@ func CreateAnnouncement(ctx *gin.Context, sessionId string, request Announcement
 	err = createAnnouncement(ctx, sessionId, request)
 	if err != nil {
 		logger.LogError(sessionId, " create broadcast request: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
+		var coded adminError
+		if !errors.As(err, &coded) {
+			err = errors.New(constants.Unknown_Error)
+		}
 		return
 	}
 
@@ -164,22 +190,22 @@ func CreateAnnouncement(ctx *gin.Context, sessionId string, request Announcement
 	return
 }
 
-func GetApprochRequest(ctx *gin.Context, sessionId, approchType string, page int) (approches []postgress.ApprochInfo, totalRows int64, err error) {
+func GetApprochRequest(ctx *gin.Context, sessionId string, filter ApprochFilter, page int) (approches []ApprochInfo, totalRows int64, err error) {
 	logger.LogInfo("Request received in GetApprochRequest", sessionId)
-	logger.LogDebug("Request received in GetApprochRequest", sessionId, fmt.Sprintf("approch type: %s, page: %d", approchType, page))
 
-	approches, totalRows, err = getApprochRequests(ctx, sessionId, approchType, page)
-	if err != nil {
-		logger.LogError(sessionId, " create broadcast request: "+err.Error())
-		err = errors.New(constants.Unknown_Error)
-		return
-	}
+	return getApprochRequests(ctx, sessionId, filter, page)
+}
 
-	logger.LogInfo("Response returned from GetApprochRequest", sessionId)
-	logger.LogDebug("Response returned from GetApprochRequest", sessionId, totalRows)
-	logger.LogDebug("Response returned from GetApprochRequest", sessionId, approches)
+func HandleApproch(ctx *gin.Context, sessionId, approchId string, request HandleApprochRequest) error {
+	logger.LogInfo("Request received in HandleApproch", sessionId)
 
-	return
+	return markApprochHandled(ctx, approchId, request)
+}
+
+func ConvertApproch(ctx *gin.Context, sessionId, approchId string) (string, error) {
+	logger.LogInfo("Request received in ConvertApproch", sessionId)
+
+	return convertApproch(ctx, approchId)
 }
 
 // GetPlatformOverview is the admin's first screen: how much of everything exists and
@@ -389,7 +415,7 @@ func GetAdvertisements(ctx *gin.Context, sessionId, search string, page int) (ad
 func GetVerifications(ctx *gin.Context, sessionId, status, kind string, page int) (resp utils.APIResponse, err error) {
 	logger.LogInfo("Request received in GetVerifications", sessionId)
 
-	rows, totalRows, err := database.GetVerificationRequests(ctx, constants.Role_Driver, status, kind, page)
+	rows, totalRows, err := database.GetVerificationRequests(ctx, constants.Role_Driver, status, kind, page, pageSizeOf(ctx))
 	if err != nil {
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Failed_To_Do_Job, "get the verification requests"))
 		return
@@ -397,7 +423,7 @@ func GetVerifications(ctx *gin.Context, sessionId, status, kind string, page int
 
 	logger.LogInfo("Response returned from GetVerifications", sessionId)
 
-	return verificationsResp(rows, totalRows), nil
+	return verificationsResp(rows, listMeta(ctx, totalRows)), nil
 }
 
 // DecideVerification approves, rejects or revokes a verification request, and tells
@@ -438,9 +464,11 @@ func DecideVerification(ctx *gin.Context, sessionId, adminId, requestId string, 
 func adminLogin(admin postgress.UserAccount) AdminLogin {
 	return AdminLogin{
 		ID:          admin.ID,
-		Username:    admin.Username,
 		Name:        admin.Name,
+		Username:    admin.Username,
+		Mobile:      admin.Mobile,
 		Role:        admin.AdminRole,
+		Status:      effectiveStatus(admin.Status, admin.RoleStatus),
 		Permissions: constants.AdminPermissions(admin.AdminRole),
 	}
 }
@@ -455,7 +483,10 @@ func GetAdminMe(ctx *gin.Context, sessionId, adminId string) (me AdminLogin, err
 		return
 	}
 
-	return adminLogin(admin), nil
+	me = adminLogin(admin)
+	me.LastLoginAt = lastLoginOf(ctx, adminId)
+
+	return me, nil
 }
 
 func GetAdmins(ctx *gin.Context, sessionId, search, role, status string, page int) (admins []AdminAccountItem, totalRows int64, err error) {
@@ -469,6 +500,10 @@ func CreateAdmin(ctx *gin.Context, sessionId string, request CreateAdminRequest)
 
 	adminId, err = createAdminAccount(ctx, sessionId, request)
 	if err != nil {
+		var coded adminError
+		if errors.As(err, &coded) {
+			return
+		}
 		err = utils.ClientError(sessionId, err, fmt.Sprintf(constants.Creation_Failed, "admin"))
 	}
 
@@ -502,6 +537,10 @@ func UpdateAdmin(ctx *gin.Context, sessionId, adminId, targetId string, request 
 
 	if err = updateAdminAccount(ctx, targetId, request); err != nil {
 		logger.LogError(sessionId, err)
+		var coded adminError
+		if errors.As(err, &coded) {
+			return coded
+		}
 		return fmt.Errorf(constants.Update_Failed, "admin")
 	}
 
@@ -724,6 +763,72 @@ func DeleteBroadcast(ctx *gin.Context, sessionId, broadcastId string) (err error
 	}
 	if rows == 0 {
 		return errors.New(constants.Broadcast_Already_Sent)
+	}
+
+	return
+}
+
+////////////////////////////// ONE SHIFT, FINANCE, REPORTS, REVIEWS, USERS //////////////////////////////
+
+func GetShiftDetail(ctx *gin.Context, sessionId, shiftId string) (detail AdminShiftDetailResponse, err error) {
+	logger.LogInfo("Request received in GetShiftDetail", sessionId)
+
+	detail, err = getShiftDetail(ctx, shiftId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = notFoundError("Shift")
+	}
+
+	return
+}
+
+func GetFeePayments(ctx *gin.Context, sessionId string, filter FinanceFilter, page int) (payments []AdminFeePayment, totals AdminFeeTotals, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetFeePayments", sessionId)
+
+	return getFeePayments(ctx, filter, page)
+}
+
+func GetDriverPayments(ctx *gin.Context, sessionId string, filter FinanceFilter, page int) (payments []AdminDriverPayment, totals AdminDriverPaymentTotals, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetDriverPayments", sessionId)
+
+	return getDriverPayments(ctx, filter, page)
+}
+
+func GetReport(ctx *gin.Context, sessionId string, filter ReportFilter) (report AdminReportResponse, err error) {
+	logger.LogInfo("Request received in GetReport", sessionId)
+
+	return buildReport(ctx, filter)
+}
+
+func GetReviews(ctx *gin.Context, sessionId string, filter ReviewFilter, page int) (reviews []AdminReviewItem, totalRows int64, err error) {
+	logger.LogInfo("Request received in GetReviews", sessionId)
+
+	return getAdminReviews(ctx, filter, page)
+}
+
+func HideReview(ctx *gin.Context, sessionId, reviewId string, hidden bool) error {
+	logger.LogInfo("Request received in HideReview", sessionId)
+
+	return setReviewHidden(ctx, reviewId, hidden)
+}
+
+func GetRideRequests(ctx *gin.Context, sessionId, search, active string, page int) ([]AdminRideRequestItem, int64, error) {
+	logger.LogInfo("Request received in GetRideRequests", sessionId)
+
+	return getAdminRideRequests(ctx, search, active, page)
+}
+
+func GetBookings(ctx *gin.Context, sessionId, search, rideId string, page int) ([]AdminBookingItem, int64, error) {
+	logger.LogInfo("Request received in GetBookings", sessionId)
+
+	return getAdminBookings(ctx, search, rideId, page)
+}
+
+func GetUserView(ctx *gin.Context, sessionId, userId string) (view AdminUserView, err error) {
+	logger.LogInfo("Request received in GetUserView", sessionId)
+
+	view, err = getUserView(ctx, userId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = notFoundError("User")
 	}
 
 	return

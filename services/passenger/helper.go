@@ -106,7 +106,19 @@ func bookRide(orgCtx *gin.Context, sessionId string, request BookSeatRequest) (b
 		return bookingId, false, fmt.Errorf(constants.Registeration_Failed, "booking")
 	}
 
-	return bookingId, false, tx.Commit().Error
+	// whoever had asked the driver about this ride before booking it is told in that chat
+	posted, err := database.PostBookedInquiryMessages(tx, request.RideId, request.MobileNumber, request.Name)
+	if err != nil {
+		logger.LogError(sessionId, err)
+		tx.Rollback()
+		return bookingId, false, fmt.Errorf(constants.Registeration_Failed, "booking")
+	}
+
+	if err = tx.Commit().Error; err == nil {
+		utils.DeliverBookedInquiryMessages(sessionId, posted)
+	}
+
+	return bookingId, false, err
 }
 
 func mapRideRequest(request RideRequest) postgress.RideRequest {
