@@ -458,8 +458,23 @@ func shiftDailyDates(baseStart, baseEnd time.Time, i int) (time.Time, time.Time)
 	return baseStart.AddDate(0, 0, i), baseEnd.AddDate(0, 0, i)
 }
 
+// shiftMonthlyDates moves a ride i months on, counted from the first ride. A day the
+// month does not have (the 30th in February) falls on the month's last day rather than
+// spilling into the next month, which would skip that month and land two rides close.
 func shiftMonthlyDates(baseStart, baseEnd time.Time, i int) (time.Time, time.Time) {
-	return baseStart.AddDate(0, i, 0), baseEnd.AddDate(0, i, 0)
+	start := addMonthsClamped(baseStart, i)
+	return start, start.Add(baseEnd.Sub(baseStart))
+}
+
+func addMonthsClamped(t time.Time, months int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	lastDay := first.AddDate(0, 1, -1).Day()
+	day := t.Day()
+	if day > lastDay {
+		day = lastDay
+	}
+
+	return time.Date(first.Year(), first.Month(), day, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
 }
 
 func findFrequency(frequency, period int) int {
