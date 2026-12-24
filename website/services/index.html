@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#6d3fd1" />
+    <title>Find Pick &amp; Drop Services in Pakistan | SathSawari</title>
+    <meta name="description" content="Search Pick &amp; Drop services across Pakistan by city, stop or weekday. Compare routes, timings and fares for school, college and office travel." />
+    <link rel="canonical" href="https://sathsawari.com/services/" />
+    <link rel="icon" href="../assets/sathsawari.png" />
+    <link rel="apple-touch-icon" href="../assets/sathsawari.png" />
+    <script>
+      // Apply the saved or device theme before the page paints.
+      let theme
+      try { theme = localStorage.getItem('sathsawari-theme') } catch {}
+      document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    </script>
+  </head>
+  <body data-page="services">
+    <div id="root">
+      <h1>Find a Pick &amp; Drop Service</h1>
+      <p>Search Pick &amp; Drop services across Pakistan by city, stop or weekday. Compare routes, timings and fares for school, college and office travel.</p>
+      <a href="../">SathSawari home</a>
+    </div>
+    <script type="module" src="../main.jsx"></script>
+  </body>
+</html>

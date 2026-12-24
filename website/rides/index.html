@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#6d3fd1" />
+    <title>Find Carpool Rides in Pakistan | SathSawari</title>
+    <meta name="description" content="Search by city, pickup or destination across Pakistan. Compare carpool departure times, available seats and fares, then contact the driver." />
+    <link rel="canonical" href="https://sathsawari.com/rides/" />
+    <link rel="icon" href="../assets/sathsawari.png" />
+    <link rel="apple-touch-icon" href="../assets/sathsawari.png" />
+    <script>
+      // Apply the saved or device theme before the page paints.
+      let theme
+      try { theme = localStorage.getItem('sathsawari-theme') } catch {}
+      document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    </script>
+  </head>
+  <body data-page="rides">
+    <div id="root">
+      <h1>Available Rides</h1>
+      <p>Search by city, pickup or destination across Pakistan. Compare carpool departure times, available seats and fares, then contact the driver.</p>
+      <a href="../">SathSawari home</a>
+    </div>
+    <script type="module" src="../main.jsx"></script>
+  </body>
+</html>

@@ -2706,6 +2706,18 @@ agents = {"name": "21 · Agents", "description": (
         examples=["User · agent replaces a side of their ID card", "User · ID cards are not open to this account"]),
 ]}
 
+website = {"name": "22 · Website", "item": [
+    req("Available Rides Feed", "GET", "/available-rides", "open_token", query=[q("page", "1")],
+        desc="Behind the website's Available Rides page. Public, no token needed. Gives no booking code, phone number or account id."),
+    req("Services Feed", "GET", "/available-services", "open_token", query=[q("page", "1")],
+        desc="Behind the website's Find a Service page: the public advertisements. No token needed."),
+    req("Shared Ride", "GET", "/shared-ride", "open_token", query=[q("key", "{{ride_id}}")],
+        desc="One ride opened from a shared link, by ride id or the last part of its openUrl. No token needed. 404 when there is no such ride."),
+    req("Contact Us", "POST", "/contact-message", "open_token",
+        body={"name": "Ali Khan", "email": "ali@example.com", "number": "03001234567", "message": "I would like to know more."},
+        desc="The website's contact form. No token needed. Answers {\"sent\": true}, saved as a contact approach. One message an hour from an address and from a number, then 429."),
+]}
+
 collection = {
     "info": {
         "_postman_id": "b7c41f02-5e6a-4d38-9c11-3a7f0e2b4d91",
@@ -2742,7 +2754,7 @@ collection = {
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "item": [admin, accounts, owner, member, passenger, shifts_owner, shifts_driver, shifts_passenger, rideshare,
-             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat, portal, agents],
+             lifecycle, sub_accounts, fees, dashboards, verification, sharing, console, profile, term_shifts, chat, ride_chat, portal, agents, website],
     "variable": [
         {"key": "base-url", "value": "http://localhost:8080", "type": "string"},
         {"key": "start_date", "value": START_DATE, "type": "string"},

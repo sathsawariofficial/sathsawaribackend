@@ -6,3 +6,6 @@ tmp/
 dist/
 vendor/
 *.log
+
+website/node_modules
+website/dist

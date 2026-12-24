@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#6d3fd1" />
+    <link rel="canonical" href="https://sathsawari.com/" />
+    <title>SathSawari | Carpooling &amp; Pick &amp; Drop Across Pakistan</title>
+    <meta name="description" content="Use SathSawari in any city in Pakistan to find a carpool, offer spare seats or arrange daily Pick &amp; Drop for school, college or work. Available on Android and iOS." />
+    <link rel="icon" href="./assets/sathsawari.png" />
+    <link rel="apple-touch-icon" href="./assets/sathsawari.png" />
+    <link rel="preload" as="image" href="./assets/islamabad.webp" />
+    <script>
+      // Apply the saved or device theme before the page paints.
+      let theme
+      try { theme = localStorage.getItem('sathsawari-theme') } catch {}
+      document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    </script>
+  </head>
+  <body>
+    <div id="root">
+      <h1>SathSawari carpooling and Pick &amp; Drop in Pakistan</h1>
+      <p>Drivers and passengers can use SathSawari in every city in Pakistan. Available rides and services depend on local listings.</p>
+      <a href="./rides/">Find a Ride</a> · <a href="./services/">Find a Service</a>
+    </div>
+    <script type="module" src="./main.jsx"></script>
+  </body>
+</html>

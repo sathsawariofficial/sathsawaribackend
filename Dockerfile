@@ -1,4 +1,17 @@
 # -----------------------------
+# Stage 0: Build the website
+# -----------------------------
+FROM node:22-alpine AS website
+
+WORKDIR /website
+
+COPY website/package.json website/package-lock.json ./
+RUN npm ci
+
+COPY website/ ./
+RUN npm run build
+
+# -----------------------------
 # Stage 1: Build the Go binary
 # -----------------------------
 FROM golang:1.25-alpine AS builder
@@ -30,6 +43,9 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # Copy binary
 COPY --from=builder /app/rideshare /rideshare
+
+# the built website, found at website/dist/ from the root the app runs in
+COPY --from=website /website/dist /website/dist
 
 # Expose app port if needed
 EXPOSE 5000

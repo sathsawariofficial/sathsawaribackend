@@ -40,6 +40,8 @@ type SMS struct {
 
 type General struct {
 	DocsPath string `json:"docs_path"`
+	// WebsitePath is the folder of the built website, website/dist/ when empty
+	WebsitePath string `json:"website_path"`
 	// MediaPath is the folder uploaded pictures are kept in, ./media when empty. It has
 	// to be a volume that outlives the process.
 	MediaPath string `json:"media_path"`

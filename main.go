@@ -23,6 +23,7 @@ import (
 	"rideshare/services/ride"
 	"rideshare/services/shift"
 	"rideshare/services/user"
+	"rideshare/services/website"
 	"rideshare/worker"
 	"strings"
 	"time"
@@ -61,11 +62,25 @@ func main() {
 	}
 
 	router.Use(cors.New(config))
+
+	// the website's pages and files go in ahead of the request logger, which would
+	// otherwise write every one of them into the log
+	hasWebsite := website.RegisterPages(router)
+
 	router.Use(middleware.Logger(), middleware.RecoveryMiddleware(), middleware.StatsMiddleware(), middleware.HealthMiddleware())
 
 	setup()
 
-	router.GET("/", general_rest.GetHomePage)
+	// without a built website the single page in docs is served as it was before
+	if !hasWebsite {
+		router.GET("/", general_rest.GetHomePage)
+	}
+	website.RegisterEndpoints(router, website.Upstream{
+		Rides:    ride.GetFilteredRidesHandler,
+		Services: pickdrop.SearchAdvertisementsHandler,
+		Ride:     ride.GetRideHandler,
+		Contact:  general.CreateApprochHandler,
+	})
 	router.GET("/terms", general_rest.GetTermsAndConditions)
 	router.GET("/privacy-policy", general_rest.GetPrivacyPolicy)
 	// uploaded pictures. The names are random and the files never change, so they are

@@ -47797,6 +47797,150 @@
           ]
         }
       ]
+    },
+    {
+      "name": "22 \u00b7 Website",
+      "item": [
+        {
+          "name": "Available Rides Feed",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/available-rides?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "available-rides"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Behind the website's Available Rides page. Public, no token needed. Gives no booking code, phone number or account id."
+          },
+          "response": []
+        },
+        {
+          "name": "Services Feed",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/available-services?page=1",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "available-services"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Behind the website's Find a Service page: the public advertisements. No token needed."
+          },
+          "response": []
+        },
+        {
+          "name": "Shared Ride",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/shared-ride?key={{ride_id}}",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "shared-ride"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{ride_id}}"
+                }
+              ]
+            },
+            "description": "One ride opened from a shared link, by ride id or the last part of its openUrl. No token needed. 404 when there is no such ride."
+          },
+          "response": []
+        },
+        {
+          "name": "Contact Us",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{open_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base-url}}/contact-message",
+              "host": [
+                "{{base-url}}"
+              ],
+              "path": [
+                "contact-message"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Ali Khan\",\n    \"email\": \"ali@example.com\",\n    \"number\": \"03001234567\",\n    \"message\": \"I would like to know more.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The website's contact form. No token needed. Answers {\"sent\": true}, saved as a contact approach. One message an hour from an address and from a number, then 429."
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "variable": [
